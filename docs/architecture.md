@@ -60,8 +60,34 @@ Katalog an.
 ## Bedienung während der Arbeit
 
 Ein Prozess. Der Kern meldet sich nach jedem Lese-, Pack- und Schreibschritt.
-LZ4 braucht für einen 32-KB-Block auf 7 MHz etwa 0,6 s; so lange reagiert das
+LZ4 braucht für einen 64-KB-Block auf 7 MHz etwa 1,2 s; so lange reagiert das
 Fenster höchstens verzögert.
+
+## Kompressionsverfahren
+
+Ein Verfahren ist ein Eintrag in einer Tabelle; der übrige Kern kennt nur diese
+Schnittstelle:
+
+```c
+struct aa_codec {
+    unsigned char id;                       /* Nummer im Blockkopf */
+    const char   *name;                     /* fuer CLI und GUI */
+    long (*pack_work)(long blocksize);      /* Arbeitsspeicher, 0 = keiner */
+    long (*unpack_work)(long blocksize);
+    /* Ergebnis: gepackte Laenge, 0 = nicht kleiner geworden */
+    long (*pack)(const unsigned char *src, long n,
+                 unsigned char *dst, long cap, void *work, int level);
+    /* Ergebnis: Rohlaenge, -1 = defekte Daten; schreibt nie ueber cap */
+    long (*unpack)(const unsigned char *src, long n,
+                   unsigned char *dst, long cap, void *work);
+};
+```
+
+Neues Verfahren: eine Quelldatei, ein Tabelleneintrag, eine Nummer in
+`archive-format.md`. Der Speicher wird vom Ablauf angefordert, nie vom
+Verfahren selbst. Stufen desselben Verfahrens (LZ4 schnell/gründlich) sind
+`level`, keine eigene Nummer. Keine nachladbaren Module: Das Programm bleibt
+eine einzelne Datei.
 
 ## Assembler
 

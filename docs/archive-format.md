@@ -50,7 +50,8 @@ einschließlich Kopf und Fuß ist nie größer als die eingestellte Segmentgrö�
 | 40 | u32 | Abstand vom Beginn der Nutzdaten zum ersten Blockkopf, der in diesem Segment beginnt; `0xFFFFFFFF` = keiner |
 | 44 | u32 | Blockgröße: 16384, 32768 oder 65536 |
 | 48 | u32 | eingestellte Segmentgröße |
-| 52 | u64 | reserviert |
+| 52 | u32 | benutzte Verfahren: Bit n = Verfahren n kann vorkommen |
+| 56 | u32 | reserviert |
 | 60 | u32 | CRC32 über Byte 0–59 |
 
 ### Fuß (die letzten 16 Byte der Datei)
@@ -79,7 +80,7 @@ Kopf (32 Byte), dann die gespeicherten Daten.
 |---|---|---|
 | 0 | 4 Byte | Kennung `AAbk` |
 | 4 | u8 | Art: 1 Daten, 2 Katalog, 3 Ende; unbekannt ab 128: überspringen, sonst ablehnen |
-| 5 | u8 | Verfahren: 0 keines, 1 LZ4; andere ablehnen (2 ist für Deflate vorgemerkt) |
+| 5 | u8 | Verfahren: 0 keines, 1 LZ4, 2–31 für Erweiterungen |
 | 6 | u16 | Merkmale = 0; sonst ablehnen |
 | 8 | u32 | laufende Nummer über alle Blöcke, ab 0 |
 | 12 | u32 | Rohlänge, 1 bis Blockgröße |
@@ -97,7 +98,14 @@ Blöcken eines *mitgesicherten* AmiArca-Archivs landet.
 - Wird ein Block durch Packen nicht kleiner, **muss** Verfahren 0 benutzt
   werden. In einem Archiv dürfen alle Verfahren gemischt vorkommen.
 - Beim Entpacken muss genau die Rohlänge herauskommen und die CRC32 stimmen.
-- **Jeder Leser muss alle Verfahren und Blockgrößen beherrschen.**
+- **Jeder Leser muss die Verfahren 0 und 1 und alle Blockgrößen beherrschen.**
+
+**Weitere Verfahren** können später eine Nummer bekommen, ohne dass sich das
+übrige Format ändert. Ein Leser, der eines nicht kennt, sagt das schon beim
+Öffnen (Segmentkopf, Feld „benutzte Verfahren“), behandelt die betroffenen Blöcke
+wie defekte und entpackt alles andere. Für jedes neue Verfahren gilt: Blöcke
+bleiben unabhängig voneinander, die Rohlänge bleibt höchstens 64 KB, und der
+Speicherbedarf beim Entpacken wird hier angegeben.
 
 ## 5. Datensätze in Datenblöcken
 
@@ -318,14 +326,14 @@ ihm liegen; ein fehlendes Segment die, deren Blöcke es berührt.
 ## 13. Beispiel
 
 Ein leerer Ordner `Leer` und die Datei `Hallo` (13 Byte, Kommentar `Gruß`),
-unkomprimiert, Blockgröße 32768, Datum 30.12.2026 18:00. Erzeugt mit
+unkomprimiert, Blockgröße 65536, Datum 30.12.2026 18:00. Erzeugt mit
 `python3 tools/arca_spec.py example`.
 
 ```text
 0000  41 6D 69 41 72 63 61 1A 00 00 00 40 00 00 00 00  AmiArca....@....
 0010  00 00 00 00 01 23 45 67 89 AB CD EF 00 00 00 01  .....#Eg........
-0020  00 00 00 00 00 00 00 00 00 00 00 00 00 00 80 00  ................
-0030  00 0C D1 40 00 00 00 00 00 00 00 00 C9 38 E2 F9  ...@.........8..
+0020  00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00  ................
+0030  00 0C D1 40 00 00 00 01 00 00 00 00 CE D0 FF 43  ...@...........C
 0040  41 41 62 6B 01 00 00 00 00 00 00 00 00 00 00 A6  AAbk............
 0050  00 00 00 A6 89 AB CD EF B3 C8 BF E9 ED 85 B4 84  ................
 0060  AA 01 00 00 00 00 00 00 00 00 00 00 AA 02 00 00  ................
@@ -354,7 +362,7 @@ unkomprimiert, Blockgröße 32768, Datum 30.12.2026 18:00. Erzeugt mit
 01D0  00 00 01 00 00 00 01 00 00 00 02 00 00 00 01 00  ................
 01E0  00 00 00 00 00 01 BF 00 00 00 00 00 00 00 0D 00  ................
 01F0  00 00 00 00 00 45 E7 00 00 04 38 00 00 00 00 41  .....E....8....A
-0200  41 73 66 00 00 01 BF 00 00 00 01 5F A9 AE 3A     Asf........_..:
+0200  41 73 66 00 00 01 BF 00 00 00 01 8A 5C 87 18     Asf.........\..
 ```
 
 | Ab | Inhalt |

@@ -72,7 +72,7 @@ def lz4(d):
     return bytes(out)
 
 
-def write(entries, blocksize=32768, segsize=840000, method=LZ4, arcid=0x0123456789ABCDEF, info=b''):
+def write(entries, blocksize=65536, segsize=840000, method=LZ4, arcid=0x0123456789ABCDEF, info=b''):
     """entries: (art, pfad, inhalt, protection, datum(3), kommentar)"""
     blocks, buf = [], bytearray()          # (art, rohdaten)
 
@@ -151,7 +151,8 @@ def write(entries, blocksize=32768, segsize=840000, method=LZ4, arcid=0x01234567
     segs = []
     for n, (a, b) in enumerate(cuts, 1):
         first = next((s - a for s in starts if a <= s < b), NONE32)
-        h = b'AmiArca\x1a' + struct.pack('>HHIIQIQIIIQ', 0, 64, 0, 0, arcid, n, a, first, blocksize, segsize, 0)
+        h = b'AmiArca\x1a' + struct.pack('>HHIIQIQIIIII', 0, 64, 0, 0, arcid, n, a, first, blocksize, segsize,
+                                      1 | 1 << method, 0)
         s = h + struct.pack('>I', crc(h)) + stream[a:b]
         s += b'AAsf' + struct.pack('>II', b - a, n == len(cuts))
         segs.append(bytes(s + struct.pack('>I', crc(s))))
@@ -226,9 +227,11 @@ def read(segs):
         if len(s) < 80 or s[:8] != b'AmiArca\x1a' or crc(s[:60]) != struct.unpack('>I', s[60:64])[0]:
             problems.append('Segmentkopf defekt')
             continue
-        ver, hl, crit, _, aid, n, pos, first, b, _, _ = struct.unpack('>HHIIQIQIIIQ', s[8:60])
+        ver, hl, crit, _, aid, n, pos, first, b, _, methods, _ = struct.unpack('>HHIIQIQIIIII', s[8:60])
         if ver != 0 or hl != 64 or crit or b not in (16384, 32768, 65536):
             raise Bad('unbekannte Version')
+        if methods & ~3:
+            problems.append('Archiv benutzt unbekannte Verfahren')
         ident = ident or aid
         if aid != ident or n in known:
             problems.append('Segment fremd oder doppelt')
@@ -348,6 +351,13 @@ def selftest():
                     if m == STORE and what == 2:
                         assert gone <= span + 2 * 90000, (gone, span)
                     damaged += 1
+    # unbekanntes Verfahren in einem Block: melden, Rest trotzdem lesen
+    s = bytearray(write([(1, b'a', b'1' * 100000, 0, date, b''), (1, b'b', b'2' * 100, 0, date, b'')],
+                        method=STORE)[0])
+    s[64 + 5] = 77
+    s[64 + 28:64 + 32] = struct.pack('>I', crc(s[64:64 + 28]))
+    files, _, prob, lost, _ = read([bytes(s)])
+    assert files == {b'b': b'2' * 100} and lost == [b'a'] and prob
     # Archiv im Archiv: nach einem Schaden darf der Leser nicht in den Bloecken
     # der gesicherten .arca-Datei weitermachen
     inner = write([(1, b'falsch%d' % i, b'x' * 9000, 0, date, b'') for i in range(9)], arcid=99, method=STORE)[0]

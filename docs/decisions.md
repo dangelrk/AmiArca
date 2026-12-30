@@ -9,12 +9,16 @@ Datum jeweils 30.12.2026. „Messung“ verweist auf den Anhang.
 | E3 | Kompression wählbar: keine, LZ4 schnell; LZ4 gründlich, falls die Messung in Phase 2 es rechtfertigt | Vorgabe; ein Format und ein Entpacker für alle Stufen |
 | E4 | Eigener LZ4-Packer statt der LZ4-Quelle | auf dem 68000 zwölfmal so schnell (52,5 statt 4,3 KB/s), einige KB statt 27 KB groß, auf allen Plattformen dieselben Bytes. Preis: 68,3 statt 65,3 % Archivgröße |
 | E5 | **Kein Deflate** in Version 1 (Auftraggeber) | 16- bis 22-mal langsamer beim Packen als LZ4 (Stufe 1), auf dem A500 fast 3 h je 29 MB; spart zlib, rund 70 KB RAM und viel Testaufwand. Nummer 2 bleibt im Format vorgemerkt |
-| E6 | Blockgröße 16/32/64 KB, Standard 32 KB | Größere Blöcke bringen kaum Packrate und keine Geschwindigkeit |
+| E6 | Blockgröße 16/32/64 KB, **Standard 64 KB** | 1,6 Prozentpunkte kleiner als 32 KB (gründlich: 2,7), gleich schnell, kostet 64 KB RAM mehr. LZ4 kann ohnehin nur 64 KB zurückgreifen |
 | E7 | CRC32 über Rohdaten jedes Blocks und über jedes Segment, **keine** CRC32 je Datei | Jeder Durchgang kostet auf dem 68000 Zeit; die Datei-Prüfsumme würde nichts zusätzlich erkennen |
 | E8 | CRC32 in Assembler | 111,5 statt 39,7 KB/s |
 | E9 | Kein Datensatz über Blockgrenzen | jeder heile Block ist für sich auswertbar; „Weitermachen nach Fehlern“ wird einfach |
 | E10 | Archiv-ID auch im Blockkopf | sonst könnte die Suche nach einem Schaden in einem mitgesicherten Archiv landen |
 | E11 | Vorauswahl LZ4 schnell auf allen Rechnern | Messung |
+
+| E13 | Schnittstelle für weitere Verfahren | Wunsch des Auftraggebers; siehe architecture.md und archive-format.md, Abschnitt 4 |
+| E14 | Keine Gruppierung nach Dateityp | bringt höchstens 0,3 Prozentpunkte; verlangt Sortieren aller Dateien im RAM und zerreißt die Ordnerreihenfolge |
+| E15 | Nicht „solid“ über Blockgrenzen | beim schnellen Packen kein Gewinn gegenüber 64-KB-Blöcken; ein defekter Block würde alle folgenden unlesbar machen |
 
 ## Anhang: Messung Kompression
 
@@ -117,3 +121,19 @@ laufender Workbench ist es noch zu messen.
 UBSan, darunter Randgrößen, Austausch mit der offiziellen Bibliothek 1.12.0 in
 beide Richtungen und defekte Daten; auf dem emulierten 68000 2.064 Fälle, C gegen
 Assembler. Keine Fehler.
+
+### Gruppierung, Blockgröße und „solid“
+
+Alle 28,9 MB, auf dem Mac gerechnet, samt geschätzter Satzköpfe (daher leicht andere
+Werte als oben). Größe in Prozent des Originals. „Solid“: 32-KB-Blöcke, die auf
+die vorigen 64 KB zurückgreifen dürfen.
+
+| Reihenfolge | eigener 32 KB | eigener 64 KB | LZ4 64 KB | LZ4 256 KB | LZ4 solid | HC3 32 KB | HC3 64 KB | HC3 256 KB | HC3 solid |
+|---|---|---|---|---|---|---|---|---|---|
+| Ordner | 66,9 | **65,3** | 62,6 | 63,3 | 62,7 | 59,6 | **56,9** | 53,8 | 52,8 |
+| Typ innerhalb des Ordners | 66,8 | 65,1 | 62,4 | 63,2 | 62,6 | 59,5 | 56,8 | 53,8 | 52,8 |
+| Typ über alles | 66,8 | 65,0 | 62,4 | 63,1 | 62,5 | 59,5 | 56,8 | 53,7 | 52,7 |
+| Typ und Name über alles | 66,7 | 65,3 | 62,5 | 63,1 | 62,6 | 59,4 | 57,1 | 54,3 | 53,4 |
+
+76 % der Daten sind ausführbare Dateien; schon in Ordnerreihenfolge liegt daher
+meist Gleiches neben Gleichem.

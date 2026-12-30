@@ -42,7 +42,8 @@ sind Vorschläge. Alle wandern mit Begründung nach `docs/decisions.md`.
    (`lhapack.py`, `mkicon.py`) werden bei Bedarf kopiert; Urheber und Lizenz
    sind dieselben.
 2. **Kompression ist wählbar:** keine, LZ4 schnell, eventuell LZ4 gründlich.
-   Deflate/ZIP ist nach der Messung gestrichen.
+   Deflate/ZIP ist nach der Messung gestrichen. Eine Schnittstelle hält den Platz
+   für weitere Verfahren frei.
    Einzelheiten in Abschnitt 4.
 3. **Mindestens Kickstart 2.04 (V37), kein 1.3.** GadTools und `ReadArgs()`
    gibt es ab 2.0.
@@ -126,7 +127,7 @@ größere Stufen und die freie Eingabe.
 | Einstellung | Werte | Wo |
 |---|---|---|
 | Kompression | Keine / Schnell (LZ4) / Gründlich (LZ4, wenn die Messung in Phase 2 passt) | GUI und CLI |
-| Blockgröße | 16, 32 oder 64 KB; Standard 32 KB | CLI |
+| Blockgröße | 16, 32 oder 64 KB; Standard 64 KB | CLI |
 
 **Regel für die Austauschbarkeit:** Einstellbar ist nur das Schreiben. Jede
 AmiArca-Version liest alle Verfahren und alle Blockgrößen. Deshalb ist die
@@ -146,32 +147,32 @@ Bibliotheken, eigene Programme). Archivgröße in Prozent des Originals:
 |---|---|---|---|
 | 8 KB | 42,5 | 31,8 | 28,8 |
 | 16 KB | 40,0 | 30,5 | 26,7 |
-| **32 KB** | **38,0** | **29,8** | **25,4** |
-| 64 KB | 36,4 | 29,5 | 24,7 |
+| 32 KB | 38,0 | 29,8 | 25,4 |
+| **64 KB** | **36,4** | **29,5** | **24,7** |
 | 128 KB | 35,6 | 29,3 | 24,3 |
 | 256 KB | 35,2 | 29,3 | 24,1 |
 
-(Deflate steht hier nur noch zum Vergleich.) Über 32 KB hinaus bringt die
-Blockgröße beim schnellen Packen wenig.
-32 KB ist daher der Standard, und mehr als 64 KB lohnt den Speicher nicht.
+(Deflate steht hier nur noch zum Vergleich.) Mehr als 64 KB
+bringt beim schnellen Packen nichts. Standard sind 64 KB; Gruppieren nach
+Dateityp und „solid“ wurden gemessen und verworfen (decisions.md, E14 und E15).
 Die Testdaten enthalten viel Quelltext; eine echte Systempartition wird
 schlechter komprimieren. Die Messung mit einer echten
 Systempartition und auf dem emulierten 68000 steht in
 [decisions.md](decisions.md).
 
-### Speicherbudget (Zielwerte bei 32-KB-Blöcken)
+### Speicherbudget (Zielwerte bei 64-KB-Blöcken)
 
 | Posten | Backup | Restore/Prüfen |
 |---|---|---|
-| Rohblock und gepackter Block | ca. 65 KB | ca. 65 KB |
+| Rohblock und gepackter Block | ca. 129 KB | ca. 129 KB |
 | Arbeitsspeicher LZ4 schnell | 16 KB | – |
 | Datei-, Pfad- und Verzeichnispuffer | ca. 24 KB | ca. 24 KB |
 | CRC32-Tabellen | 2 KB | 2 KB |
 | Eigener Stack | ca. 16 KB | ca. 16 KB |
-| **Summe** | **ca. 123 KB** | **ca. 107 KB** |
+| **Summe** | **ca. 187 KB** | **ca. 171 KB** |
 
-Bei 64-KB-Blöcken kommen rund 65 KB dazu, für die gründliche Stufe schätzungsweise
-64 bis 128 KB; dazu der Programmcode (Ziel: unter 100 KB) und in Phase 5 die GUI.
+Mit 32-KB-Blöcken sind es rund 64 KB weniger. Die gründliche Stufe braucht
+schätzungsweise 64 bis 128 KB mehr. Dazu kommen der Programmcode (Ziel: unter 100 KB) und in Phase 5 die GUI.
 Puffer werden einmal beim Start angefordert. Verzeichnisse werden ohne
 C-Rekursion durchlaufen. Den eigenen Stack schaltet `StackSwap()` ein (ab 2.04).
 
