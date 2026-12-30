@@ -369,8 +369,13 @@ static void logfile(int what, int rc)
     static const char *const names[] = { "BACKUP", "RESTORE", "VERIFY" };
     struct DateTime dt;
     char day[LEN_DATSTRING], clock[LEN_DATSTRING], b[100];
-    BPTR f = Open((STRPTR)"PROGDIR:AmiArca.log", MODE_READWRITE);
-    int bad = !f;
+    struct Process *me = (struct Process *)FindTask(0);
+    BPTR f;
+    int bad;
+    /* after a start from a floppy disk this disk may be gone or protected: no requester */
+    me->pr_WindowPtr = (APTR)-1;
+    f = Open((STRPTR)"PROGDIR:AmiArca.log", MODE_READWRITE);
+    bad = !f;
     if (f) {
         memset(&dt, 0, sizeof dt);
         DateStamp(&dt.dat_Stamp);
@@ -385,6 +390,7 @@ static void logfile(int what, int rc)
         if (put_lines(f, nlines > jobline ? nlines - jobline : 0)) bad = 1;
         if (!Close(f)) bad = 1;
     }
+    me->pr_WindowPtr = win;
     if (bad) { g_text("The log file PROGDIR:AmiArca.log could not be written.\n"); show(); }
 }
 

@@ -39,6 +39,8 @@ make emu-test    # core tests on an emulated A500 with 1 MB
 make emu-fs      # file system layer on real OFS/FFS volumes, RAM: and a host folder
 make emu-cli     # the program from the Shell, exchange with the PC program
 make emu-gui     # the window, on an A500; screenshots in build/emu/gui
+make bootdisk    # bootable disk image, see amiga.md
+make emu-boot    # boots from it and saves and restores a folder
 make emu-hello   # check of compiler and emulator
 ```
 

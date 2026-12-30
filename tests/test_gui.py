@@ -8,7 +8,7 @@ test_gui.py MACHINE AMIARCA GUI_DRIVE HOST_AMIARCA FOLDER
 Screenshots end up as PNG in FOLDER. AA_LIBS=folder with
 asl.library, icon.library and workbench.library: tests the file requester, too.
 """
-import os, pathlib, random, shutil, struct, subprocess, sys, zlib
+import os, pathlib, random, shutil, subprocess, sys
 
 machine, prog, drive, host = sys.argv[1], *map(pathlib.Path, sys.argv[2:5])
 W = pathlib.Path(sys.argv[5])
@@ -50,18 +50,7 @@ for s in steps:
 env = dict(os.environ, EXTRA='ntsc_mode = 1')
 r = subprocess.run([ROOT / 'tools/emu.sh', machine, W, 'Run >NIL: <NIL: gui_drive steps >DH0:drive.txt\nAmiArca\nEcho >DH0:rc.txt "$RC"\nWait 2', os.environ.get('AA_TIME', '400')], env=env)
 
-def png(f):
-    head, pal, px = f.read_bytes().split(b'\n', 2)
-    w, h = map(int, head.split())
-    pal = [int(c) for c in pal.split()]
-    raw = b''
-    for y in range(h):
-        row = b''.join(bytes(((pal[c] >> s & 15) * 17) for s in (8, 4, 0)) for c in px[y * w:y * w + w])
-        raw += (b'\0' + row) * 2                        # pixels are twice as high as wide
-    def chunk(t, b): return struct.pack('>I', len(b)) + t + b + struct.pack('>I', zlib.crc32(t + b))
-    f.with_name(f.name + '.png').write_bytes(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h * 2, 8, 2, 0, 0, 0)) +
-                                 chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
-    return w, h
+from shot import png
 for s in steps:
     if s.startswith('shot ') and (W / s[5:]).exists(): size = png(W / s[5:])
 out = (W / 'drive.txt').read_text('latin1') if (W / 'drive.txt').exists() else 'driver did not run'

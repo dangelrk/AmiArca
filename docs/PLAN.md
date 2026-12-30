@@ -155,7 +155,7 @@ listing folders (written without a Windows system, still to be tested).
 
 ### Phase 6 - compatibility and release
 
-Boot disk without Workbench, hardware tests on A1200/030 (required) and on both
+Boot disk without Workbench (done, `make emu-boot`; Kickstart 3.2 in the emulator), hardware tests on A1200/030 (required) and on both
 A500 (as soon as possible), manual with boot disk instructions, compatibility table
 that strictly separates emulator and hardware tests, release packages.
 

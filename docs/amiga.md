@@ -24,6 +24,25 @@ of the backup. The `...` buttons need `asl.library`; without it, type the paths.
 - Menu *Options*: read protected files too, save `amiarca.cfg` too, 8.3 names, keep
   damaged files.
 
+## The boot disk
+
+For restoring a system partition, or if the hard disk does not start any more. Boot
+from the disk (Kickstart 2.04 or newer) and AmiArca opens. Partitions that the
+Kickstart mounts by itself are available. File systems that need a mount list, such
+as FAT, are not.
+
+`make bootdisk` writes `bin/amiga/AmiArca-Boot.adf`. It holds only AmiArca and a start
+script; everything else comes from the Kickstart ROM. Therefore paths have to be typed,
+the keyboard is American, and the clock is not read.
+
+`make bootdisk SYSTEM=folder KEYMAP=d` also writes `AmiArca-Boot-private.adf` with
+`asl.library`, `icon.library`, `workbench.library`, `powerpacker.library`, the keymap
+and the commands `Dir`, `Info`, `Copy`, `Assign`, `SetClock` and `SetKeyboard` of your
+own AmigaOS. It needs about 220 KB more memory. **Do not pass this disk on.**
+
+The disk may be removed once the program runs, unless something is loaded later, such
+as the file requester. Without it only the log file is missing.
+
 ## BACKUP source target
 
 | Option | Meaning |
