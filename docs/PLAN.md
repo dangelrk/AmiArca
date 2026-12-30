@@ -9,8 +9,8 @@ As of 2026-12-30. Based on the [requirements](../AmiArca_Claude_Code_Anweisung.m
 | 1 Specification and feasibility | done; measurement on a real A1200 still open |
 | 2 Portable core | done |
 | 3 PC tools | done on macOS; Linux and Windows not built yet |
-| 4 Amiga CLI | next |
-| 5 Amiga GUI | |
+| 4 Amiga CLI | done in the emulator; real hardware and Kickstart 2.04 to 3.1 open |
+| 5 Amiga GUI | next |
 | 6 Compatibility and release | |
 
 ## 1. Target machines
@@ -70,8 +70,8 @@ with the next readable block.
 | PC 720 KB | 720,000 | 730,112 (FAT12) |
 | PC 1.44 MB | 1,440,000 | 1,457,664 (FAT12) |
 
-Larger sizes and free input as well. The limits are calculated and will be checked
-on real file systems in phase 4. Segments are called `backup_0001.arca`; 8.3 names
+Larger sizes and free input as well. The limits are calculated and still have to be
+checked on real disks. Segments are called `backup_0001.arca`; 8.3 names
 only as an option.
 
 ### Exclusion file `amiarca.cfg`
@@ -124,22 +124,21 @@ permissions and Windows names. **Linux and Windows have never been built or
 tested**; instructions are in [building.md](building.md). Until then the requirement
 "all three platforms" stays open.
 
-### Phase 4 - Amiga CLI
+### Phase 4 - Amiga CLI (done in the emulator)
 
-1. File system layer according to the rules in architecture.md: long paths, name
-   limits, protection bits.
-2. Own stack with `StackSwap()`, measured with everything included.
-3. CLI: backup, restore, verify, list, exclusions, `--version`.
-4. Compression: store, LZ4 fast (default), LZ4 thorough; `powerpacker.library` and
-   XPK if installed.
-5. Exchange tests in both directions between Amiga and PC, between the CPU
-   versions, over all methods and block sizes. Tests on FFS with 30 characters, long
-   name FFS and, if available, PFS3 and SFS.
-6. Peak memory with 1 MB, check of the 68000 program for foreign instructions,
-   first start from a boot disk without Workbench.
+`AmiArca` with BACKUP, RESTORE, VERIFY and LIST, see [amiga.md](amiga.md). Store,
+LZ4 fast and thorough, XPK modules and powerpacker.library.
 
-**Usable from here on:** first practical test on the A1200/030 with copies of real
-data.
+Tests: `make emu-fs` (file system layer on OFS, FFS, long name FFS, `RAM:` and a host
+folder; PFS3 and SFS by hand), `make emu-cli` (25 calls per CPU version with return
+codes, exchange with the PC program in both directions, long names, damage).
+
+Found by these tests and fixed: FFS allows opening a read-protected file and only
+refuses reading; `RAM:` puts objects into the wrong folder if a single name is very
+long; long name FFS cuts the 107th character off silently.
+
+Open: real hardware, Kickstart 2.04 to 3.1, memory with the Workbench running, segment
+size limits on real floppy disks.
 
 ### Phase 5 - GUI
 
@@ -163,7 +162,7 @@ that strictly separates emulator and hardware tests, release packages.
 |---|---|
 | acceptable duration on the A500 | open, see the table in decisions.md |
 | OS versions and RAM of the two A500 | open until phase 6 |
-| 1 MB with Workbench running | to be measured in phase 4 |
+| 1 MB with Workbench running | open |
 | no real A500 with 7 MHz and 1 MB | cycle exact emulation, marked as such |
 | Kickstart 2.04 cannot be tested | "untested" until a ROM or machine is available |
 | vbcc compiles something wrongly | same core tests on host and emulator |

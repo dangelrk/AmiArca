@@ -156,7 +156,7 @@ for f, m in (('tool', 0o755), ('readonly', 0o444), ('plain', 0o644), ('d/private
     (S3 / f).parent.mkdir(exist_ok=True)
     (S3 / f).write_text(f)
     (S3 / f).chmod(m)
-long = S3 / '/'.join('%03d' % i + 'n' * 104 for i in range(5))
+long = S3 / '/'.join('%03d' % i + 'n' * 103 for i in range(5))
 long.mkdir(parents=True)
 (long / ('ä' * 100)).write_text('deep')
 (S3 / 'd').chmod(0o555)

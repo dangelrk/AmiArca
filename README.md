@@ -4,8 +4,8 @@ A small, file-based backup program for AmigaOS (68000, 1 MB RAM) with a
 documented, platform-independent archive format, and command line tools for
 Windows, macOS and Linux.
 
-> **Status:** the archive core and the PC tools work (phase 3). The Amiga
-> program does not exist yet (phase 4).
+> **Status:** the PC tools and the Amiga program for the Shell work (phase 4),
+> so far tested in emulators only. The graphical interface follows in phase 5.
 
 AmiArca saves an Amiga partition or any folder into an archive made of segment
 files (`.arca`) and restores it, including protection bits, file comments and
@@ -19,7 +19,15 @@ bin/host/amiarca list Backup
 bin/host/amiarca extract Backup/backup_0003.arca Restored
 ```
 
-`amiarca --help` lists all options. `amiarca-extract` is the same program
+On the Amiga (Kickstart 2.04 or newer; `make amiga` builds both versions):
+
+```text
+AmiArca BACKUP Work: Backup:Work SEGSIZE dd
+AmiArca LIST Backup:Work
+AmiArca RESTORE Backup:Work Work:Restored
+```
+
+[docs/amiga.md](docs/amiga.md) explains the options. On a PC, `amiarca --help` lists them. `amiarca-extract` is the same program
 without `create`.
 
 | Document | Contents |

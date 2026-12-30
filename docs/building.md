@@ -30,10 +30,21 @@ allow, so it only runs on macOS and Linux.
 ## Amiga
 
 Copy `local.mk.example` to `local.mk` and enter the paths of vbcc and of the
-emulator and Kickstart files.
+emulator and Kickstart files. XPK and PowerPacker need no developer files.
 
 ```sh
+make amiga       # bin/amiga/AmiArca (68000) and AmiArca.020
 make core        # archive core for the 68000
 make emu-test    # core tests on an emulated A500 with 1 MB
+make emu-fs      # file system layer on real OFS/FFS volumes, RAM: and a host folder
+make emu-cli     # the program from the Shell, exchange with the PC program
 make emu-hello   # check of compiler and emulator
+```
+
+Other file systems are not part of the repository. `test_amifs` also tests them if
+the handler is given:
+
+```text
+test_amifs pfs3aio 50465303          ; on a RAM disk of 9 MB
+test_amifs SmartFilesystem 53465300  ; on uaehf.device unit 1
 ```

@@ -84,6 +84,7 @@ struct aa_fs {
     int  (*readlink)(void *ctx, const char *path, char *buf, long cap);  /* length or <0 */
     int  (*makelink)(void *ctx, const char *path, const char *target);
     int  (*same)(void *ctx, const char *a, const char *b);      /* 1 = the same object */
+    aa_u32 (*fstype)(void *ctx, const char *path);      /* DosType, 0 = unknown; may be missing */
 };
 
 /* Notes that do not end the job */
@@ -164,8 +165,14 @@ const struct aa_codec *aa_codec_find(int id);           /* 0 = not available */
 const struct aa_codec *aa_codec_at(int index);          /* 0 = end */
 int  aa_codec_register(const struct aa_codec *c);       /* c must stay valid */
 void aa_codec_unregister(int id);
+/* Called once per archive for each method it uses that is not registered yet;
+ * may register it. So libraries are only opened when they are needed. */
+void aa_codec_loader(void (*load)(int id));
+void aa_codec_need(aa_u32 methods);
 /* "store", "lz4 fast", "xpk NUKE" ... from the segment header; out: 40 bytes */
 void aa_compression_text(char *out, aa_u32 methods, aa_u32 detail);
+/* "FFS (DOS\3)", "PFS (PFS\3)" ...; out: 40 bytes */
+void aa_fstype_text(char *out, aa_u32 type);
 
 /* ---- paths and exclusion rules ----------------------------------------- */
 int aa_path_ok(const char *p, long len);
@@ -208,6 +215,7 @@ struct aa_result {
     aa_u8  verified;            /* backup.info written or matching */
     aa_u64 id;
     aa_u32 methods, detail;     /* from the segment headers, see aa_compression_text() */
+    aa_u32 fstype;              /* aa_list: file system of the source, 0 = unknown */
 };
 #define AA_CLEAN(r) (!(r)->damaged && !(r)->lost && !(r)->failed && !(r)->defects && (r)->has_end)
 

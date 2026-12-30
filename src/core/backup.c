@@ -54,16 +54,19 @@ static int flush(struct job *j, int type)
 {
     aa_u8 *b = j->rawmem;
     aa_u32 n = j->used, stored = n, method = AF_STORE;
+    const struct aa_codec *c = j->codec;
+    /* the catalog stays readable everywhere, so every system can list the files */
+    if (c && c->external && type == AF_BLK_CATALOG) c = aa_codec_find(AF_LZ4);
     if (!n) return AA_OK;
-    if (j->codec && type != AF_BLK_END && n > 8) {
-        aa_u32 pre = j->codec->external ? 4 : 0;
-        long k = j->codec->pack(j->raw, (long)n, j->pkmem + AF_BLKHEAD + pre, (long)(n - 1 - pre),
-                                j->work, j->o->level, j->o->codec_param);
+    if (c && type != AF_BLK_END && n > 8) {
+        aa_u32 pre = c->external ? 4 : 0;
+        long k = c->pack(j->raw, (long)n, j->pkmem + AF_BLKHEAD + pre, (long)(n - 1 - pre),
+                                j->work, c == j->codec ? j->o->level : 0, j->o->codec_param);
         if (k > 0) {
             b = j->pkmem;
             if (pre) put32(b + AF_BLKHEAD, aa_crc32(0, b + AF_BLKHEAD + pre, k));
             stored = (aa_u32)k + pre;
-            method = j->codec->id;
+            method = c->id;
         }
     }
     memcpy(b, "AAbk", 4);
@@ -361,7 +364,11 @@ static int inforecord(struct job *j)
     p = rechead(j->raw, AF_REC_INFO, 0, n);
     p = tlv(p, AF_TLV_PROGRAM, prog, sizeof prog - 1);
     p = tlv(p, AF_TLV_SOURCE, j->o->src, sl);
-    tlv(p, AF_TLV_DATE, d, 12);
+    p = tlv(p, AF_TLV_DATE, d, 12);
+    if (j->fs->fstype) {
+        aa_u32 t = j->fs->fstype(j->fs->ctx, j->o->src);
+        if (t) { put32(d, t); tlv(p, AF_TLV_FILESYSTEM, d, 4); n += 8; put32(j->raw + 8, n); }
+    }
     j->used = AF_RECHEAD + n;
     return AA_OK;
 }
@@ -405,6 +412,8 @@ int aa_backup(struct aa_fs *fs, struct aa_env *env, const struct aa_backup_opt *
     if (j->codec) {
         j->pkmem = env->alloc(env->ctx, j->rawsize);
         j->worksize = j->codec->pack_work((long)j->bs, o->level);
+        if (j->codec->external && j->worksize < aa_codec_find(AF_LZ4)->pack_work((long)j->bs, 0))
+            j->worksize = aa_codec_find(AF_LZ4)->pack_work((long)j->bs, 0);
         if (j->worksize) j->work = env->alloc(env->ctx, j->worksize);
     }
     if (!j->rawmem || (j->codec && (!j->pkmem || (j->worksize && !j->work)))) e = AA_E_MEMORY;
@@ -413,7 +422,7 @@ int aa_backup(struct aa_fs *fs, struct aa_env *env, const struct aa_backup_opt *
         while (!id) id = env->random(env->ctx);
         j->w.fs = fs; j->w.dst = o->dst; j->w.name83 = o->name83;
         j->w.segsize = o->segsize; j->w.blocksize = j->bs;
-        j->w.methods = 1u | (o->codec ? 1u << o->codec : 0);
+        j->w.methods = 1u | (o->codec ? 1u << o->codec : 0) | (j->codec && j->codec->external ? 1u << AF_LZ4 : 0);
         if (j->codec && o->codec_param && *o->codec_param) {
             aa_u8 d[4] = { ' ', ' ', ' ', ' ' };
             int i;

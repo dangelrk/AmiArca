@@ -1,6 +1,6 @@
 # Architecture
 
-State: phase 3 (core and PC tools finished, Amiga program not yet). See also
+State: phase 4 (core, PC tools and Amiga program for the Shell). See also
 [PLAN.md](PLAN.md).
 
 ## Layers
@@ -41,8 +41,9 @@ names are on the heap. Measured on the emulated 68000 including the test file
 system: 1752 bytes for a backup, 684 for a restore. `test_core` fails if it
 becomes more than 2000. The Amiga default of 4096 bytes is not enough together
 with dos.library and Intuition, and the user cannot be expected to set it: the
-Amiga program switches to its own stack of 16 KB with `StackSwap()` before
-anything else runs.
+Amiga program gets a stack of 16 KB from the vbcc startup code (`__stack`). The
+option `STATS` shows how much was really used; at most 2.5 KB in the tests, also
+with XPK and PowerPacker.
 
 ## Writing
 
@@ -92,7 +93,7 @@ plus number, name, names of the levels and memory needs.
   front of their data and checks it before `unpack` is called, because old
   packers do not reliably survive damaged input.
 
-Planned external methods, each with a number of its own in the format and
+External methods on the Amiga (`src/amiga/codecs.c`), each with a number of its own in the format and
 independent of the other:
 
 | Number | Library | Setting | Remark |
@@ -100,14 +101,16 @@ independent of the other:
 | 3 | `xpkmaster.library` | module, such as `NUKE` or `SQSH` | any installed XPK module |
 | 4 | `powerpacker.library` | efficiency | direct, without XPK; data is a normal `PP20` file, so a PC unpacker can be added later |
 
-A missing library is no error: the method is just not offered. Consequences that
+The libraries are only opened when a backup or an archive needs them
+(`aa_codec_loader()`). A missing library is no error: the data blocks concerned are
+reported, and the catalog can still be listed. Consequences that
 GUI and CLI state when such a method is chosen: the archive cannot be unpacked
 on a PC (for now), and the boot disk needs the library too.
 
 Method and setting are stored in the header of **every** segment, and the method
 again in every block. `list`, `verify` and `backup.info` show them.
 
-## Rules for the Amiga file system layer (phase 4)
+## Amiga file system layer (`src/amiga/amifs.c`)
 
 A missing or misnamed file is the worst outcome. Nothing is ever cut off
 silently.
@@ -115,19 +118,24 @@ silently.
 **Long paths.** The archive allows 2048 bytes and 128 levels. dos.library passes
 names to the file system as BCPL strings of at most 255 characters, so a complete
 path must not simply be handed to `Lock()` or `Open()`. The layer walks to the
-folder in pieces with locks and `CurrentDir()`, keeps the last lock, and only
-uses the bare name for the actual call. Test: 18 levels with 107 characters each.
+folder with locks and `CurrentDir()`, one part at a time, keeps the last lock, and
+only uses the bare name for the actual call. One part at a time, because a single
+name of about 220 characters ended up in the wrong folder of `RAM:` (OS 3.2.3).
 
 **Long names.** How long a name may be depends on the file system: 30 characters
-on classic OFS/FFS, 107 on long name FFS, PFS3 and SFS. Classic FFS cuts longer
-names off without an error.
+on classic OFS/FFS, 106 on long name FFS, 107 on SFS and `RAM:`, 31 on PFS3 unless
+set higher. FFS cuts longer names off without an error.
 
 - Before a restore starts, the catalog is compared with the limit of the target.
   The limit is measured with a test file, not guessed from the file system.
-- If names do not fit, the user decides before anything is written: cancel, or
-  restore under shortened unique names with a list of old and new names.
+- If names do not fit, the user decides before anything is written: cancel, leave
+  them out, or restore under shortened unique names with a list of old and new names.
 - After creating a file or folder the layer reads back the name. If it differs,
   the object is deleted and an error is returned.
+- The same check finds out whether the target stores comments, dates and protection
+  bits. FAT does not store all of them; that is reported.
+- The archive records the file system of the source. A different target gives a
+  note only. What counts is what was measured.
 - A backup warns if names are longer than 30 characters, because they do not fit
   every target.
 
@@ -139,9 +147,10 @@ script (`s`), pure (`p`), archive (`a`), hold (`h`) and the group/other bits. Fo
   write-protected file would refuse its comment and date.
 - Replacing a file: clear its protection first; if that fails or the
   replacement fails, the old file stays with its old bits (tested in the core).
-- Files with a forbidden `r` cannot be opened. They are never skipped quietly.
-  The default is to report them; an option allows the program to lift the bit for
-  the moment of reading and to put it back, the archive keeping the original bits.
+- Files with a forbidden `r` are never skipped quietly. Some file systems refuse to
+  open them, FFS only refuses reading. The default is to report them; `FORCEREAD`
+  lifts the bit while the file is being read and puts it back, the archive keeping
+  the original bits. On PFS3 the folder of such a file gets a new date.
 - The `a` bit is set as saved, so other backup programs keep working.
 
 ## File system layer for PCs
@@ -157,7 +166,7 @@ ISO-8859-1. Decomposed accents from macOS are joined.
   names are replaced. A changed name gets a checksum of the original, so
   different names stay different. Every change is reported.
 - **Names for the Amiga:** `create` warns about characters outside ISO-8859-1 and
-  names longer than 107 characters.
+  names longer than 106 characters.
 - **Links** are never created on a PC.
 - Two archive names that are the same file on the PC (`Readme`, `README`): the
   second one is reported, not written over the first.

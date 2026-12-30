@@ -75,7 +75,7 @@ def lz4(d):
     return bytes(out)
 
 
-def write(entries, blocksize=65536, segsize=840000, method=LZ4, arcid=0x0123456789ABCDEF, info=b''):
+def write(entries, blocksize=65536, segsize=840000, method=LZ4, arcid=0x0123456789ABCDEF, info=b'', utf8=False):
     """entries: (kind, path, contents, protection, date(3), comment)"""
     blocks, buf = [], bytearray()          # (kind, raw data)
 
@@ -97,7 +97,7 @@ def write(entries, blocksize=65536, segsize=840000, method=LZ4, arcid=0x01234567
             extra = tlv(1, data) + extra
         size = len(data) if kind == 1 else 0
         total += size
-        r = rec(2, num, struct.pack('>BBHIIIIQ', kind, 0, len(path), prot, *date, size) + path + extra)
+        r = rec(2, num, struct.pack('>BBHIIIIQ', kind, int(utf8), len(path), prot, *date, size) + path + extra)
         if len(buf) + len(r) > blocksize:
             flush(1)
         cat.append((len(blocks), len(buf), size, prot, date, kind, path))
@@ -133,7 +133,7 @@ def write(entries, blocksize=65536, segsize=840000, method=LZ4, arcid=0x01234567
         emit(kind, raw)
     blocks.clear()
     for num, (b, off, size, prot, date, kind, path) in enumerate(cat, 1):
-        put(rec(16, num, struct.pack('>QIIQIIIIBBH', starts[b], off, 0, size, prot, *date, kind, 0, len(path)) + path), 2)
+        put(rec(16, num, struct.pack('>QIIQIIIIBBH', starts[b], off, 0, size, prot, *date, kind, int(utf8), len(path)) + path), 2)
     flush(2)
     catpos = len(stream)
     for kind, raw in blocks:

@@ -662,7 +662,7 @@ void host_dirname(char *out, const char *path, size_t cap)
 void hostfs_init(struct aa_fs *fs, struct hostfs *h)
 {
     static const struct aa_fs t = { 0, h_join, h_dir_open, h_dir_next, h_dir_close, h_open, h_read, h_write,
-        h_seek, h_close, h_info, h_mkdir, h_rename, h_remove, h_set_info, h_readlink, h_makelink, h_same };
+        h_seek, h_close, h_info, h_mkdir, h_rename, h_remove, h_set_info, h_readlink, h_makelink, h_same, 0 };
     memset(h, 0, sizeof *h);
 #ifdef _WIN32
     h->windows_names = 1;

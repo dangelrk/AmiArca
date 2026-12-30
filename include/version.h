@@ -13,6 +13,6 @@
 #ifdef AA_BUILD_DATE
 #define AA_DATE     AA_STR(AA_BUILD_DATE)
 #else
-#define AA_DATE     "unbekannt"
+#define AA_DATE     "unknown"
 #endif
 #endif

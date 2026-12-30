@@ -330,6 +330,7 @@ static int cmd_list(const char *arg)
     printf("%lu files, %lu folders, %lu links, %llu bytes\n", (unsigned long)r.files, (unsigned long)r.dirs,
            (unsigned long)r.links, r.bytes);
     header(&r);
+    if (r.fstype) { char t[40]; aa_fstype_text(t, r.fstype); printf("Saved from: %s\n", t); }
     return r.has_end && !r.defects ? RC_OK : RC_ERROR;
 }
 
@@ -400,7 +401,7 @@ static int checking_join(void *c, char *out, long cap, const char *base, const c
 {
     const char *n = strrchr(rel, '/');
     n = n ? n + 1 : rel;
-    if (base == source && (utf8_not_latin1(n) || characters(n) > 107) && strange++ < 20)
+    if (base == source && (utf8_not_latin1(n) || characters(n) > 106) && strange++ < 20)
         say("name does not fit the Amiga", rel);
     return real_join(c, out, cap, base, rel, enc);
 }

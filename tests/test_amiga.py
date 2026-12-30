@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ronny Krueger
+"""test_amiga.py -- the Amiga command line program in the emulator, together
+with the PC program: exchange in both directions, long names, questions,
+damage, return codes.
+
+  tests/test_amiga.py MACHINE(a500|a1200) AMIARCA TEST_AMIFS HOST_AMIARCA FOLDER
+"""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
+import arca_spec as spec
+
+machine, prog, amifs, host, W = sys.argv[1], *map(Path, sys.argv[2:6])
+shutil.rmtree(W, ignore_errors=True)
+S = W / 'src'
+(S / 'sub' / 'deeper').mkdir(parents=True)
+(S / 'empty').mkdir()
+shutil.copy(prog, W / 'AmiArca')
+shutil.copy(amifs, W / 'mount')
+(S / 'text').write_text('hello\n' * 500)
+(S / 'random').write_bytes(os.urandom(70000))
+(S / 'nothing').write_bytes(b'')
+(S / 'sub' / 'a.bak').write_text('no')
+(S / 'sub' / 'keep.bak').write_text('yes')
+(S / 'sub' / 'deeper' / 'x').write_text('x' * 9999)
+(S / 'amiarca.cfg').write_text('*.bak\n!keep.bak\n')
+
+
+def pc(*a, rc=0):
+    p = subprocess.run([str(host), *map(str, a)], capture_output=True, text=True)
+    assert p.returncode == rc, (a, p.returncode, p.stdout + p.stderr)
+    return p.stdout + p.stderr
+
+
+def tree(d):
+    return {str(p.relative_to(d)): None if p.is_dir() else p.read_bytes()
+            for p in sorted(d.rglob('*')) if p.suffix != '.uaem'}
+
+
+want = tree(S)
+del want['sub/a.bak'], want['amiarca.cfg']
+
+# from a PC, names in UTF-8: accents, characters unknown to the Amiga, two names
+# that are the same for AmigaDOS, names too long for FFS
+long1, long2 = 'A rather long name that classic FFS cannot store.txt', 'A rather long name that classic FFS cannot store.doc'
+date = (17895, 1080, 0)
+E = [(2, 'Grüße'.encode(), b'', 0, date, b''), (1, 'Grüße/ä'.encode(), b'umlaut', 0, date, b''),
+     (1, 'Grüße/日本.txt'.encode(), b'japan', 0, date, b''), (1, b'Readme', b'first', 0, date, b''),
+     (1, b'README', b'second', 0, date, b''), (1, long1.encode(), b'long1', 0x40, date, b'c'),
+     (1, long2.encode(), b'long2', 0, date, b''), (2, ('D' * 40).encode(), b'', 0, date, b''),
+     (1, ('D' * 40 + '/inside').encode(), b'inside', 0, date, b'')]
+(W / 'pc').mkdir()
+(W / 'pc' / 'any').write_bytes(spec.write(E, utf8=True)[0])
+pc('create', '--thorough', '--segment-size', '40k', S, W / 'pc2')
+
+# damaged: one segment missing
+pc('create', '--block-size', '16', '--segment-size', '15k', S, W / 'bad')
+next((W / 'bad').glob('*_0002.arca')).unlink()
+
+script, n = [], 0
+
+
+def do(cmd, rc, answer=''):
+    """one call; output in N.txt, return code compared by the Shell"""
+    global n
+    n += 1
+    (W / ('%d.in' % n)).write_text(answer)
+    script.append('AmiArca <DH0:%d.in >DH0:%d.txt %s' % (n, n, cmd))
+    script.append('Echo >>DH0:rc.txt "$RC"')
+    codes.append((cmd, rc))
+    return n
+
+
+codes = []
+script.append('mount only')
+backup = do('BACKUP src arc SEGSIZE 40k STATS', 0)
+do('VERIFY arc/backup_0002.arca', 0)
+listing = do('LIST arc', 0)
+do('RESTORE arc back STATS', 0)
+again = do('RESTORE arc back NOASK', 5)
+do('RESTORE arc back OVERWRITE', 0)
+do('RESTORE arc one sub/deeper/x text', 0)
+do('RESTORE arc one no/such/file', 10)
+do('BACKUP src arc', 20)
+do('BACKUP src', 20)
+do('BACKUP src arc2 PACK WHAT', 20)
+do('BACKUP missing arc2', 20)
+do('LIST src', 20)
+do('NONSENSE', 20)
+do('RESTORE pc2 back2', 0)
+bad = do('RESTORE bad back3 NOASK REPORT DH0:report', 10)
+stop = do('RESTORE pc TST: NOASK', 20)
+short = do('RESTORE pc TST:s LONGNAMES SHORTEN', 10)
+do('LIST pc', 0)
+skip = do('RESTORE pc TST:k LONGNAMES SKIP', 10)
+over = do('RESTORE pc TST:s LONGNAMES SHORTEN OVERWRITE', 10)
+do('BACKUP TST:s arcs NOASK', 0)
+do('BACKUP TST:k arck NOASK', 0)
+do('BACKUP src TST:deep/er/arc SHORTNAMES EXCLUDE text random INCLUDECONFIG', 0)
+do('RESTORE TST:deep/er/arc back4', 0)
+
+env = dict(os.environ)
+r = subprocess.run([str(Path(__file__).resolve().parent.parent / 'tools' / 'emu.sh'), machine, str(W),
+                    '\n'.join(script), '500'], env=env, capture_output=True, text=True)
+got = (W / 'rc.txt').read_text().split()
+text = {i: (W / ('%d.txt' % i)).read_text('latin-1') if (W / ('%d.txt' % i)).exists() else '' for i in range(1, n + 1)}
+if '-v' in sys.argv:
+    for i in text:
+        print('---', i, codes[i - 1], got[i - 1:i])
+        print(text[i])
+bad_rc = [(i + 1, c, g) for i, ((c, rc), g) in enumerate(zip(codes, got)) if str(rc) != g]
+assert len(got) == n and not bad_rc, (len(got), n, bad_rc, r.stdout, [text[i] for i, _, _ in bad_rc][:3])
+
+assert tree(W / 'back') == want and tree(W / 'back2') == want
+assert tree(W / 'one') == {k: want[k] for k in ('sub', 'sub/deeper', 'sub/deeper/x', 'text')}
+assert 'still in use 0' in text[backup] and 'Archive verified' in text[backup]
+assert 'exists, skipped: sub/deeper/x' in text[again]
+pc('extract', W / 'arc', W / 'host')
+assert tree(W / 'host') == want
+assert 'Saved from: ' in pc('list', W / 'arc') and 'sub/keep.bak' in text[listing]
+got = tree(W / 'back3')
+assert 'segment 2 is missing' in text[bad] and all(want[k] == v for k, v in got.items())
+report = (W / 'report').read_text('latin-1')
+assert all(('MISSING: ' + k in report or 'DAMAGED, not restored: ' + k in report) for k in want if k not in got)
+
+assert 'names of up to 30 characters' in text[stop] and long1 in text[stop] and 'nothing was restored' in text[stop]
+assert text[short].count('name changed for this file system') == 4
+assert 'could not be created: README' in text[short] and 'could not be created: README' in text[over]
+pc('extract', W / 'arcs', W / 'hs')
+t = tree(W / 'hs')
+assert t['Readme'] == b'first' and t['Grüße/ä'] == b'umlaut' and sorted(v for v in t.values() if v) == \
+    sorted([b'first', b'umlaut', b'japan', b'long1', b'long2', b'inside'])
+assert all(len(x) <= 30 for k in t for x in k.split('/'))
+pc('extract', W / 'arck', W / 'hk')
+t = tree(W / 'hk')
+assert sorted(v for v in t.values() if v) == [b'first', b'japan', b'umlaut']
+assert sorted(tree(W / 'back4')) == ['amiarca.cfg', 'empty', 'nothing', 'sub', 'sub/deeper', 'sub/deeper/x', 'sub/keep.bak']
+print('test_amiga (%s): %d program runs, ok' % (machine, n))

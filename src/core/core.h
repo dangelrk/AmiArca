@@ -72,7 +72,7 @@ struct reader {
     aa_u64 pos, blkpos;         /* next block, current block */
     aa_u8 *raw, *pk;
     void  *work;
-    long   worksize;
+    long   worksize, rawsize;
     aa_u8  type;
     aa_u32 num, rawlen;
     int    damage;              /* damage seen since last cleared */

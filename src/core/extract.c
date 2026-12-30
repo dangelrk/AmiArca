@@ -842,6 +842,49 @@ int aa_extract(struct aa_fs *fs, struct aa_env *env, const struct aa_extract_opt
     return e;
 }
 
+/* information about the source from the first record */
+static void read_source(struct reader *r, struct aa_result *res)
+{
+    struct rec rc;
+    aa_u32 off = 0, o = 0;
+    int q = r->quiet;
+    r->quiet = 1;
+    rd_seek(r, 0);
+    if (rd_block(r) == AA_OK && r->type == AF_BLK_DATA && rec_next(r->raw, r->rawlen, &off, &rc) > 0 &&
+        rc.kind == AF_REC_INFO)
+        while (o + 4 <= rc.len) {
+            aa_u32 id = get16(rc.body + o), n = get16(rc.body + o + 2);
+            o += 4;
+            if (n > rc.len - o) break;
+            if (id == AF_TLV_FILESYSTEM && n == 4) res->fstype = get32(rc.body + o);
+            o += n;
+        }
+    r->quiet = q; r->damage = 0;
+    rd_seek(r, 0);
+}
+
+void aa_fstype_text(char *out, aa_u32 t)
+{
+    static const char *const dos[] = { "OFS", "FFS", "OFS", "FFS", "OFS", "FFS", "OFS long names", "FFS long names" };
+    aa_u8 b[4];
+    int i;
+    const char *n = "";
+    put32(b, t);
+    if (t >> 8 == 0x444F53u && b[3] < 8) n = dos[b[3]];
+    else if (t >> 8 == 0x504653u || t >> 8 == 0x504453u) n = "PFS";
+    else if (t >> 8 == 0x534653u) n = "SFS";
+    else if (t >> 8 == 0x4D5344u || t >> 8 == 0x464154u) n = "FAT";
+    else if (t >> 8 == 0x52414Du) n = "RAM disk";
+    strcpy(out, n); out += strlen(out);
+    if (*n) { *out++ = ' '; *out++ = '('; }
+    for (i = 0; i < 4; i++) {
+        if (b[i] > 32 && b[i] < 127) *out++ = (char)b[i];
+        else { *out++ = '\\'; if (b[i] > 99) *out++ = (char)('0' + b[i] / 100); if (b[i] > 9) *out++ = (char)('0' + b[i] / 10 % 10); *out++ = (char)('0' + b[i] % 10); }
+    }
+    if (*n) *out++ = ')';
+    *out = 0;
+}
+
 int aa_list(struct aa_fs *fs, struct aa_env *env, const char *src, aa_u64 id,
             void (*show)(void *ctx, const struct aa_listed *e), void *ctx, struct aa_result *res)
 {
@@ -852,7 +895,9 @@ int aa_list(struct aa_fs *fs, struct aa_env *env, const char *src, aa_u64 id,
     memset(x, 0, sizeof *x);
     e = rd_open(&x->r, fs, env, src, id, res);
     if (!e) {
-        int cat = rd_end(&x->r);
+        int cat;
+        read_source(&x->r, res);
+        cat = rd_end(&x->r);
         if (cat < 0) { rd_close(&x->r); env->free(env->ctx, x, sizeof *x); return cat; }
         res->has_end = (aa_u8)cat;
         if (cat) rd_seek(&x->r, x->r.end.catpos);

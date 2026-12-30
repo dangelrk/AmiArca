@@ -529,12 +529,14 @@ int rd_open(struct reader *r, struct aa_fs *fs, struct aa_env *env, const char *
     if (strlen(dir) >= AA_FULLPATH) return AA_E_PATH;
     strcpy(r->dir, dir);
     if ((e = scan_dir(r, dir, 0, id != 0)) != AA_OK) return e;
+    aa_codec_need(res->methods);
     for (i = 0; (c = aa_codec_at(i)) != 0; i++) {
         long w = c->unpack_work((long)r->blocksize);
         if (w > r->worksize) r->worksize = w;
         if (c->slack > slack) slack = c->slack;
     }
-    r->raw = env->alloc(env->ctx, (long)r->blocksize + slack);
+    r->rawsize = (long)r->blocksize + slack;
+    r->raw = env->alloc(env->ctx, r->rawsize);
     r->pk = env->alloc(env->ctx, (long)r->blocksize);
     if (r->worksize) r->work = env->alloc(env->ctx, r->worksize);
     res->id = r->id;
@@ -544,15 +546,11 @@ int rd_open(struct reader *r, struct aa_fs *fs, struct aa_env *env, const char *
 
 void rd_close(struct reader *r)
 {
-    const struct aa_codec *c;
-    long slack = 0;
     aa_u32 k;
-    int i;
     seg_leave(r);
-    for (i = 0; (c = aa_codec_at(i)) != 0; i++) if (c->slack > slack) slack = c->slack;
     if (r->work) r->env->free(r->env->ctx, r->work, r->worksize);
     if (r->pk) r->env->free(r->env->ctx, r->pk, (long)r->blocksize);
-    if (r->raw) r->env->free(r->env->ctx, r->raw, (long)r->blocksize + slack);
+    if (r->raw) r->env->free(r->env->ctx, r->raw, r->rawsize);
     for (k = 0; k < r->nseg; k++) r->env->free(r->env->ctx, r->segs[k].path, r->segs[k].pathsize);
     if (r->segs) r->env->free(r->env->ctx, r->segs, (long)(r->capseg * sizeof *r->segs));
     memset(r, 0, sizeof *r);

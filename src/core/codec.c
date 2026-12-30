@@ -68,6 +68,14 @@ int aa_codec_register(const struct aa_codec *c)
     return AA_OK;
 }
 
+static void (*loader)(int id);
+void aa_codec_loader(void (*load)(int id)) { loader = load; }
+void aa_codec_need(aa_u32 methods)
+{
+    int m;
+    for (m = 1; loader && m < AF_METHODS; m++) if (methods >> m & 1 && !aa_codec_find(m)) loader(m);
+}
+
 void aa_codec_unregister(int id)
 {
     int i;
@@ -78,10 +86,11 @@ void aa_codec_unregister(int id)
 void aa_compression_text(char *out, aa_u32 methods, aa_u32 detail)
 {
     const struct aa_codec *c;
-    int m = 1, i;
+    int m = AF_METHODS - 1, i;
     aa_u8 d[4];
-    while (m < AF_METHODS && !(methods >> m & 1)) m++;
-    if (m == AF_METHODS) { strcpy(out, "store"); return; }
+    /* the highest one; next to an external method, LZ4 only packs the catalog */
+    while (m && !(methods >> m & 1)) m--;
+    if (!m) { strcpy(out, "store"); return; }
     c = aa_codec_find(m);
     if (c && strlen(c->name) < 24) strcpy(out, c->name);
     else if (m == AF_XPK) strcpy(out, "xpk");

@@ -62,6 +62,7 @@
 #define AF_TLV_PROGRAM    0x8010
 #define AF_TLV_SOURCE     0x8011
 #define AF_TLV_DATE       0x8012
+#define AF_TLV_FILESYSTEM 0x8013        /* DosType of the source */
 
 /* limits */
 #define AF_PATHMAX        2048

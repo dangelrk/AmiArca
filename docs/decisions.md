@@ -20,7 +20,7 @@ the appendix.
 | E13 | Interface for further methods | client; see architecture.md |
 | E14 | No grouping by file type | gains 0.3 points at most; needs all files sorted in RAM and breaks the folder order |
 | E15 | Not "solid" across blocks | no gain over 64 KB blocks with fast packing; one damaged block would make all following ones unreadable |
-| E16 | External packers: XPK (method 3) and powerpacker.library directly (method 4) | client; Amiga only, never the default. Connected in phase 4 |
+| E16 | External packers: XPK (method 3) and powerpacker.library directly (method 4) | client; Amiga only, never the default. The catalog is still packed with LZ4, so every system can list the archive |
 | E17 | Format version 1 released | client |
 | E18 | Method and setting in every segment header | client; any part tells how the archive was packed |
 | E19 | Any segment is a starting point; damaged segment headers are recovered | client; a single damaged header would otherwise cost the whole segment, or the whole archive if there is only one |
@@ -28,6 +28,7 @@ the appendix.
 | E21 | Unix permissions as an optional field | executable and read-only files made on a PC survive a PC restore |
 | E22 | Repository in English | client |
 | E23 | No GitHub Actions or paid build services | client; built and tested locally |
+| E24 | The archive records the DosType of the source; restoring to another file system gives a note, never a refusal | client. What the target can really store is measured, because the type alone does not tell (PFS3 has a variable name length, FAT depends on the handler) |
 
 ## Appendix: compression measurements
 

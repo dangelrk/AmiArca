@@ -57,8 +57,9 @@ including header and footer is never larger than the chosen segment size.
 **Compression in the header:** the fields at 52 and 56 tell in every segment how
 the archive was packed. The setting is the level for method 1 (0 fast, 1
 thorough) and method 4 (efficiency), and four ASCII characters for method 3 (XPK
-module, such as `NUKE`). If no method above 0 is in use, it is 0. The setting is
-for display only; a reader does not need it for unpacking.
+module, such as `NUKE`). If no method above 0 is in use, it is 0. If several methods are in use, the setting
+belongs to the one with the highest number: next to methods 3 and 4 there is
+method 1 for the catalog. The setting is for display only; a reader does not need it for unpacking.
 
 ### Footer (the last 16 bytes of the file)
 
@@ -138,7 +139,7 @@ Every record has a header of 12 bytes:
 ### Record 1: archive information
 
 First record of the archive, exactly once. Contents: extra fields (see below), all
-optional: program name and version, source path (information only) and date.
+optional: program name and version, source path and file system (information only) and date.
 
 ### Record 2: entry
 
@@ -202,11 +203,14 @@ it is skipped; otherwise the entry is reported as not readable.
 | 0x8010 | program name and version, ASCII |
 | 0x8011 | source path, Amiga bytes or UTF-8 |
 | 0x8012 | start of the backup: three u32 as in the entry |
+| 0x8013 | file system of the source: u32 DosType, such as `DOS\3`, `PFS\3`; information only |
 
 ## 6. Catalog blocks
 
 They follow the data blocks. For every entry they hold one record of kind 16, in
-the same order and with the same entry number.
+the same order and with the same entry number. They are always stored or packed
+with LZ4, even if the data blocks use an external method, so that every reader can
+list the archive.
 
 | At | Type | Field |
 |---|---|---|
