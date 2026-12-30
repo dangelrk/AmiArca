@@ -2,9 +2,12 @@
 
 Stand: 30.12.2026. Grundlage ist der
 [Entwicklungsauftrag](../AmiArca_Claude_Code_Anweisung.md); „§“ verweist auf
-dessen Abschnitte. Der Plan legt Reihenfolge und Vorschläge fest. Verbindlich
-wird das Archivformat erst mit der geprüften Spezifikation
-`docs/archive-format.md` am Ende von Phase 1.
+dessen Abschnitte. Der Plan legt Reihenfolge und Vorschläge fest.
+
+Das Archivformat wird in zwei Schritten verbindlich: Nach Phase 1 gibt der
+Auftraggeber `docs/archive-format.md` zur Umsetzung frei (Entwurfsversion 0,
+Archive nicht dauerhaft lesbar). Nach den Austauschtests in Phase 4 und **vor
+dem ersten Praxistest mit echten Daten** wird es als Version 1 eingefroren.
 
 ## 1. Ausgangslage
 
@@ -18,34 +21,48 @@ Geprüft am 30.12.2026 auf dem Entwicklungs-Mac:
 | 68000-Test | Kickstart 3.2.3 für A500/A600/A2000 (47.115) ist vorhanden, dazu 3.1 (nur A1200) und 1.3. Eine Konfiguration mit 68000 und 1 MB fehlt noch. |
 | Kickstart 2.0 | kein ROM gefunden, derzeit nicht testbar |
 | Fernsteuerung | `amimcp`/`amiagent` kann Programme starten, Dateien übertragen und Bildschirmfotos machen. Es braucht einen TCP/IP-Stack und taugt daher nicht für den 1-MB-Test. |
-| Windows/Linux | weder Cross-Compiler noch Docker auf dem Mac |
+| Windows/Linux | weder Cross-Compiler noch Docker auf dem Mac; gebaut wird dort bei Bedarf von Hand |
 
-## 2. Vorgeschlagene Grundsatzentscheidungen
+### Zielgeräte
 
-Sie wandern mit Begründung nach `docs/decisions.md`. Die mit **(?)**
-markierten braucht der Auftraggeber zu bestätigen (Abschnitt 8).
+| Gerät | Rolle |
+|---|---|
+| A1200, 68030/50 MHz, 128 MB RAM | **Haupteinsatz.** Hier muss es flott sein; Praxistest ab Phase 4 |
+| A500, 68000/7 MHz, 1 MB RAM | **Untergrenze.** Muss vernünftig funktionieren; zunächst nur im Emulator prüfbar |
+| A500 mit ACA500+, ggf. 68020-Turbokarte | späterer Hardwaretest |
+| A500 mit PiStorm | späterer Hardwaretest, schnelle CPU |
+
+## 2. Grundsatzentscheidungen
+
+Vom Auftraggeber am 30.12.2026 entschieden: Nr. 2, 3, 6 und 8. Die übrigen
+sind Vorschläge. Alle wandern mit Begründung nach `docs/decisions.md`.
 
 1. **Eigenständiges Repository ohne AmiCloudCore-Submodul.** Der Core zieht
    Netz, JSON und Fließkomma mit und zielt auf 68020. Einzelne Werkzeuge
    (`lhapack.py`, `mkicon.py`) werden bei Bedarf kopiert; Urheber und Lizenz
    sind dieselben.
-2. **zlib (Deflate) als Kompression (?)**, mit verkleinertem Fenster und
-   statisch eingebunden. Der Prototyp in Phase 1 entscheidet, LZ4 ist der
-   Ersatz. Die zlib-Lizenz verträgt sich mit der GPL.
-3. **Mindestens Kickstart 2.04 (V37) (?)**. GadTools, `ReadArgs()` und
-   Kommentare/Datum per `dos.library` gibt es ab 2.0. Kickstart 1.3 bräuchte
-   eigene Gadgets und einen eigenen Parser und entfällt für Version 1.
+2. **Kompression ist wählbar:** keine, LZ4 oder Deflate (zlib). Das weicht
+   bewusst von §5 ab, der für Version 1 nur ein Verfahren vorsieht.
+   Einzelheiten in Abschnitt 4.
+3. **Mindestens Kickstart 2.04 (V37), kein 1.3.** GadTools und `ReadArgs()`
+   gibt es ab 2.0.
 4. **GUI mit Intuition und GadTools.** Beides liegt im ROM. `asl.library` für
    den Dateidialog wird nur benutzt, wenn sie sich öffnen lässt; sonst Pfad
    eintippen. So läuft das Programm auch von einer knappen Bootdiskette.
-5. **Ein Prozess, keine Zusatz-Tasks.** Der Kern ruft nach jedem Block einen
-   Callback auf; dieser zeichnet den Fortschritt und prüft Abbruch-Gadget
-   und Ctrl-C.
-6. **Archiv-Erstellung auch auf dem PC (?)**. Die Tests brauchen den
-   portablen Schreiber ohnehin; das Kommando darum ist wenig Zusatzarbeit.
+5. **Ein Prozess, keine Zusatz-Tasks.** Der Kern ruft einen Callback auf, der
+   den Fortschritt zeichnet und Abbruch-Gadget und Ctrl-C prüft. Auf 7 MHz
+   kann ein Block Sekunden dauern; deshalb auch innerhalb der Kompression in
+   kleinen Schritten, soweit das Verfahren es zulässt.
+6. **Archiv-Erstellung auch auf dem PC**, gleich in Phase 3.
 7. **CRC32, kein SHA-256 in Version 1.** SHA-256 kostet auf dem 68000 viel
    Zeit und schützt ohne Signatur nicht vor Manipulation. Eine
    Algorithmus-Kennung im Format hält den Weg offen.
+8. **Keine GitHub Actions und keine anderen kostenpflichtigen Build-Dienste.**
+   Gebaut und getestet wird lokal auf dem Mac. Windows und Linux baut der
+   Auftraggeber bei Bedarf selbst; dafür gibt es eine Anleitung und ein
+   Testkommando.
+9. **Zwei Amiga-Programme sind Pflicht:** 68000 (läuft überall, Referenz) und
+   68020+ (für den A1200 mit 68030). 68040/68060 nur bei messbarem Vorteil.
 
 ## 3. Formatentwurf (Diskussionsgrundlage)
 
@@ -53,7 +70,7 @@ markierten braucht der Auftraggeber zu bestätigen (Abschnitt 8).
 
 ```text
 Einträge (Metadaten + Inhalt)       logischer Datenstrom
-  -> Blöcke (max. 32 KB roh)        einzeln komprimiert, eigene CRC32
+  -> Blöcke (max. 64 KB roh)        einzeln komprimiert, eigene CRC32
     -> Blockstrom                   fortlaufend, kennt keine Segmente
       -> Segmentdateien             reine Transportgrenzen
 ```
@@ -65,29 +82,39 @@ Werte ab, die er nicht verarbeiten kann.
 ### Segment
 
 - **Kopf:** Kennung, Formatversion, kritische/optionale Flags, Archiv-ID,
-  Segmentnummer, Kopf-CRC.
+  Segmentnummer, Blockgröße des Archivs, Position des Segments im Blockstrom,
+  Abstand zum ersten Blockanfang in diesem Segment (oder „keiner“), Kopf-CRC.
 - **Nutzdaten:** Ausschnitt des Blockstroms.
 - **Fuß:** Nutzdatenlänge, CRC32, Kennzeichen „letztes Segment“. Die Prüfsumme
   steht hinten, damit beim Schreiben kein Zurückspringen nötig ist.
 
 Kopf und Fuß **zählen zur eingestellten Segmentgröße**. Die Archiv-ID ist in
 jedem Segment gleich; damit fallen vertauschte, doppelte und fremde Segmente
-auf.
+auf. Weil ein A500 oft keine Uhr hat, wird sie (mindestens 64 Bit) nicht nur aus
+dem Datum gebildet, sondern aus mehreren Quellen gemischt. Tests können sie
+fest vorgeben.
+
+**Dateinamen:** `backup_0001.arca`. Für die PC-Disketten-Voreinstellungen
+8.3-taugliche Namen (`ARCA0001.ARC`), weil ältere CrossDOS-Versionen lange
+Namen vermutlich kürzen und die Segmente dann gleich hießen. Leser erkennen
+Segmente am Kopf, nicht am Namen.
 
 ### Block
 
-Typ, Kompressionsverfahren, Rohlänge, gespeicherte Länge, CRC32 der
-**unkomprimierten** Daten, CRC des Blockkopfs. Blöcke sind unabhängig
+Kennung, laufende Nummer, Typ, Kompressionsverfahren, Rohlänge, gespeicherte
+Länge, Abstand zum ersten Eintragskopf in den Rohdaten (oder „keiner“), CRC32
+der **unkomprimierten** Daten, CRC des Blockkopfs. Blöcke sind unabhängig
 dekodierbar und fassen mehrere kleine Dateien zusammen. Bringt Kompression
 nichts, wird der Block unkomprimiert gespeichert; damit ist sie auch
-abschaltbar.
+abschaltbar. Das Verfahren steht in jedem Block, ein Leser braucht also keine
+Einstellung vom Benutzer.
 
 ### Eintrag
 
-- **Kopf:** Typ, relativer Pfad als Originalbytes mit Kodierungskennung
-  (Amiga-Bytes oder UTF-8), Protection-Bits (32 Bit), `DateStamp`
-  (Tage/Minuten/Ticks, Ortszeit), Kommentar, erwartete Größe, überspringbare
-  Zusatzfelder.
+- **Kopf:** Kennung, laufende Nummer, Typ, relativer Pfad als Originalbytes mit
+  Kodierungskennung (Amiga-Bytes oder UTF-8), Protection-Bits (32 Bit),
+  `DateStamp` (Tage/Minuten/Ticks, Ortszeit), Kommentar, erwartete Größe,
+  überspringbare Zusatzfelder.
 - **Inhalt:** Stücke mit Längenangabe, Länge 0 beendet ihn.
 - **Abschluss:** tatsächliche Größe, CRC32 der Datei, Status (vollständig,
   während des Lesens geändert, Lesefehler).
@@ -95,17 +122,52 @@ abschaltbar.
 Durch die Stücke bleibt das Archiv gültig, wenn eine Datei während des
 Backups wächst, schrumpft oder unlesbar wird.
 
-### Katalog und Abschluss
+### Wiederaufsetzen nach Schäden
 
-- Am Ende steht ein komprimierter **Katalog** mit Pfad, Größe und Position
-  jedes Eintrags. Auflisten und Einzel-Restore müssen so nicht das ganze
-  Archiv entpacken. Er entsteht in einer temporären Datei im Ziel, nicht im
-  RAM. Fehlt oder leidet er, geht alles auch über das Durchlesen der Blöcke.
-- Ein **Endeblock** hält Anzahl der Segmente, Einträge und Bytes fest.
-- `backup.info` wird erst nach erfolgreicher Verifikation unter einem
-  temporären Namen geschrieben und dann umbenannt. **Sie ist das Zeichen für
-  „vollständig und geprüft“.** Zum Lesen ist sie nicht nötig, denn ihr Verlust
-  darf ein intaktes Backup nicht entwerten.
+Fehlt ein Segment oder ist ein Block defekt, springt der Leser über die
+gespeicherten Abstände zum nächsten lesbaren Block und dort zum nächsten
+Eintragskopf. Betroffene Dateien werden namentlich als beschädigt gemeldet,
+soweit der Katalog lesbar ist. **Eine kaputte Diskette kostet nur die Dateien,
+die ganz oder teilweise darauf liegen** oder sich einen angeschnittenen Block
+mit ihnen teilen, nicht den Rest des Backups. Dieses Retten geschieht nur
+auf ausdrücklichen Wunsch und gilt nie als vollständiger Restore.
+
+### Katalog, Endeblock und `backup.info`
+
+- **Katalog:** komprimierte Blöcke am Ende mit Pfad, Größe und Position jedes
+  Eintrags. Eine Position besteht aus der Stelle des Blockkopfs im Blockstrom
+  und dem Abstand in den Rohdaten. Er entsteht in einer temporären Datei im
+  Ziel, nicht im RAM. Fehlt er, werden die Blöcke der Reihe nach durchgelesen.
+- **Endeblock:** feste Größe, unkomprimiert, nie über Segmente geteilt, direkt
+  vor dem Fuß des letzten Segments. Er enthält Lage, Länge und CRC des Katalogs
+  sowie die Anzahl der Segmente, Einträge und Bytes. Passt er nicht mehr ins
+  Segment, beginnt ein neues. Segmente dürfen daher kürzer als die
+  Obergrenze sein; maßgeblich ist die Position im Segmentkopf.
+- **`backup.info`:** wird erst nach erfolgreicher Verifikation unter einem
+  temporären Namen geschrieben und dann umbenannt. Inhalt: Archiv-ID,
+  Programmversion, Datum, Anzahl der Einträge, je Segment Nummer, Name, Größe
+  und CRC32.
+
+Daraus ergeben sich drei eindeutige Zustände:
+
+| Befund | Bedeutung |
+|---|---|
+| kein Endeblock | unvollständig |
+| Endeblock vorhanden, keine passende `backup.info` | vollständig geschrieben, Prüfung nicht belegt (Hinweis, kein Fehler) |
+| `backup.info` mit gleicher Archiv-ID | vollständig und nach dem Schreiben geprüft |
+
+### Schutz vor manipulierten Archiven
+
+- Die Spezifikation enthält eine Tabelle fester Obergrenzen (Pfad, Name,
+  Kommentar, Zusatzfelder, Tiefe, Segmentnummer, Blocklängen). Sie werden
+  **vor** jeder Speicheranforderung geprüft.
+- Abgelehnt werden auf jeder Plattform: `..`, absolute Pfade, `:` in Namen,
+  führender `/` und leere Pfadteile (beides heißt unter AmigaDOS
+  „übergeordnetes Verzeichnis“), dazu Backslash, Laufwerks- und UNC-Pfade auf
+  Windows.
+- Softlinks werden erst nach allen Dateien angelegt; kein Eintrag darf
+  unterhalb eines Links liegen. Vor dem Schreiben wird auch geprüft, ob im Ziel
+  schon ein Link im Pfad steht. Auf dem PC werden Links nur protokolliert.
 
 ### Segment-Voreinstellungen
 
@@ -122,20 +184,69 @@ höchstens 886.272 Byte (FFS) oder 844.728 Byte (OFS).
 Die Werte werden in Phase 4 auf echten Dateisystemen nachgeprüft. Dazu kommen
 größere Stufen und die freie Eingabe.
 
-## 4. Speicherbudget (Zielwerte, in Phase 1 zu messen)
+## 4. Kompression, Blockgröße und Speicher
 
-| Posten | Backup | Restore/Verify |
+### Was einstellbar ist
+
+| Einstellung | Werte | Wo |
 |---|---|---|
-| Rohblock | 32 KB | 32 KB |
-| Komprimierter Block | ca. 33 KB | ca. 33 KB |
-| zlib-Arbeitsspeicher | 64–128 KB | ca. 10 KB |
-| Datei-, Pfad- und Verzeichnispuffer | ca. 24 KB | ca. 24 KB |
-| **Summe Puffer** | **ca. 155–220 KB** | **ca. 100 KB** |
+| Kompression | Keine / Schnell (LZ4) / Klein (Deflate) | GUI und CLI |
+| Deflate-Stufe | wenige feste Stufen, nach Messung festgelegt | CLI |
+| Blockgröße | 16, 32 oder 64 KB; Standard 32 KB | CLI |
 
-Dazu kommen Programmcode (Ziel: unter 100 KB) und Stack. Der zlib-Wert folgt
-aus deren dokumentierter Formel für 8 bis 16 KB Fenster. Puffer werden einmal
-beim Start angefordert; bei Mangel wird die nächstkleinere Fenstergröße
-versucht. Verzeichnisse werden ohne C-Rekursion durchlaufen.
+**Regel für die Austauschbarkeit:** Einstellbar ist nur das Schreiben. Jede
+AmiArca-Version liest alle Verfahren und alle Blockgrößen. Deshalb ist die
+Blockgröße im Format auf 64 KB begrenzt: Ein Archiv vom A1200 mit 128 MB muss
+sich auf einem A500 mit 1 MB zurückspielen lassen.
+
+**Vorauswahl:** auf 68000/68010 LZ4, ab 68020 Deflate mit schneller Stufe. Sie ist
+sichtbar und änderbar. Die Messung in Phase 1 bestätigt oder ändert sie.
+Ist zu wenig RAM frei, meldet das Programm das und schlägt die sparsamere
+Einstellung vor, statt still umzuschalten.
+
+### Lohnen sich größere Blöcke?
+
+Kurzmessung am 30.12.2026 auf dem Mac, 39,9 MB aus 3188 Amiga-Dateien (SDKs,
+Bibliotheken, eigene Programme). Archivgröße in Prozent des Originals:
+
+| Blockgröße | LZ4 | Deflate Stufe 1, 8 KB Fenster | Deflate Stufe 6, 16 KB Fenster |
+|---|---|---|---|
+| 8 KB | 42,5 | 31,8 | 28,8 |
+| 16 KB | 40,0 | 30,5 | 26,7 |
+| **32 KB** | **38,0** | **29,8** | **25,4** |
+| 64 KB | 36,4 | 29,5 | 24,7 |
+| 128 KB | 35,6 | 29,3 | 24,3 |
+| 256 KB | 35,2 | 29,3 | 24,1 |
+
+Über 32 KB hinaus bringt die Blockgröße wenig, das Verfahren dagegen viel.
+32 KB ist daher der Standard, und mehr als 64 KB lohnt den Speicher nicht.
+Die Testdaten enthalten viel Quelltext; eine echte Systempartition wird
+schlechter komprimieren. Über die Geschwindigkeit auf dem Amiga sagt diese
+Messung nichts, die wird in Phase 1 bestimmt.
+
+### Speicherbudget (Zielwerte bei 32-KB-Blöcken, in Phase 1 zu messen)
+
+| Posten | Backup LZ4 | Backup Deflate | Restore/Prüfen |
+|---|---|---|---|
+| Rohblock und komprimierter Block | ca. 65 KB | ca. 65 KB | ca. 65 KB |
+| Arbeitsspeicher des Verfahrens | ca. 16 KB | 64–128 KB | bis ca. 10 KB |
+| Datei-, Pfad- und Verzeichnispuffer | ca. 24 KB | ca. 24 KB | ca. 24 KB |
+| Eigener Stack | ca. 16 KB | ca. 16 KB | ca. 16 KB |
+| **Summe** | **ca. 120 KB** | **ca. 170–235 KB** | **ca. 115 KB** |
+
+Bei 64-KB-Blöcken kommen je rund 65 KB dazu, außerdem der Programmcode (Ziel:
+unter 100 KB) und in Phase 5 die GUI. Voraussetzungen der Werte:
+
+- Deflate: 8 KB Fenster mit `memLevel` 6 (64 KB) oder 16 KB mit `memLevel` 7
+  (128 KB). Mit dem üblichen `memLevel` 8 wären es 160 bzw. 192 KB.
+- Entpacken: rohes Deflate, jeder Block in einem Aufruf in einen Puffer voller
+  Größe; sonst legt zlib zusätzlich ein Fenster an.
+- LZ4: Arbeitsspeicher vorab anfordern (`LZ4_compress_fast_extState()`). Die
+  einfache Funktion legt 16 KB auf den Stack, zu viel für eine Amiga-Shell.
+- Stack: das Programm schaltet mit `StackSwap()` (ab 2.04) auf einen eigenen um.
+- CRC32: eigene kleine Fassung mit 1-KB-Tabelle.
+
+Puffer werden einmal beim Start angefordert. Verzeichnisse werden ohne C-Rekursion durchlaufen.
 
 ## 5. Aufbau
 
@@ -145,7 +256,8 @@ src/core/       portabler Kern: Serialisierung, Segmente, Blöcke, CRC32,
                 Katalog, Pfadprüfung, Ignore-Regeln, Backup-/Restore-Ablauf
 src/amiga/      dos.library-Zugriff, CLI, GUI
 src/host/       POSIX-/Windows-Dateizugriff, CLI
-third_party/    zlib (unverändert, nur benötigte Dateien)
+third_party/    zlib und LZ4 (nur benötigte Dateien, mit Lizenztexten);
+                ggf. eigener LZ4-Code im selben Blockformat, siehe Phase 1
 tests/          Host-Tests, Golden-Dateien, Emulator-Skripte
 tools/          Build-, Emulator- und Paketskripte
 ```
@@ -170,9 +282,15 @@ tools/          Build-, Emulator- und Paketskripte
 | Datei gesperrt oder unlesbar | melden, weitermachen, Ergebnis „mit Warnungen“ statt „erfolgreich“ |
 | Rückgabewerte der CLI | 0 Erfolg, 5 Warnungen, 10 Fehler, 20 Abbruch wegen schwerem Fehler |
 | Verzeichnisdatum und -schutz | beim Restore erst nach dem Inhalt setzen, sonst überschreibt ihn das Dateisystem |
-| Datei beim Restore | unter temporärem Namen schreiben, CRC prüfen, dann umbenennen |
+| Vor dem Restore | alle Segmente auf Vorhandensein, Kopf, Reihenfolge und Endeblock prüfen; vollständige Prüfung wird angeboten |
+| Datei existiert bereits | fragen, überspringen oder überschreiben; CLI ohne Angabe: überspringen |
+| Datei beim Restore | unter temporärem Namen schreiben, CRC prüfen, vorhandene Datei beiseite umbenennen, neue umbenennen, alte löschen; bei Fehler zurück. `Rename()` überschreibt nicht. Braucht vorübergehend Platz für beide Fassungen |
+| Reihenfolge der Metadaten | nach dem Schließen: Kommentar und Datum, Protection-Bits zuletzt |
 | Name zu lang für das Ziel (FFS: 30 Zeichen) | vorher erkennen und nachfragen/umbenennen, nie still abschneiden |
 | Namen auf dem PC | unzulässige Zeichen, reservierte Namen (`CON`, `AUX`) und nur in Groß-/Kleinschreibung verschiedene Namen eindeutig ersetzen und protokollieren |
+| PC-Namen auf dem Amiga | UTF-8 nach NFC, dann ISO-8859-1; nicht Darstellbares eindeutig ersetzen und protokollieren. `amiarca create` warnt schon beim Erstellen. Datum als Ortszeit, übliche Schutzbits als Vorgabe |
+| Ignore-Regeln | `.amiarcaignore` nur im Quellordner; letzte passende Regel gewinnt; Groß-/Kleinschreibung egal wie unter AmigaDOS. Die Datei selbst wird nicht gesichert, außer auf Wunsch |
+| Einstellungen | Datei neben dem Programm, sonst im Arbeitsverzeichnis; nur auf ausdrückliches Speichern |
 | Amiga-Metadaten auf dem PC | auf Wunsch als Begleitdatei `amiarca-metadata.tsv`; das Programm behauptet nicht, sie seien wiederhergestellt |
 | Bestehendes Backup im Ziel | neues Backup immer in einen neuen Ordner; kein Überschreiben |
 | Restore der laufenden Systempartition | Warnung, Anleitung empfiehlt die Bootdiskette |
@@ -184,9 +302,16 @@ Jede Phase endet mit Build, Tests, aktualisierter Dokumentation und Commit.
 ### Phase 1 – Spezifikation und Machbarkeit
 1. Makefile und Minimal-Build; Emulator-Konfiguration 68000, OS 3.2.3, 1 MB;
    den Minimal-Build dort tatsächlich starten.
-2. Kompressions-Prototyp: zlib gegen LZ4, Blöcke 16/32/64 KB, mehrere Fenster
-   und Stufen, Testdaten aus echten Amiga-Dateien. Gemessen werden Größe,
-   Spitzenspeicher und Zeit bei 7 MHz (zyklengenaue Emulation).
+2. Kompressions-Prototyp: LZ4 und zlib mit Blöcken von 16/32/64 KB, mehreren
+   Fenstern und Stufen, Testdaten aus einer echten Systempartition. Gemessen
+   werden Größe, Spitzenspeicher und Zeit für Packen und Entpacken, für 7 MHz
+   in zyklengenauer Emulation und möglichst auf dem echten A1200/030. Daraus
+   entsteht eine Tabelle „MB pro Stunde“ je Gerät und Einstellung. Vergleichswert
+   ist unkomprimiertes Schreiben samt CRC32. Was „vernünftig“ auf dem A500
+   heißt, legt der Auftraggeber anhand dieser Tabelle fest.
+   Die originale LZ4-Quelle greift auf dem 68000 byteweise zu und könnte unnötig
+   langsam sein; deshalb wird auch ein kleiner eigener LZ4-Packer (C, ggf.
+   Assembler) im selben Blockformat gemessen, dazu der Anteil der CRC32.
 3. `archive-format.md` mit Byte-Tabellen und einem von Hand nachvollziehbaren
    Beispielarchiv, dazu `architecture.md` und `decisions.md`.
 
@@ -200,44 +325,64 @@ Ein kleiner, unabhängiger Leser in Python prüft, ob die Spezifikation allein
 ausreicht. Der Kern wird ab hier bei jedem Build auch mit vbcc für 68000
 übersetzt.
 
+Bytegenau verglichen werden Archive ohne Kompression mit fester Archiv-ID und
+Zeit. LZ4 und Deflate dürfen je nach Plattform andere, gleichwertige Bytes
+erzeugen: Dort prüfen feste Golden-Archive den Leser, und Schreiber werden am
+entpackten Inhalt gemessen. Weitere Tests lassen einzelne Segmente weg und
+prüfen, dass alle nicht betroffenen Dateien gerettet werden.
+
 ### Phase 3 – PC-Werkzeuge
 `amiarca-extract` mit `list`, `verify`, `extract` (ganz oder ausgewählt),
-dazu `amiarca create`. Builds für macOS, Linux und Windows, die letzten beiden
-über GitHub Actions. Sicherheitstests für Pfadausbruch und manipulierte Felder.
+dazu `amiarca create`. Gebaut und getestet auf macOS. Der Code bleibt für
+Windows und Linux übersetzbar, gilt dort aber als **ungetestet**, bis der
+Auftraggeber ihn gebaut und `make test` ausgeführt hat; bis dahin ist das
+Abnahmekriterium „alle drei Plattformen“ aus §15 offen. Sicherheitstests für Pfadausbruch und manipulierte Felder.
 
 ### Phase 4 – Amiga-CLI
-Backup, Restore, Verify, Auflisten, Ausschlüsse. Austauschtests in beide
+Backup, Restore, Verify, Auflisten, Ausschlüsse, `--version`. Austauschtests in beide
 Richtungen zwischen Amiga und PC. Messung des Spitzenspeichers bei 1 MB,
-Prüfung der 68000-Binärdatei auf fremde Befehle.
+Prüfung der 68000-Binärdatei auf fremde Befehle. Austausch auch zwischen den
+CPU-Varianten und über alle Verfahren und Blockgrößen.
 
-**Ab hier benutzbar:** erster sinnvoller Praxistest mit Kopien echter Daten.
+Erster Start von einer Bootdiskette ohne Workbench. Danach wird das Format als
+Version 1 eingefroren.
+
+**Ab hier benutzbar:** erster Praxistest auf dem A1200/030 mit Kopien echter
+Daten.
 
 ### Phase 5 – GUI
 Ein Fenster für 640 × 200 mit 4 Farben und Topaz 8: Quelle, Ziel,
-Segmentgröße, Ausschlüsse, Backup/Restore/Prüfen, Fortschritt, Abbruch.
+Segmentgröße, Kompression, Ausschlüsse, Backup/Restore/Prüfen, Fortschritt, Abbruch.
 Tastaturbedienung und About-Dialog. Vor dem Code ein Layoutentwurf.
 
+Abnahme: Backup, Restore und Prüfen über die GUI auf 68000 mit 1 MB,
+Spitzenspeicher gemessen, Darstellung bei 640 × 200 mit 4 Farben geprüft.
+
 ### Phase 6 – Kompatibilität und Release
-CPU-Varianten (nur ausliefern, wenn messbar schneller), Bootdiskette ohne
-Workbench, Test auf echter Hardware, Handbuch, Kompatibilitätsmatrix mit
+68040/68060-Varianten nur bei messbarem Vorteil, Bootdiskette ohne Workbench,
+Hardwaretests auf A1200/030 (Pflicht) sowie A500 mit ACA500+ und A500 mit
+PiStorm (sobald möglich), Handbuch samt Bootdisketten-Anleitung, `testing.md`, Kompatibilitätsmatrix mit
 strikter Trennung von Emulator- und Hardwaretests, Release-Pakete.
 
-## 8. Offene Entscheidungen
+## 8. Entscheidungen und offene Punkte
 
-| Nr. | Frage | Empfehlung |
-|---|---|---|
-| 1 | Kickstart 1.3 für Version 1 weglassen, Minimum 2.04? | ja |
-| 2 | Archiv-Erstellung auf dem PC gleich in Phase 3? | ja |
-| 3 | zlib als mitgelieferter Fremdcode, falls der Prototyp passt? | ja |
-| 4 | GitHub Actions für Windows- und Linux-Builds im privaten Repository? | ja |
-| 5 | Welche echte Hardware steht für Phase 6 bereit (68000, RAM, OS)? | – |
+| Frage | Stand |
+|---|---|
+| Kickstart-Minimum | 2.04, kein 1.3 (entschieden) |
+| Archiv-Erstellung auf dem PC | ja, Phase 3 (entschieden) |
+| Kompression | wählbar (entschieden); Verfahren LZ4 und Deflate, vorbehaltlich Messung |
+| GitHub Actions | nein (entschieden) |
+| Zumutbare Dauer auf dem A500/7 MHz | offen, nach der Messung in Phase 1 |
+| OS-Versionen und RAM der beiden A500 | offen, bis Phase 6 |
 
 ## 9. Größte Risiken
 
 | Risiko | Gegenmaßnahme |
 |---|---|
-| Deflate ist bei 7 MHz zu langsam für ganze Partitionen | Messung vor der Formatfreigabe; schnelle Stufe, unkomprimierter Modus oder LZ4 |
+| Deflate ist bei 7 MHz zu langsam für ganze Partitionen | LZ4 als Vorauswahl auf dem 68000, Kompression abschaltbar; Messung vor der Formatfreigabe |
 | 1 MB reicht mit OS 3.2.3 nicht für alle Puffer | Budget in Phase 1 im Emulator messen, kleinere Fenster und Blöcke |
-| Formatfehler fallen erst nach Veröffentlichung auf | Freigabe-Halt, unabhängiger Python-Leser, Golden-Dateien, Version 1 erst nach Phase 4 einfrieren |
+| Formatfehler fallen erst nach Veröffentlichung auf | Freigabe-Halt, unabhängiger Python-Leser, Golden-Dateien, Version 1 erst nach den Austauschtests einfrieren |
+| Zwei Verfahren vergrößern Programm und Testaufwand | Codegröße in Phase 1 messen; gemeinsame Schnittstelle, Tests laufen über alle Kombinationen |
+| Ein echter A500 mit 7 MHz und 1 MB fehlt | zyklengenaue Emulation, in der Kompatibilitätsmatrix als solche ausweisen |
 | vbcc übersetzt etwas falsch | gleiche Kerntests auf Host und im Emulator |
 | Kickstart 2.0 nicht testbar | als „ungetestet“ dokumentieren, bis ein ROM oder Gerät da ist |
