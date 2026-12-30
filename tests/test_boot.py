@@ -31,7 +31,7 @@ r = subprocess.run([ROOT / 'tools/emu.sh', machine, W, 'Echo >DH0:wrong.txt "boo
 sys.path.insert(0, str(ROOT / 'tests'))
 from shot import png
 for s in steps:
-    if s.startswith('shot DH0:') and (W / s[5:]).exists(): png(W / s[5:])
+    if s.startswith('shot DH0:') and (W / s[9:]).exists(): png(W / s[9:])
 out = (W / 'drive.txt').read_text('latin1') if (W / 'drive.txt').exists() else 'driver did not run'
 print('\n'.join(l for l in out.split('\n') if l.startswith('free')))
 assert not (W / 'wrong.txt').exists(), 'the disk does not boot'
