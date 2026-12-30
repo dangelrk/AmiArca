@@ -60,9 +60,8 @@ Katalog an.
 ## Bedienung während der Arbeit
 
 Ein Prozess. Der Kern meldet sich nach jedem Lese-, Pack- und Schreibschritt.
-LZ4 braucht für einen 32-KB-Block auf 7 MHz etwa 0,6 s, Deflate aber rund 11 s.
-Deflate wird deshalb in Stücken von wenigen KB gefüttert, damit Abbruch und
-Fensterauffrischung nicht hängen.
+LZ4 braucht für einen 32-KB-Block auf 7 MHz etwa 0,6 s; so lange reagiert das
+Fenster höchstens verzögert.
 
 ## Assembler
 

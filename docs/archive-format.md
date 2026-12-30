@@ -79,7 +79,7 @@ Kopf (32 Byte), dann die gespeicherten Daten.
 |---|---|---|
 | 0 | 4 Byte | Kennung `AAbk` |
 | 4 | u8 | Art: 1 Daten, 2 Katalog, 3 Ende; unbekannt ab 128: überspringen, sonst ablehnen |
-| 5 | u8 | Verfahren: 0 keines, 1 LZ4, 2 Deflate |
+| 5 | u8 | Verfahren: 0 keines, 1 LZ4; andere ablehnen (2 ist für Deflate vorgemerkt) |
 | 6 | u16 | Merkmale = 0; sonst ablehnen |
 | 8 | u32 | laufende Nummer über alle Blöcke, ab 0 |
 | 12 | u32 | Rohlänge, 1 bis Blockgröße |
@@ -94,8 +94,6 @@ Blöcken eines *mitgesicherten* AmiArca-Archivs landet.
 - **Verfahren 0:** gespeicherte Länge = Rohlänge.
 - **Verfahren 1:** ein einzelner Block im LZ4-Blockformat, ohne LZ4-Rahmen und
   ohne Bezug auf frühere Blöcke.
-- **Verfahren 2:** rohes Deflate (RFC 1951, ohne zlib- oder gzip-Kopf), Fenster
-  höchstens 32 KB, ohne Bezug auf frühere Blöcke.
 - Wird ein Block durch Packen nicht kleiner, **muss** Verfahren 0 benutzt
   werden. In einem Archiv dürfen alle Verfahren gemischt vorkommen.
 - Beim Entpacken muss genau die Rohlänge herauskommen und die CRC32 stimmen.
@@ -372,5 +370,4 @@ unkomprimiert, Blockgröße 32768, Datum 30.12.2026 18:00. Erzeugt mit
 `tools/arca_spec.py` ist eine ausführbare Fassung dieser Spezifikation.
 `python3 tools/arca_spec.py selftest` prüft Rundläufe mit allen Blockgrößen und
 vielen Segmentgrößen sowie fehlende, vertauschte und beschädigte Segmente. LZ4
-kann das Skript nur lesen; das wurde getrennt mit Blöcken des offiziellen Packers
-geprüft.
+liest es auch aus Blöcken des offiziellen Packers (getrennt geprüft).

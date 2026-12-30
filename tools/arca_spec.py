@@ -9,13 +9,14 @@ die Spezifikation zu pruefen und Beispiele zu erzeugen. Alles im Speicher.
   arca_spec.py selftest     Rundlauf, fehlende Segmente, defekte Bytes
   arca_spec.py example      das Beispielarchiv aus der Spezifikation als Hexdump
 """
+import functools
 import random
 import struct
 import sys
 import zlib
 
 NONE32 = 0xFFFFFFFF
-STORE, LZ4, DEFLATE = 0, 1, 2
+STORE, LZ4 = 0, 1
 crc = zlib.crc32
 
 
@@ -32,7 +33,46 @@ def tlv(i, data):
     return struct.pack('>HH', i, len(data)) + data
 
 
-def write(entries, blocksize=32768, segsize=840000, method=DEFLATE, arcid=0x0123456789ABCDEF, info=b''):
+@functools.lru_cache(None)
+def lz4(d):
+    """einfachster Packer fuer das LZ4-Blockformat"""
+    out, seen, i, lit = bytearray(), {}, 0, 0
+
+    def run(n):
+        n -= 15
+        while n >= 255:
+            out.append(255); n -= 255
+        out.append(n)
+
+    def seq(end, off, ml):
+        n = end - lit
+        out.append(min(n, 15) << 4 | (min(ml - 4, 15) if off else 0))
+        if n >= 15:
+            run(n)
+        out.extend(d[lit:end])
+        if off:
+            out.extend((off & 255, off >> 8))
+            if ml - 4 >= 15:
+                run(ml - 4)
+
+    while i + 12 <= len(d):
+        k = d[i:i + 4]
+        j = seen.get(k)
+        seen[k] = i
+        if j is None or i - j > 65535:
+            i += 1
+            continue
+        n = 4
+        while i + n < len(d) - 5 and d[i + n] == d[j + n]:
+            n += 1
+        seq(i, i - j, n)
+        i += n
+        lit = i
+    seq(len(d), 0, 0)
+    return bytes(out)
+
+
+def write(entries, blocksize=32768, segsize=840000, method=LZ4, arcid=0x0123456789ABCDEF, info=b''):
     """entries: (art, pfad, inhalt, protection, datum(3), kommentar)"""
     blocks, buf = [], bytearray()          # (art, rohdaten)
 
@@ -77,11 +117,10 @@ def write(entries, blocksize=32768, segsize=840000, method=DEFLATE, arcid=0x0123
 
     def emit(kind, raw):
         stored, m = raw, STORE
-        if method == DEFLATE and kind != 3:
-            c = zlib.compressobj(6, zlib.DEFLATED, -15)
-            z = c.compress(raw) + c.flush()
+        if method == LZ4 and kind != 3:
+            z = lz4(raw)
             if len(z) < len(raw):
-                stored, m = z, DEFLATE
+                stored, m = z, LZ4
         starts.append(len(stream))
         h = b'AAbk' + struct.pack('>BBHIIIII', kind, m, 0, len(starts) - 1, len(raw), len(stored),
                                   arcid & NONE32, crc(raw))
@@ -154,14 +193,9 @@ def unpack(m, s, n):
             r = s
         elif m == LZ4:
             r = unlz4(s, n)
-        elif m == DEFLATE:
-            d = zlib.decompressobj(-15)
-            r = d.decompress(s, n + 1)
-            if not d.eof or d.unused_data:
-                raise Bad('Deflate-Ende')
         else:
             raise Bad('Verfahren')
-    except (zlib.error, IndexError) as e:
+    except IndexError as e:
         raise Bad(str(e))
     if len(r) != n:
         raise Bad('Laenge')
@@ -284,7 +318,7 @@ def selftest():
             want[p] = data
     runs = damaged = 0
     for bs in (16384, 32768, 65536):
-        for m in (STORE, DEFLATE):
+        for m in (STORE, LZ4):
             for ss in (1024, 5000, 40000, 840000, 100000000):
                 segs = write(entries, bs, ss, m)
                 files, dirs, prob, lost, end = read(segs)

@@ -7,7 +7,8 @@
 #   tools/emu.sh MASCHINE ORDNER "BEFEHLSZEILEN" [TIMEOUT]
 #
 # MASCHINE  a500   68000/7 MHz zyklengenau, 512 KB Chip + 512 KB Slow
-#           a1200  68030 (EC, FS-UAE-Timing ist NICHT zyklengenau), 2 MB + 8 MB
+#           a1200  Grundausstattung: 68EC020/14 MHz, 2 MB Chip-RAM
+#           (68030 mit Turbokarte: tools/emu030.sh)
 # ORDNER    wird als Bootlaufwerk DH0: eingehaengt (S/Startup-Sequence wird
 #           geschrieben). Ausgaben landen in ORDNER/out.txt.
 # Umgebung: FSUAE, KICK_68000, KICK_A1200 (setzt das Makefile aus local.mk),
@@ -27,9 +28,8 @@ case $machine in
 a500)  model=A500;  kick=$KICK_68000; mem="chip_memory = 512
 slow_memory = 512
 fast_memory = 0" ;;
-a1200) model=A1200/020; kick=$KICK_A1200; mem="chip_memory = 2048
-fast_memory = 8192
-cpu = 68EC030" ;;
+a1200) model=A1200; kick=$KICK_A1200; mem="chip_memory = 2048
+fast_memory = 0" ;;
 *) echo "unbekannte Maschine: $machine" >&2; exit 2 ;;
 esac
 

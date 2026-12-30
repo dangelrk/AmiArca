@@ -6,16 +6,15 @@ Datum jeweils 30.12.2026. „Messung“ verweist auf den Anhang.
 |---|---|---|
 | E1 | Eigenes Repository ohne AmiCloudCore | siehe PLAN.md, Abschnitt 2 |
 | E2 | Kickstart ab 2.04 | Vorgabe des Auftraggebers |
-| E3 | Kompression wählbar: keine, LZ4, Deflate | Vorgabe; Messung zeigt zwei klar verschiedene Einsatzfälle |
+| E3 | Kompression wählbar: keine, LZ4 schnell; LZ4 gründlich, falls die Messung in Phase 2 es rechtfertigt | Vorgabe; ein Format und ein Entpacker für alle Stufen |
 | E4 | Eigener LZ4-Packer statt der LZ4-Quelle | auf dem 68000 zwölfmal so schnell (52,5 statt 4,3 KB/s), einige KB statt 27 KB groß, auf allen Plattformen dieselben Bytes. Preis: 68,3 statt 65,3 % Archivgröße |
-| E5 | Deflate mit zlib 1.4, Schalter `Z_SOLO` | läuft unverändert mit vbcc und auf dem 68000; eigener Speicherverwalter möglich |
+| E5 | **Kein Deflate** in Version 1 (Auftraggeber) | 16- bis 22-mal langsamer beim Packen als LZ4 (Stufe 1), auf dem A500 fast 3 h je 29 MB; spart zlib, rund 70 KB RAM und viel Testaufwand. Nummer 2 bleibt im Format vorgemerkt |
 | E6 | Blockgröße 16/32/64 KB, Standard 32 KB | Größere Blöcke bringen kaum Packrate und keine Geschwindigkeit |
 | E7 | CRC32 über Rohdaten jedes Blocks und über jedes Segment, **keine** CRC32 je Datei | Jeder Durchgang kostet auf dem 68000 Zeit; die Datei-Prüfsumme würde nichts zusätzlich erkennen |
 | E8 | CRC32 in Assembler | 111,5 statt 39,7 KB/s |
 | E9 | Kein Datensatz über Blockgrenzen | jeder heile Block ist für sich auswertbar; „Weitermachen nach Fehlern“ wird einfach |
 | E10 | Archiv-ID auch im Blockkopf | sonst könnte die Suche nach einem Schaden in einem mitgesicherten Archiv landen |
-| E11 | Vorauswahl LZ4 auf 68000/68010 | Messung |
-| E12 | Vorauswahl Deflate Stufe 1 ab 68020 | **vorläufig**, bis zur Messung auf dem echten A1200/030 |
+| E11 | Vorauswahl LZ4 schnell auf allen Rechnern | Messung |
 
 ## Anhang: Messung Kompression
 
@@ -58,11 +57,51 @@ Laufwerkszeiten kommen dazu und sind noch nicht gemessen.
 | Deflate 1 | 10 MB/h | 61 MB/h | 2 h 49 min + 27 min |
 | Deflate 6 | 7 MB/h | 70 MB/h | 4 h 1 min + 24 min |
 
-### A1200
+### A1200, emuliert
 
-Der emulierte A1200 (68020/030-Einstellung) ist nicht zeitlich geeicht; seine Werte
-(LZ4 77 KB/s, Deflate 1 5–7 KB/s) taugen nicht für Aussagen über einen echten
-68030 mit 50 MHz. **Offen, bis auf dem Gerät gemessen wurde.**
+Grundausstattung: FS-UAE, 68EC020/14 MHz, nur 2 MB Chip-RAM. Turbokarte: WinUAE
+6.1.0, 68030/50 MHz zyklengenau, 32-Bit-RAM (`tools/emu030.sh`). Beides OS 3.2.3.
+
+| Verfahren | Größe | Packen 020 | Entpacken 020 | Packen 030 | Entpacken 030 |
+|---|---|---|---|---|---|
+| **LZ4, eigener Assembler** | **68,3 %** | **155** | **386** | **878** | **2294** |
+| LZ4, eigene C-Fassung | 68,3 % | 58 | 343 | 341 | 1723 |
+| Deflate 1, Fenster 8 KB | 52,0 % | 7,0 | 79 | 45 | 463 |
+| Deflate 1, Fenster 32 KB | 51,3 % | 8,6 | 94 | 55 | 554 |
+| Deflate 6, Fenster 32 KB | 48,7 % | 5,3 | 101 | 35 | 597 |
+
+Angaben in KB/s. CRC32 in Assembler: 371 (020) und 2064 KB/s (030).
+
+Hochrechnung für 28,9 MB, Backup + Prüfen, ohne Laufwerk:
+
+| Einstellung | A1200 Grundausstattung | A1200 68030/50 |
+|---|---|---|
+| Keine | 5 min | 1 min |
+| **LZ4** | **9 min** | **1,5 min** |
+| Deflate 1, Fenster 32 KB | 64 min | 10 min |
+| Deflate 6, Fenster 32 KB | 97 min | 15 min |
+
+**Genauigkeit** (`proto/calib.c`, Schleifen mit bekannter Taktzahl): Der
+emulierte 68030 braucht 4,1 statt 6 Takte für `dbra` und knapp 24 statt 28 für
+`mulu.w`, ist also bis zu 1,5-mal zu schnell. Der emulierte 68EC020 ist bei `dbra`
+eher zu langsam (8,3 statt 6), bei `mulu.w` richtig. Die Verhältnisse zwischen
+den Verfahren sind belastbar, die Zeiten nur ungefähr. Messung auf echter
+Hardware steht aus.
+
+### Gründlicheres LZ4
+
+Größe aller 28,9 MB mit dem offiziellen LZ4-HC (Mac), gleiches Blockformat,
+gleicher Entpacker:
+
+| Stufe | 32-KB-Blöcke | 64-KB-Blöcke |
+|---|---|---|
+| eigener schneller Packer | 66,3 % | 64,4 % |
+| HC 2 | 61,4 % | 59,1 % |
+| HC 3 | 59,4 % | 56,7 % |
+| HC 9 | 59,1 % | 56,2 % |
+
+Zum Vergleich Deflate 1 mit 32 KB: 51,7 %. Mehr als Stufe 3 lohnt nicht. Die
+Geschwindigkeit auf dem Amiga ist noch nicht gemessen.
 
 ### Freier Speicher
 

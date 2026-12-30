@@ -41,8 +41,8 @@ sind Vorschläge. Alle wandern mit Begründung nach `docs/decisions.md`.
    Netz, JSON und Fließkomma mit und zielt auf 68020. Einzelne Werkzeuge
    (`lhapack.py`, `mkicon.py`) werden bei Bedarf kopiert; Urheber und Lizenz
    sind dieselben.
-2. **Kompression ist wählbar:** keine, LZ4 oder Deflate (zlib). Das weicht
-   bewusst von §5 ab, der für Version 1 nur ein Verfahren vorsieht.
+2. **Kompression ist wählbar:** keine, LZ4 schnell, eventuell LZ4 gründlich.
+   Deflate/ZIP ist nach der Messung gestrichen.
    Einzelheiten in Abschnitt 4.
 3. **Mindestens Kickstart 2.04 (V37), kein 1.3.** GadTools und `ReadArgs()`
    gibt es ab 2.0.
@@ -125,8 +125,7 @@ größere Stufen und die freie Eingabe.
 
 | Einstellung | Werte | Wo |
 |---|---|---|
-| Kompression | Keine / Schnell (LZ4) / Klein (Deflate) | GUI und CLI |
-| Deflate-Stufe | wenige feste Stufen, nach Messung festgelegt | CLI |
+| Kompression | Keine / Schnell (LZ4) / Gründlich (LZ4, wenn die Messung in Phase 2 passt) | GUI und CLI |
 | Blockgröße | 16, 32 oder 64 KB; Standard 32 KB | CLI |
 
 **Regel für die Austauschbarkeit:** Einstellbar ist nur das Schreiben. Jede
@@ -134,8 +133,7 @@ AmiArca-Version liest alle Verfahren und alle Blockgrößen. Deshalb ist die
 Blockgröße im Format auf 64 KB begrenzt: Ein Archiv vom A1200 mit 128 MB muss
 sich auf einem A500 mit 1 MB zurückspielen lassen.
 
-**Vorauswahl:** auf 68000/68010 LZ4, ab 68020 Deflate mit schneller Stufe. Sie ist
-sichtbar und änderbar. Die Messung in Phase 1 bestätigt oder ändert sie.
+**Vorauswahl:** LZ4 schnell auf allen Rechnern, sichtbar und änderbar.
 Ist zu wenig RAM frei, meldet das Programm das und schlägt die sparsamere
 Einstellung vor, statt still umzuschalten.
 
@@ -153,35 +151,29 @@ Bibliotheken, eigene Programme). Archivgröße in Prozent des Originals:
 | 128 KB | 35,6 | 29,3 | 24,3 |
 | 256 KB | 35,2 | 29,3 | 24,1 |
 
-Über 32 KB hinaus bringt die Blockgröße wenig, das Verfahren dagegen viel.
+(Deflate steht hier nur noch zum Vergleich.) Über 32 KB hinaus bringt die
+Blockgröße beim schnellen Packen wenig.
 32 KB ist daher der Standard, und mehr als 64 KB lohnt den Speicher nicht.
 Die Testdaten enthalten viel Quelltext; eine echte Systempartition wird
 schlechter komprimieren. Die Messung mit einer echten
 Systempartition und auf dem emulierten 68000 steht in
 [decisions.md](decisions.md).
 
-### Speicherbudget (Zielwerte bei 32-KB-Blöcken, in Phase 1 zu messen)
+### Speicherbudget (Zielwerte bei 32-KB-Blöcken)
 
-| Posten | Backup LZ4 | Backup Deflate | Restore/Prüfen |
-|---|---|---|---|
-| Rohblock und komprimierter Block | ca. 65 KB | ca. 65 KB | ca. 65 KB |
-| Arbeitsspeicher des Verfahrens | ca. 16 KB | 64–128 KB | bis ca. 10 KB |
-| Datei-, Pfad- und Verzeichnispuffer | ca. 24 KB | ca. 24 KB | ca. 24 KB |
-| Eigener Stack | ca. 16 KB | ca. 16 KB | ca. 16 KB |
-| **Summe** | **ca. 120 KB** | **ca. 170–235 KB** | **ca. 115 KB** |
+| Posten | Backup | Restore/Prüfen |
+|---|---|---|
+| Rohblock und gepackter Block | ca. 65 KB | ca. 65 KB |
+| Arbeitsspeicher LZ4 schnell | 16 KB | – |
+| Datei-, Pfad- und Verzeichnispuffer | ca. 24 KB | ca. 24 KB |
+| CRC32-Tabellen | 2 KB | 2 KB |
+| Eigener Stack | ca. 16 KB | ca. 16 KB |
+| **Summe** | **ca. 123 KB** | **ca. 107 KB** |
 
-Bei 64-KB-Blöcken kommen je rund 65 KB dazu, außerdem der Programmcode (Ziel:
-unter 100 KB) und in Phase 5 die GUI. Voraussetzungen der Werte:
-
-- Deflate: 8 KB Fenster mit `memLevel` 6 (64 KB) oder 16 KB mit `memLevel` 7
-  (128 KB). Mit dem üblichen `memLevel` 8 wären es 160 bzw. 192 KB.
-- Entpacken: rohes Deflate, jeder Block in einem Aufruf in einen Puffer voller
-  Größe; sonst legt zlib zusätzlich ein Fenster an.
-- LZ4: eigener Packer (siehe decisions.md, E4), 16 KB vorab angefordert.
-- Stack: das Programm schaltet mit `StackSwap()` (ab 2.04) auf einen eigenen um.
-- CRC32: eigene Fassung mit 2 KB Tabellen.
-
-Puffer werden einmal beim Start angefordert. Verzeichnisse werden ohne C-Rekursion durchlaufen.
+Bei 64-KB-Blöcken kommen rund 65 KB dazu, für die gründliche Stufe schätzungsweise
+64 bis 128 KB; dazu der Programmcode (Ziel: unter 100 KB) und in Phase 5 die GUI.
+Puffer werden einmal beim Start angefordert. Verzeichnisse werden ohne
+C-Rekursion durchlaufen. Den eigenen Stack schaltet `StackSwap()` ein (ab 2.04).
 
 ## 5. Aufbau
 
@@ -191,7 +183,6 @@ src/core/       portabler Kern: Serialisierung, Segmente, Blöcke, CRC32,
                 Katalog, Pfadprüfung, Ignore-Regeln, Backup-/Restore-Ablauf
 src/amiga/      dos.library-Zugriff, CLI, GUI
 src/host/       POSIX-/Windows-Dateizugriff, CLI
-third_party/    zlib (nur benötigte Dateien, mit Lizenztext)
 tests/          Host-Tests, Golden-Dateien, Emulator-Skripte
 tools/          Build-, Emulator- und Paketskripte
 ```
@@ -262,7 +253,8 @@ Jede Phase endet mit Build, Tests, aktualisierter Dokumentation und Commit.
 ### Phase 1 – Spezifikation und Machbarkeit
 
 **Stand 30.12.2026:** Punkte 1 und 3 erledigt, Punkt 2 für den emulierten A500.
-Es fehlen die Messung auf dem echten A1200/030 und die Freigabe des Formats.
+Der A1200 ist emuliert gemessen (020/14 und 030/50). Es fehlen die Gegenprobe auf
+echter Hardware und die Freigabe des Formats.
 
 1. Makefile und Minimal-Build; Emulator-Konfiguration 68000, OS 3.2.3, 1 MB;
    den Minimal-Build dort tatsächlich starten.
@@ -290,9 +282,9 @@ ausreicht. Der Kern wird ab hier bei jedem Build auch mit vbcc für 68000
 übersetzt.
 
 Bytegenau verglichen werden Archive ohne Kompression mit fester Archiv-ID und
-Zeit. LZ4 und Deflate dürfen je nach Plattform andere, gleichwertige Bytes
-erzeugen: Dort prüfen feste Golden-Archive den Leser, und Schreiber werden am
-entpackten Inhalt gemessen. Weitere Tests lassen einzelne Segmente weg und
+Zeit, dazu solche mit dem eigenen LZ4-Packer, der überall dieselben Bytes
+liefert. Fremde LZ4-Blöcke in Golden-Archiven prüfen zusätzlich den Leser.
+Außerdem entsteht hier die gründliche LZ4-Stufe als Prototyp mit Messung. Weitere Tests lassen einzelne Segmente weg und
 prüfen, dass alle nicht betroffenen Dateien entpackt werden, mit und ohne
 „Defekte behalten“.
 
@@ -338,7 +330,7 @@ strikter Trennung von Emulator- und Hardwaretests, Release-Pakete.
 | Nach Fehlern weiter entpacken | ja, Standard; „Defekte behalten“ als Option (entschieden) |
 | Ausschlussdatei | `amiarca.cfg` im Wurzelordner oder per Parameter (entschieden) |
 | Segmentnamen | `backup_0001.arca`; 8.3 nur als Option (entschieden) |
-| Kompression | wählbar (entschieden); Verfahren LZ4 und Deflate, vorbehaltlich Messung |
+| Kompression | keine oder LZ4, kein Deflate (entschieden); gründliche LZ4-Stufe nach Messung |
 | GitHub Actions | nein (entschieden) |
 | Zumutbare Dauer auf dem A500/7 MHz | offen, nach der Messung in Phase 1 |
 | OS-Versionen und RAM der beiden A500 | offen, bis Phase 6 |
@@ -347,10 +339,8 @@ strikter Trennung von Emulator- und Hardwaretests, Release-Pakete.
 
 | Risiko | Gegenmaßnahme |
 |---|---|
-| Deflate ist bei 7 MHz zu langsam für ganze Partitionen | LZ4 als Vorauswahl auf dem 68000, Kompression abschaltbar; Messung vor der Formatfreigabe |
 | 1 MB reicht mit OS 3.2.3 nicht für alle Puffer | Budget in Phase 1 im Emulator messen, kleinere Fenster und Blöcke |
 | Formatfehler fallen erst nach Veröffentlichung auf | Freigabe-Halt, unabhängiger Python-Leser, Golden-Dateien, Version 1 erst nach den Austauschtests einfrieren |
-| Zwei Verfahren vergrößern Programm und Testaufwand | Codegröße in Phase 1 messen; gemeinsame Schnittstelle, Tests laufen über alle Kombinationen |
 | Ein echter A500 mit 7 MHz und 1 MB fehlt | zyklengenaue Emulation, in der Kompatibilitätsmatrix als solche ausweisen |
 | vbcc übersetzt etwas falsch | gleiche Kerntests auf Host und im Emulator |
 | Kickstart 2.0 nicht testbar | als „ungetestet“ dokumentieren, bis ein ROM oder Gerät da ist |
