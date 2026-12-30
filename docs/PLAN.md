@@ -94,15 +94,16 @@ auf. Weil ein A500 oft keine Uhr hat, wird sie (mindestens 64 Bit) nicht nur aus
 dem Datum gebildet, sondern aus mehreren Quellen gemischt. Tests können sie
 fest vorgeben.
 
-**Dateinamen:** `backup_0001.arca`. Für die PC-Disketten-Voreinstellungen
-8.3-taugliche Namen (`ARCA0001.ARC`), weil ältere CrossDOS-Versionen lange
-Namen vermutlich kürzen und die Segmente dann gleich hießen. Leser erkennen
-Segmente am Kopf, nicht am Namen.
+**Dateinamen:** immer `backup_0001.arca`. 8.3-Namen gibt es nur auf
+ausdrücklichen Wunsch (CLI-Option), dann `ARCA0001.ACA`. `.ARC` scheidet aus,
+weil es die Endung des alten ARC-Packers ist. Leser erkennen Segmente am Kopf,
+nicht am Namen; umbenannte Segmente bleiben also lesbar.
 
 ### Block
 
 Kennung, laufende Nummer, Typ, Kompressionsverfahren, Rohlänge, gespeicherte
-Länge, Abstand zum ersten Eintragskopf in den Rohdaten (oder „keiner“), CRC32
+Länge, Abstand zum ersten Satzanfang in den Rohdaten (Eintragskopf oder
+Inhaltsstück, oder „keiner“), CRC32
 der **unkomprimierten** Daten, CRC des Blockkopfs. Blöcke sind unabhängig
 dekodierbar und fassen mehrere kleine Dateien zusammen. Bringt Kompression
 nichts, wird der Block unkomprimiert gespeichert; damit ist sie auch
@@ -115,22 +116,39 @@ Einstellung vom Benutzer.
   Kodierungskennung (Amiga-Bytes oder UTF-8), Protection-Bits (32 Bit),
   `DateStamp` (Tage/Minuten/Ticks, Ortszeit), Kommentar, erwartete Größe,
   überspringbare Zusatzfelder.
-- **Inhalt:** Stücke mit Längenangabe, Länge 0 beendet ihn.
+- **Inhalt:** Stücke mit Eintragsnummer, Position in der Datei und Länge;
+  Länge 0 beendet ihn.
 - **Abschluss:** tatsächliche Größe, CRC32 der Datei, Status (vollständig,
   während des Lesens geändert, Lesefehler).
 
 Durch die Stücke bleibt das Archiv gültig, wenn eine Datei während des
-Backups wächst, schrumpft oder unlesbar wird.
+Backups wächst, schrumpft oder unlesbar wird. Verzeichnisse sind eigene
+Einträge; **leere Ordner werden also mitgesichert** und wiederhergestellt.
 
-### Wiederaufsetzen nach Schäden
+### Weitermachen nach Schäden
 
-Fehlt ein Segment oder ist ein Block defekt, springt der Leser über die
-gespeicherten Abstände zum nächsten lesbaren Block und dort zum nächsten
-Eintragskopf. Betroffene Dateien werden namentlich als beschädigt gemeldet,
-soweit der Katalog lesbar ist. **Eine kaputte Diskette kostet nur die Dateien,
-die ganz oder teilweise darauf liegen** oder sich einen angeschnittenen Block
-mit ihnen teilen, nicht den Rest des Backups. Dieses Retten geschieht nur
-auf ausdrücklichen Wunsch und gilt nie als vollständiger Restore.
+**Ein Fehler im Archiv bricht das Entpacken nicht ab; das ist das normale
+Verhalten, keine Option.** Fehlt ein Segment oder ist ein Block defekt, springt
+der Leser über die gespeicherten Abstände zum nächsten lesbaren Block und dort
+zum nächsten Satzanfang. Eine kaputte Diskette kostet nur die Dateien, die ganz
+oder teilweise darauf liegen oder sich einen angeschnittenen Block mit ihnen
+teilen.
+
+- **Standard:** Defekte Dateien werden nicht angelegt. Vorhandene Dateien im
+  Ziel bleiben unberührt.
+- **Option „Defekte behalten“** (GUI und CLI, nicht Standard): Lesbare Teile
+  werden an ihrer richtigen Position unter einem eigenen Namen mit Zusatz
+  `.defekt` gespeichert, Lücken mit Nullbytes gefüllt. Sie ersetzen nie eine
+  vorhandene Datei.
+- **Fehlendes Segment:** GUI und interaktive CLI fragen erst nach (anderer
+  Pfad, erneut versuchen, überspringen).
+- **Am Ende** steht eine Liste der fehlenden und defekten Dateien, auf Wunsch
+  auch als Textdatei. Namen, die in der Lücke verloren gingen, kommen aus dem
+  Katalog; ist auch der defekt, wird gemeldet, dass die Liste unvollständig
+  ist. Der Rückgabewert ist dann 10, nie „Erfolg“.
+- **Abgebrochen** wird nur, wenn Weitermachen sinnlos ist: Ziel voll oder nicht
+  beschreibbar, zu wenig Speicher, unbekannte Formatversion oder Abbruch durch
+  den Benutzer.
 
 ### Katalog, Endeblock und `backup.info`
 
@@ -282,18 +300,44 @@ tools/          Build-, Emulator- und Paketskripte
 | Datei gesperrt oder unlesbar | melden, weitermachen, Ergebnis „mit Warnungen“ statt „erfolgreich“ |
 | Rückgabewerte der CLI | 0 Erfolg, 5 Warnungen, 10 Fehler, 20 Abbruch wegen schwerem Fehler |
 | Verzeichnisdatum und -schutz | beim Restore erst nach dem Inhalt setzen, sonst überschreibt ihn das Dateisystem |
-| Vor dem Restore | alle Segmente auf Vorhandensein, Kopf, Reihenfolge und Endeblock prüfen; vollständige Prüfung wird angeboten |
+| Vor dem Restore | alle Segmente auf Vorhandensein, Kopf, Reihenfolge und Endeblock prüfen und Mängel anzeigen; auf Wunsch trotzdem fortfahren (CLI: fortfahren und melden). Vollständige Prüfung wird angeboten |
 | Datei existiert bereits | fragen, überspringen oder überschreiben; CLI ohne Angabe: überspringen |
 | Datei beim Restore | unter temporärem Namen schreiben, CRC prüfen, vorhandene Datei beiseite umbenennen, neue umbenennen, alte löschen; bei Fehler zurück. `Rename()` überschreibt nicht. Braucht vorübergehend Platz für beide Fassungen |
 | Reihenfolge der Metadaten | nach dem Schließen: Kommentar und Datum, Protection-Bits zuletzt |
 | Name zu lang für das Ziel (FFS: 30 Zeichen) | vorher erkennen und nachfragen/umbenennen, nie still abschneiden |
 | Namen auf dem PC | unzulässige Zeichen, reservierte Namen (`CON`, `AUX`) und nur in Groß-/Kleinschreibung verschiedene Namen eindeutig ersetzen und protokollieren |
 | PC-Namen auf dem Amiga | UTF-8 nach NFC, dann ISO-8859-1; nicht Darstellbares eindeutig ersetzen und protokollieren. `amiarca create` warnt schon beim Erstellen. Datum als Ortszeit, übliche Schutzbits als Vorgabe |
-| Ignore-Regeln | `.amiarcaignore` nur im Quellordner; letzte passende Regel gewinnt; Groß-/Kleinschreibung egal wie unter AmigaDOS. Die Datei selbst wird nicht gesichert, außer auf Wunsch |
-| Einstellungen | Datei neben dem Programm, sonst im Arbeitsverzeichnis; nur auf ausdrückliches Speichern |
+| Ausschlussdatei | siehe unten |
+| Programmeinstellungen | `AmiArca.prefs` neben dem Programm, sonst im Arbeitsverzeichnis; nur auf ausdrückliches Speichern |
 | Amiga-Metadaten auf dem PC | auf Wunsch als Begleitdatei `amiarca-metadata.tsv`; das Programm behauptet nicht, sie seien wiederhergestellt |
 | Bestehendes Backup im Ziel | neues Backup immer in einen neuen Ordner; kein Überschreiben |
 | Restore der laufenden Systempartition | Warnung, Anleitung empfiehlt die Bootdiskette |
+
+### Ausschlussdatei `amiarca.cfg`
+
+Reine Textdatei, eine Regel je Zeile, Syntax nach `.gitignore`. Sie ersetzt die
+im Auftrag genannte `.amiarcaignore`.
+
+- **Fundort:** `amiarca.cfg` direkt im Wurzelordner der Quelle oder eine
+  beliebige Datei per CLI-Parameter bzw. Auswahl in der GUI. Eine ausdrücklich
+  angegebene Datei gilt **anstelle** der im Wurzelordner. Regeln aus der
+  GUI-Liste kommen dazu. Welche Datei gilt, wird angezeigt.
+- **Regeln:** `*`, `?`, `/` am Anfang (nur ab Wurzel), `/` am Ende (nur Ordner),
+  `#` für Kommentare, Leerzeilen, `!` nimmt wieder auf. Die letzte passende
+  Regel gewinnt. Aus einem ausgeschlossenen Ordner lässt sich wie bei Git nichts
+  wieder aufnehmen. Dateien in Unterordnern werden nicht ausgewertet.
+- **Groß-/Kleinschreibung** ist egal, wie unter AmigaDOS.
+- **Zeichensatz:** ASCII; für Umlaute in Dateinamen ISO-8859-1. Zeilenenden von
+  Amiga und Windows werden beide akzeptiert.
+- `amiarca.cfg` im Wurzelordner wird selbst nicht gesichert, außer auf Wunsch.
+
+```text
+# Beispiel
+*.bak
+/T/
+Cache/
+!wichtig.bak
+```
 
 ## 7. Phasen
 
@@ -329,7 +373,8 @@ Bytegenau verglichen werden Archive ohne Kompression mit fester Archiv-ID und
 Zeit. LZ4 und Deflate dürfen je nach Plattform andere, gleichwertige Bytes
 erzeugen: Dort prüfen feste Golden-Archive den Leser, und Schreiber werden am
 entpackten Inhalt gemessen. Weitere Tests lassen einzelne Segmente weg und
-prüfen, dass alle nicht betroffenen Dateien gerettet werden.
+prüfen, dass alle nicht betroffenen Dateien entpackt werden, mit und ohne
+„Defekte behalten“.
 
 ### Phase 3 – PC-Werkzeuge
 `amiarca-extract` mit `list`, `verify`, `extract` (ganz oder ausgewählt),
@@ -370,6 +415,9 @@ strikter Trennung von Emulator- und Hardwaretests, Release-Pakete.
 |---|---|
 | Kickstart-Minimum | 2.04, kein 1.3 (entschieden) |
 | Archiv-Erstellung auf dem PC | ja, Phase 3 (entschieden) |
+| Nach Fehlern weiter entpacken | ja, Standard; „Defekte behalten“ als Option (entschieden) |
+| Ausschlussdatei | `amiarca.cfg` im Wurzelordner oder per Parameter (entschieden) |
+| Segmentnamen | `backup_0001.arca`; 8.3 nur als Option (entschieden) |
 | Kompression | wählbar (entschieden); Verfahren LZ4 und Deflate, vorbehaltlich Messung |
 | GitHub Actions | nein (entschieden) |
 | Zumutbare Dauer auf dem A500/7 MHz | offen, nach der Messung in Phase 1 |
