@@ -7,9 +7,12 @@ Kein Programm fuer Benutzer: ein bewusst einfacher Schreiber und Leser, um
 die Spezifikation zu pruefen und Beispiele zu erzeugen. Alles im Speicher.
 
   arca_spec.py selftest     Rundlauf, fehlende Segmente, defekte Bytes
+  arca_spec.py check ORDNER  Archiv von test_core gegen inhalt.txt pruefen
+  arca_spec.py export ORDNER Archive samt liste*.txt fuer test_core schreiben
   arca_spec.py example      das Beispielarchiv aus der Spezifikation als Hexdump
 """
 import functools
+import pathlib
 import random
 import struct
 import sys
@@ -151,7 +154,7 @@ def write(entries, blocksize=65536, segsize=840000, method=LZ4, arcid=0x01234567
     segs = []
     for n, (a, b) in enumerate(cuts, 1):
         first = next((s - a for s in starts if a <= s < b), NONE32)
-        h = b'AmiArca\x1a' + struct.pack('>HHIIQIQIIIII', 0, 64, 0, 0, arcid, n, a, first, blocksize, segsize,
+        h = b'AmiArca\x1a' + struct.pack('>HHIIQIQIIIII', 1, 64, 0, 0, arcid, n, a, first, blocksize, segsize,
                                       1 | 1 << method, 0)
         s = h + struct.pack('>I', crc(h)) + stream[a:b]
         s += b'AAsf' + struct.pack('>II', b - a, n == len(cuts))
@@ -228,7 +231,7 @@ def read(segs):
             problems.append('Segmentkopf defekt')
             continue
         ver, hl, crit, _, aid, n, pos, first, b, _, methods, _ = struct.unpack('>HHIIQIQIIIII', s[8:60])
-        if ver != 0 or hl != 64 or crit or b not in (16384, 32768, 65536):
+        if ver != 1 or hl != 64 or crit or b not in (16384, 32768, 65536):
             raise Bad('unbekannte Version')
         if methods & ~3:
             problems.append('Archiv benutzt unbekannte Verfahren')
@@ -369,6 +372,47 @@ def selftest():
     print('Selbsttest: %d Archive, %d beschaedigte Faelle, in Ordnung' % (runs, damaged))
 
 
+def check(d):
+    d = pathlib.Path(d)
+    files, dirs, prob, lost, end = read([p.read_bytes() for p in d.glob('*.arca')])
+    want = {}
+    for l in (d / 'inhalt.txt').read_text('latin-1').splitlines():
+        want[l[9:].encode('latin-1')] = int(l[:8], 16)
+    assert {p: crc(x) for p, x in files.items()} == want and not prob and not lost and end
+    # backup.info: Zeilen und Pruefsummen der Segmente
+    b = (d / 'backup.info').read_bytes()
+    body, tail = b[:b.rindex(b'crc=')], b[b.rindex(b'crc='):]
+    assert int(tail[4:], 16) == crc(body)
+    segs = [l[8:].split(b' ', 3) for l in body.splitlines() if l.startswith(b'segment=')]
+    assert len(segs) == end[5]
+    for n, size, c, name in segs:
+        x = (d / name.decode()).read_bytes()
+        assert len(x) == int(size) and crc(x[:-4]) == int(c, 16)
+    print('%s: %d Dateien, %d Segmente in Ordnung' % (d.name, len(files), len(segs)))
+
+
+def export(d):
+    d = pathlib.Path(d)
+    rnd = random.Random(3)
+    entries = [(2, b'Ordner', b'', 0, (17895, 1, 2), b'')]
+    for f in range(30):
+        n = rnd.choice((0, 1, 500, 20000, 90000))
+        data = bytes(rnd.choice(b'abcdef ') for _ in range(n // 2)) + rnd.randbytes(n - n // 2)
+        entries.append((1, b'Ordner/f%d' % f, data, 0, (17895, 1, 2), b'K' * (f % 3)))
+    k = 0
+    for bs in (16384, 32768, 65536):
+        for m in (STORE, LZ4):
+            for ss in (1024, 5000, 840000):
+                l = []
+                for i, s in enumerate(write(entries, bs, ss, m), 1):
+                    p = d / ('a%d_%d' % (k, i))
+                    p.write_bytes(s)
+                    l.append('+%s' % p)
+                l += ['%08X %s' % (crc(x[2]), x[1].decode()) for x in entries if x[0] == 1]
+                (d / ('liste%d.txt' % k)).write_text('\n'.join(l) + '\n')
+                k += 1
+
+
 def example():
     date = (17895, 1080, 0)
     segs = write([(2, b'Leer', b'', 0, date, b''),
@@ -381,4 +425,4 @@ def example():
 
 
 if __name__ == '__main__':
-    {'selftest': selftest, 'example': example}[sys.argv[1]]()
+    {'selftest': selftest, 'example': example, 'check': check, 'export': export}[sys.argv[1]](*sys.argv[2:])

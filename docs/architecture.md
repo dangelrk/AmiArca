@@ -1,18 +1,18 @@
 # Architektur
 
-Entwurf, Stand Phase 1. Ergänzt [PLAN.md](PLAN.md), Abschnitt 5.
+Stand Phase 2 (Kern fertig, Programme noch nicht). Ergänzt [PLAN.md](PLAN.md), Abschnitt 5.
 
 ## Schichten
 
 ```text
 CLI Amiga   GUI Amiga   CLI PC
       \        |        /
-       Abläufe: Backup, Restore, Prüfen, Auflisten        src/core/job_*.c
-       Datensätze, Katalog, Ausschlussregeln, Pfadprüfung src/core/
-       Blöcke: Packen, CRC32                              src/core/
-       Segmente                                           src/core/
+ Abläufe      backup.c   extract.c (Prüfen, Entpacken, Auflisten)
+ Datensätze   record.c   path.c (Pfadprüfung, Ausschlussregeln)
+ Blöcke       reader.c   codec.c, lz4.c, crc32.c
+ Segmente     segw.c     reader.c
       /                 \
- Dateisystem Amiga    Dateisystem PC                      src/amiga/, src/host/
+ Dateisystem Amiga    Dateisystem PC       src/amiga/, src/host/
 ```
 
 Der Kern ruft kein Betriebssystem direkt auf. Alles läuft über zwei Tabellen
@@ -23,15 +23,20 @@ von Funktionen:
 - **Umgebung:** Speicher anfordern/freigeben, Fortschritt melden, Abbruch
   abfragen, Rückfrage stellen, Datum, Zufallsquelle für die Archiv-ID.
 
-Die Tests hängen dort Attrappen ein, die an jeder Stelle Fehler auslösen.
+Öffentliche Schnittstelle: `include/amiarca.h`; Zahlen des Formats:
+`include/archive_format.h`. Die Tests (`tests/memfs.h`) hängen dort Attrappen ein, die an jeder Stelle Fehler auslösen.
 
 ## Speicher
 
-Ein Ablauf fordert zu Beginn alles an, was er braucht, und danach nichts mehr:
+Ein Backup fordert zu Beginn alles an, was es braucht, und danach nichts mehr:
 Rohblock, gepackter Block, Arbeitsspeicher des Verfahrens, Pfadpuffer, Stapel
 für Ordner (höchstens 64 Ebenen), kleine Dateipuffer. Damit kann Speichermangel
 mitten im Backup nicht auftreten. Dateien werden direkt in den Rohblock
 gelesen, ohne Umkopieren.
+
+Beim Lesen kommen je Segment rund 100 Byte dazu und ein Bit je Eintrag. Reicht
+der Speicher mittendrin nicht, bricht der Ablauf mit Fehler ab. Gemessen in den Tests:
+höchstens 291 KB (64-KB-Blöcke, LZ4 gründlich); schnell sind es rund 128 KB weniger.
 
 Der Kern benutzt wenig Stack, keine Rekursion und keine Fließkommazahlen. Das
 Amiga-Programm schaltet beim Start mit `StackSwap()` auf einen eigenen Stack.
@@ -55,7 +60,16 @@ betrifft. Prüfen, Entpacken und Auflisten benutzen denselben Weg.
 
 Ordner-Metadaten werden gesetzt, wenn die Tiefensuche den Ordner verlässt;
 dafür genügt der Ordnerstapel. Softlinks legt ein zweiter Durchgang über den
-Katalog an.
+Katalog an. Liegt jedes Segment auf einer eigenen Diskette, sind Links nach dem
+Wechsel nicht mehr erreichbar und werden als fehlend gemeldet; Abhilfe ist, die
+Segmente vorher in einen Ordner zu kopieren.
+
+Zwischendateien bekommen einen freien Namen (`amiarca.t00` bis `t99`) neben dem
+Ziel und werden erst nach vollständiger Prüfung umbenannt. Vorhandene Dateien dieses
+Namens rührt der Kern nicht an.
+
+Geht nur der Datensatz eines Ordners verloren, wird der Ordner samt Datum und
+Schutzbits aus dem Katalog hergestellt; Kommentar und Besitzer fehlen dann.
 
 ## Bedienung während der Arbeit
 
@@ -69,25 +83,32 @@ Ein Verfahren ist ein Eintrag in einer Tabelle; der übrige Kern kennt nur diese
 Schnittstelle:
 
 ```c
-struct aa_codec {
-    unsigned char id;                       /* Nummer im Blockkopf */
-    const char   *name;                     /* fuer CLI und GUI */
-    long (*pack_work)(long blocksize);      /* Arbeitsspeicher, 0 = keiner */
-    long (*unpack_work)(long blocksize);
-    /* Ergebnis: gepackte Laenge, 0 = nicht kleiner geworden */
-    long (*pack)(const unsigned char *src, long n,
-                 unsigned char *dst, long cap, void *work, int level);
-    /* Ergebnis: Rohlaenge, -1 = defekte Daten; schreibt nie ueber cap */
-    long (*unpack)(const unsigned char *src, long n,
-                   unsigned char *dst, long cap, void *work);
-};
+long pack  (quelle, laenge, ziel, platz, arbeitsspeicher, stufe, param);
+long unpack(quelle, laenge, ziel, platz, arbeitsspeicher);
 ```
+
+dazu Nummer, Name, Zahl der Stufen und Speicherbedarf (`struct aa_codec` in
+`include/amiarca.h`).
 
 Neues Verfahren: eine Quelldatei, ein Tabelleneintrag, eine Nummer in
 `archive-format.md`. Der Speicher wird vom Ablauf angefordert, nie vom
 Verfahren selbst. Stufen desselben Verfahrens (LZ4 schnell/gründlich) sind
-`level`, keine eigene Nummer. Keine nachladbaren Module: Das Programm bleibt
-eine einzelne Datei.
+`level`, keine eigene Nummer. Das Programm
+bleibt eine einzelne Datei.
+
+**Externe Packer (XPK, PowerPacker):** Das Amiga-Programm öffnet beim Start
+`xpkmaster.library`, falls vorhanden, und meldet sie mit `aa_codec_register()` als
+Verfahren 3 an. PowerPacker läuft als XPK-Modul `PWPK` mit, eine eigene Anbindung ist
+unnötig. Dieses Modul gehört nicht zum normalen XPK-Paket, sondern ist einzeln zu
+installieren (Aminet: `util/pack/xpkPWPK10`). Fehlt XPK, ist das Programm voll
+benutzbar; Blöcke mit Verfahren 3 gelten dann als nicht lesbar. Folgen, die GUI
+und CLI bei der Auswahl nennen:
+
+- Solche Archive sind auf PC und Mac **nicht** entpackbar.
+- Auf der Bootdiskette müssen `xpkmaster.library` und das Modul mit drauf sein.
+- Speicherbedarf und Tempo hängen vom Modul ab; auf 1 MB kann es eng werden.
+
+LZ4 bleibt deshalb die Vorauswahl.
 
 ## Assembler
 

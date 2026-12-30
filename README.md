@@ -4,8 +4,8 @@
 with a documented, platform-independent archive format and an extractor for
 Windows, macOS and Linux. The documentation is in German.*
 
-> **Status:** Phase 1 (Spezifikation und Prototyp). Es gibt noch kein
-> benutzbares Programm.
+> **Status:** Phase 2 (portabler Archivkern mit Tests). Es gibt noch kein
+> benutzbares Programm. `make help` zeigt die Build- und Testziele.
 
 AmiArca sichert eine Amiga-Partition oder ein beliebiges Verzeichnis in ein
 komprimiertes Archiv aus Segmentdateien (`.arca`) und stellt es wieder her,
@@ -16,7 +16,7 @@ sich auch auf dem PC prüfen und auspacken.
 |---|---|
 | [AmiArca_Claude_Code_Anweisung.md](AmiArca_Claude_Code_Anweisung.md) | Entwicklungsauftrag (Anforderungen) |
 | [docs/PLAN.md](docs/PLAN.md) | Entwicklungsplan: Architektur, Formatentwurf, Phasen, offene Punkte |
-| [docs/archive-format.md](docs/archive-format.md) | Archivformat (Entwurf) |
+| [docs/archive-format.md](docs/archive-format.md) | Archivformat, Version 1 |
 | [docs/architecture.md](docs/architecture.md) | Aufbau des Programms |
 | [docs/decisions.md](docs/decisions.md) | Entscheidungen und Messwerte |
 

@@ -4,10 +4,8 @@ Stand: 30.12.2026. Grundlage ist der
 [Entwicklungsauftrag](../AmiArca_Claude_Code_Anweisung.md); „§“ verweist auf
 dessen Abschnitte. Der Plan legt Reihenfolge und Vorschläge fest.
 
-Das Archivformat wird in zwei Schritten verbindlich: Nach Phase 1 gibt der
-Auftraggeber `docs/archive-format.md` zur Umsetzung frei (Entwurfsversion 0,
-Archive nicht dauerhaft lesbar). Nach den Austauschtests in Phase 4 und **vor
-dem ersten Praxistest mit echten Daten** wird es als Version 1 eingefroren.
+Das Archivformat ist seit dem 30.12.2026 als **Version 1** festgelegt
+(`docs/archive-format.md`).
 
 ## 1. Ausgangslage
 
@@ -67,8 +65,8 @@ sind Vorschläge. Alle wandern mit Begründung nach `docs/decisions.md`.
 
 ## 3. Archivformat
 
-Die Einzelheiten stehen in [archive-format.md](archive-format.md) (Entwurf,
-Version 0); dort weicht einiges vom ersten Entwurf dieses Plans ab. Kurzfassung:
+Die Einzelheiten stehen in [archive-format.md](archive-format.md) (Version 1);
+dort weicht einiges vom ersten Entwurf dieses Plans ab. Kurzfassung:
 
 ```text
 Datensätze (Ordner, Datei, Inhalt)
@@ -126,11 +124,12 @@ größere Stufen und die freie Eingabe.
 
 | Einstellung | Werte | Wo |
 |---|---|---|
-| Kompression | Keine / Schnell (LZ4) / Gründlich (LZ4, wenn die Messung in Phase 2 passt) | GUI und CLI |
+| Kompression | Keine / Schnell (LZ4) / Gründlich (LZ4, wenn die Messung in Phase 2 passt) / XPK-Modul (nur Amiga, falls installiert) | GUI und CLI |
 | Blockgröße | 16, 32 oder 64 KB; Standard 64 KB | CLI |
 
 **Regel für die Austauschbarkeit:** Einstellbar ist nur das Schreiben. Jede
-AmiArca-Version liest alle Verfahren und alle Blockgrößen. Deshalb ist die
+AmiArca-Version liest alle eingebauten Verfahren und alle Blockgrößen. Ausnahme
+sind XPK-Archive: Sie sind nur auf dem Amiga mit demselben XPK-Modul lesbar. Deshalb ist die
 Blockgröße im Format auf 64 KB begrenzt: Ein Archiv vom A1200 mit 128 MB muss
 sich auf einem A500 mit 1 MB zurückspielen lassen.
 
@@ -254,8 +253,8 @@ Jede Phase endet mit Build, Tests, aktualisierter Dokumentation und Commit.
 ### Phase 1 – Spezifikation und Machbarkeit
 
 **Stand 30.12.2026:** Punkte 1 und 3 erledigt, Punkt 2 für den emulierten A500.
-Der A1200 ist emuliert gemessen (020/14 und 030/50). Es fehlen die Gegenprobe auf
-echter Hardware und die Freigabe des Formats.
+Der A1200 ist emuliert gemessen (020/14 und 030/50). Das Format ist
+freigegeben. Es fehlt nur die Gegenprobe auf echter Hardware.
 
 1. Makefile und Minimal-Build; Emulator-Konfiguration 68000, OS 3.2.3, 1 MB;
    den Minimal-Build dort tatsächlich starten.
@@ -276,6 +275,13 @@ echter Hardware und die Freigabe des Formats.
 entsteht kein Archivcode.
 
 ### Phase 2 – Portabler Kern
+
+**Stand 30.12.2026:** Kern fertig (`src/core/`), alle unten genannten Tests
+vorhanden: `make test` auf dem Mac, `make emu-test` auf dem emulierten A500.
+Die gründliche LZ4-Stufe ist drin und gemessen (decisions.md); ob sie in GUI und
+CLI erscheint, ist offen. Die Schnittstelle für externe Packer steht und ist mit
+einer Attrappe geprüft, XPK selbst folgt in Phase 4.
+
 Serialisierung, Segmente, Blöcke, CRC32, Katalog, Pfadprüfung, Ignore-Regeln.
 Host-Tests mit Sanitizern, Golden-Dateien, Fehlerattrappe, Fuzzing des Lesers.
 Ein kleiner, unabhängiger Leser in Python prüft, ob die Spezifikation allein
@@ -297,13 +303,12 @@ Auftraggeber ihn gebaut und `make test` ausgeführt hat; bis dahin ist das
 Abnahmekriterium „alle drei Plattformen“ aus §15 offen. Sicherheitstests für Pfadausbruch und manipulierte Felder.
 
 ### Phase 4 – Amiga-CLI
-Backup, Restore, Verify, Auflisten, Ausschlüsse, `--version`. Austauschtests in beide
+Backup, Restore, Verify, Auflisten, Ausschlüsse, `--version`, Anbindung von XPK. Austauschtests in beide
 Richtungen zwischen Amiga und PC. Messung des Spitzenspeichers bei 1 MB,
 Prüfung der 68000-Binärdatei auf fremde Befehle. Austausch auch zwischen den
 CPU-Varianten und über alle Verfahren und Blockgrößen.
 
-Erster Start von einer Bootdiskette ohne Workbench. Danach wird das Format als
-Version 1 eingefroren.
+Erster Start von einer Bootdiskette ohne Workbench. 
 
 **Ab hier benutzbar:** erster Praxistest auf dem A1200/030 mit Kopien echter
 Daten.
@@ -341,7 +346,7 @@ strikter Trennung von Emulator- und Hardwaretests, Release-Pakete.
 | Risiko | Gegenmaßnahme |
 |---|---|
 | 1 MB reicht mit OS 3.2.3 nicht für alle Puffer | Budget in Phase 1 im Emulator messen, kleinere Fenster und Blöcke |
-| Formatfehler fallen erst nach Veröffentlichung auf | Freigabe-Halt, unabhängiger Python-Leser, Golden-Dateien, Version 1 erst nach den Austauschtests einfrieren |
+| Formatfehler fallen erst nach Veröffentlichung auf | Freigabe-Halt, unabhängiger Python-Leser, Golden-Dateien; nötige Änderungen bekämen Version 2 |
 | Ein echter A500 mit 7 MHz und 1 MB fehlt | zyklengenaue Emulation, in der Kompatibilitätsmatrix als solche ausweisen |
 | vbcc übersetzt etwas falsch | gleiche Kerntests auf Host und im Emulator |
 | Kickstart 2.0 nicht testbar | als „ungetestet“ dokumentieren, bis ein ROM oder Gerät da ist |

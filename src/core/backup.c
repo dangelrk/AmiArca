@@ -1,0 +1,447 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Ronny Krueger
+ *
+ * backup.c -- Quelle durchlaufen, Archiv schreiben, pruefen.
+ * Aller Speicher wird zu Beginn angefordert.
+ */
+#include "core.h"
+#include "version.h"
+
+#define CATBUF 4096     /* mindestens ein ganzer Satz */
+#define TMPNAME "backup.tmp"
+
+struct job {
+    struct aa_fs *fs;
+    struct aa_env *env;
+    const struct aa_backup_opt *o;
+    struct aa_result *res;
+    const struct aa_codec *codec;
+    struct aa_progress prog;
+    aa_u32 bs, used;            /* used: belegt im Rohblock */
+    aa_u8 *rawmem, *pkmem, *raw;        /* raw = rawmem + AF_BLKHEAD */
+    void *work;
+    long rawsize, worksize;
+    aa_u32 nblk, ndata;
+    void *cat;                  /* temporaere Katalogdatei */
+    int catmade;
+    aa_u32 catused, num;
+    struct segw w;
+    int depth;
+    void *dirs[AF_DEPTHMAX + 1];
+    aa_u16 plen[AF_DEPTHMAX + 1];
+    struct aa_info info, after;
+    char name[260];
+    char rel[AF_PATHMAX + 2];
+    char full[AA_FULLPATH], catpath[AA_FULLPATH];
+    char link[AF_PATHMAX + 1];
+    aa_u8 catbuf[CATBUF];
+};
+
+static void note(struct job *j, int code, const char *path, aa_u32 num)
+{
+    if (j->env->note) j->env->note(j->env->ctx, code, path, num);
+}
+
+static int poll(struct job *j)
+{
+    j->prog.path = j->rel; j->prog.bytes = j->res->bytes;
+    j->prog.entries = j->num; j->prog.segment = j->w.n;
+    return j->env->poll && j->env->poll(j->env->ctx, &j->prog) ? AA_E_ABORT : AA_OK;
+}
+
+/* Rohblock packen und wegschreiben */
+static int flush(struct job *j, int type)
+{
+    aa_u8 *b = j->rawmem;
+    aa_u32 n = j->used, stored = n, method = AF_STORE;
+    if (!n) return AA_OK;
+    if (j->codec && type != AF_BLK_END && n > 8) {
+        aa_u32 pre = j->codec->external ? 4 : 0;
+        long k = j->codec->pack(j->raw, (long)n, j->pkmem + AF_BLKHEAD + pre, (long)(n - 1 - pre),
+                                j->work, j->o->level, j->o->codec_param);
+        if (k > 0) {
+            b = j->pkmem;
+            if (pre) put32(b + AF_BLKHEAD, aa_crc32(0, b + AF_BLKHEAD + pre, k));
+            stored = (aa_u32)k + pre;
+            method = j->codec->id;
+        }
+    }
+    memcpy(b, "AAbk", 4);
+    b[4] = (aa_u8)type; b[5] = (aa_u8)method;
+    put16(b + 6, 0);
+    put32(b + 8, j->nblk);
+    put32(b + 12, n);
+    put32(b + 16, stored);
+    put32(b + 20, (aa_u32)j->w.id);
+    put32(b + 24, aa_crc32(0, j->raw, (long)n));
+    put32(b + 28, aa_crc32(0, b, 28));
+    j->nblk++;
+    j->used = 0;
+    return segw_block(&j->w, b, AF_BLKHEAD + stored, type == AF_BLK_END);
+}
+
+/* Platz fuer einen Satz schaffen; danach steht seine Lage fest */
+static int room(struct job *j, aa_u32 body, int type)
+{
+    if (j->used + AF_RECHEAD + body > j->bs) return flush(j, type);
+    return AA_OK;
+}
+
+static aa_u8 *rechead(aa_u8 *p, int kind, aa_u32 num, aa_u32 body)
+{
+    p[0] = AF_RECMARK; p[1] = (aa_u8)kind; put16(p + 2, 0);
+    put32(p + 4, num); put32(p + 8, body);
+    return p + AF_RECHEAD;
+}
+
+static aa_u8 *tlv(aa_u8 *p, aa_u32 id, const void *d, aa_u32 n)
+{
+    put16(p, id); put16(p + 2, n);
+    memcpy(p + 4, d, n);
+    return p + 4 + n;
+}
+
+static int catflush(struct job *j)
+{
+    long k = j->catused ? j->fs->write(j->fs->ctx, j->cat, j->catbuf, (long)j->catused) : 0;
+    if (k != (long)j->catused) return k < 0 ? (int)k : AA_E_WRITE;
+    j->catused = 0;
+    return AA_OK;
+}
+
+static int catalog(struct job *j, aa_u64 blkpos, aa_u32 off, aa_u32 status, aa_u64 size)
+{
+    aa_u32 pl = (aa_u32)strlen(j->rel), n = AF_CATFIX + pl;
+    aa_u8 *b;
+    if (j->catused + AF_RECHEAD + n > CATBUF) {
+        int e = catflush(j);
+        if (e) return e;
+    }
+    b = rechead(j->catbuf + j->catused, AF_REC_CATALOG, j->num, n);
+    put64(b, blkpos); put32(b + 8, off); put32(b + 12, status); put64(b + 16, size);
+    put32(b + 24, j->info.prot);
+    put32(b + 28, j->info.date.days); put32(b + 32, j->info.date.mins); put32(b + 36, j->info.date.ticks);
+    b[40] = j->info.kind; b[41] = j->info.enc;
+    put16(b + 42, pl);
+    memcpy(b + AF_CATFIX, j->rel, pl);
+    j->catused += AF_RECHEAD + n;
+    return AA_OK;
+}
+
+/* Inhalt einer Datei; Fehler der Quelle landen in *status */
+static int content(struct job *j, aa_u64 *size, aa_u32 *status)
+{
+    struct aa_fs *fs = j->fs;
+    void *h;
+    aa_u64 off = 0;
+    int e = fs->open(fs->ctx, j->full, 0, &h);
+    *size = 0;
+    if (e) { *status = AF_ST_UNREADABLE; return e == AA_E_ABORT || e == AA_E_MEMORY ? e : AA_OK; }
+    for (;;) {
+        aa_u32 left;
+        long n;
+        aa_u8 *p;
+        /* kleine Reste am Blockende lohnen keinen eigenen Satz */
+        if (j->used && j->bs - j->used < AF_RECHEAD + AF_DATAFIX + 256)
+            if ((e = flush(j, AF_BLK_DATA)) != AA_OK) break;
+        left = j->bs - j->used - AF_RECHEAD - AF_DATAFIX;
+        p = j->raw + j->used;
+        n = fs->read(fs->ctx, h, p + AF_RECHEAD + AF_DATAFIX, (long)left);
+        if (n < 0) {
+            if (n == AA_E_ABORT) { e = AA_E_ABORT; break; }
+            *status = AF_ST_READERR; break;
+        }
+        if (!n) break;
+        put64(rechead(p, AF_REC_DATA, j->num, AF_DATAFIX + (aa_u32)n), off);
+        j->used += AF_RECHEAD + AF_DATAFIX + (aa_u32)n;
+        off += (aa_u32)n;
+        j->res->bytes += (aa_u32)n;
+        if ((e = poll(j)) != AA_OK) break;
+    }
+    fs->close(fs->ctx, h);
+    *size = off;
+    if (!e && !*status) {
+        if (off != j->info.size || fs->info(fs->ctx, j->full, &j->after) != AA_OK ||
+            j->after.date.days != j->info.date.days || j->after.date.mins != j->info.date.mins ||
+            j->after.date.ticks != j->info.date.ticks) *status = AF_ST_CHANGED;
+    }
+    return e;
+}
+
+static int entry(struct job *j)
+{
+    struct aa_info *in = &j->info;
+    aa_u32 pl = (aa_u32)strlen(j->rel), n = AF_ENTRYFIX + pl, ll = 0, off, status = AF_ST_OK;
+    aa_u64 blkpos, size = 0;
+    aa_u8 *b;
+    int e;
+    if (in->kind == AF_KIND_LINK) {
+        long k = j->fs->readlink(j->fs->ctx, j->full, j->link, sizeof j->link);
+        if (k <= 0 || k > AF_PATHMAX) {
+            note(j, AA_N_UNREADABLE, j->rel, 0); j->res->warnings++;
+            return AA_OK;
+        }
+        ll = (aa_u32)k;
+        n += 4 + ll;
+    }
+    if (in->comment_len) n += 4 + in->comment_len;
+    if (in->has_owner) n += 8;
+    if (j->num == AF_NONE - 1) return AA_E_LIMIT;
+    if ((e = room(j, n, AF_BLK_DATA)) != AA_OK) return e;
+    j->num++;
+    blkpos = j->w.pos; off = j->used;
+    b = rechead(j->raw + off, AF_REC_ENTRY, j->num, n);
+    b[0] = in->kind; b[1] = in->enc;
+    put16(b + 2, pl);
+    put32(b + 4, in->prot);
+    put32(b + 8, in->date.days); put32(b + 12, in->date.mins); put32(b + 16, in->date.ticks);
+    put64(b + 20, in->kind == AF_KIND_FILE ? in->size : 0);
+    memcpy(b + AF_ENTRYFIX, j->rel, pl);
+    b += AF_ENTRYFIX + pl;
+    if (ll) b = tlv(b, AF_TLV_LINK, j->link, ll);
+    if (in->comment_len) b = tlv(b, AF_TLV_COMMENT, in->comment, in->comment_len);
+    if (in->has_owner) { aa_u8 o[4]; put16(o, in->uid); put16(o + 2, in->gid); b = tlv(b, AF_TLV_OWNER, o, 4); }
+    j->used += AF_RECHEAD + n;
+    if (in->kind == AF_KIND_DIR) j->res->dirs++;
+    else if (in->kind == AF_KIND_LINK) j->res->links++;
+    else {
+        j->res->files++;
+        if ((e = content(j, &size, &status)) != AA_OK) return e;
+        if ((e = room(j, AF_FILEENDLEN, AF_BLK_DATA)) != AA_OK) return e;
+        b = rechead(j->raw + j->used, AF_REC_FILEEND, j->num, AF_FILEENDLEN);
+        put64(b, size); put32(b + 8, status);
+        j->used += AF_RECHEAD + AF_FILEENDLEN;
+        if (status) {
+            j->res->warnings++;
+            note(j, status == AF_ST_CHANGED ? AA_N_CHANGED : status == AF_ST_READERR ?
+                 AA_N_READERR : AA_N_UNREADABLE, j->rel, 0);
+        }
+    }
+    return catalog(j, blkpos, off, status, size);
+}
+
+static int walk(struct job *j)
+{
+    struct aa_fs *fs = j->fs;
+    const struct aa_backup_opt *o = j->o;
+    int e, r;
+    if ((e = fs->join(fs->ctx, j->full, AA_FULLPATH, o->src, "", AF_ENC_AMIGA)) != AA_OK) return e;
+    if (fs->same(fs->ctx, o->src, o->dst)) return AA_E_PARAM;
+    if ((e = fs->dir_open(fs->ctx, j->full, &j->dirs[0])) != AA_OK) return e;
+    j->plen[0] = 0;
+    j->depth = 1;
+    while (j->depth) {
+        int d = j->depth - 1;
+        aa_u32 pl = j->plen[d], nl;
+        j->rel[pl] = 0;
+        r = fs->dir_next(fs->ctx, j->dirs[d], j->name, &j->info);
+        if (r <= 0) {
+            if (r == AA_E_ABORT || r == AA_E_MEMORY) return r;
+            if (r < 0) {
+                if (pl) j->rel[pl - 1] = 0;
+                note(j, AA_N_UNREADABLE, j->rel, 0); j->res->warnings++;
+            }
+            fs->dir_close(fs->ctx, j->dirs[d]);
+            j->depth--;
+            continue;
+        }
+        nl = (aa_u32)strlen(j->name);
+        if (pl + nl <= AF_PATHMAX) memcpy(j->rel + pl, j->name, nl + 1);
+        if (pl + nl > AF_PATHMAX || !aa_path_ok(j->rel, (long)(pl + nl))) {
+            note(j, AA_N_BADNAME, j->name, 0); j->res->warnings++;
+            continue;
+        }
+        if ((e = poll(j)) != AA_OK) return e;
+        if (aa_ignore_match(o->ignore, j->rel, j->info.kind == AF_KIND_DIR, j->info.enc)) continue;
+        if (!d && !o->save_config && aa_path_equal(j->rel, "amiarca.cfg", AF_ENC_UTF8)) continue;
+        if (j->info.kind == AA_KIND_DIRLINK) {
+            note(j, AA_N_SKIPPED_LINK, j->rel, 0); j->res->warnings++;
+            continue;
+        }
+        if (j->info.kind < AF_KIND_FILE || j->info.kind > AF_KIND_LINK) {
+            note(j, AA_N_SKIPPED_OTHER, j->rel, 0); j->res->warnings++;
+            continue;
+        }
+        if ((e = fs->join(fs->ctx, j->full, AA_FULLPATH, o->src, j->rel, j->info.enc)) != AA_OK) {
+            note(j, AA_N_BADNAME, j->rel, 0); j->res->warnings++;
+            continue;
+        }
+        if (j->info.kind == AF_KIND_DIR && fs->same(fs->ctx, j->full, o->dst)) {
+            note(j, AA_N_SKIPPED_TARGET, j->rel, 0);
+            continue;
+        }
+        if ((e = entry(j)) != AA_OK) return e;
+        if (j->info.kind == AF_KIND_DIR) {
+            if (pl + nl + 1 > AF_PATHMAX || (e = fs->dir_open(fs->ctx, j->full, &j->dirs[d + 1])) != AA_OK) {
+                note(j, AA_N_UNREADABLE, j->rel, 0); j->res->warnings++;
+                continue;
+            }
+            j->rel[pl + nl] = '/';
+            j->plen[d + 1] = (aa_u16)(pl + nl + 1);
+            j->depth++;
+        }
+    }
+    j->rel[0] = 0;
+    return AA_OK;
+}
+
+/* Katalog aus der temporaeren Datei anhaengen, Endeblock schreiben */
+static int finish(struct job *j)
+{
+    struct aa_fs *fs = j->fs;
+    struct aa_date now;
+    aa_u64 catpos;
+    aa_u32 ncat;
+    int e, eof = 0;
+    aa_u8 *b;
+    if ((e = flush(j, AF_BLK_DATA)) != AA_OK || (e = catflush(j)) != AA_OK) return e;
+    e = fs->close(fs->ctx, j->cat);
+    j->cat = 0;
+    if (e) return e;
+    j->ndata = j->nblk;
+    catpos = j->w.pos;
+    if ((e = fs->open(fs->ctx, j->catpath, 0, &j->cat)) != AA_OK) { j->cat = 0; return e; }
+    {
+        aa_u32 fill = 0;
+        while (!eof || fill) {
+            aa_u32 off = 0, keep;
+            while (!eof && fill < j->bs) {
+                long n = fs->read(fs->ctx, j->cat, j->raw + fill, (long)(j->bs - fill));
+                if (n < 0) return (int)n;
+                if (!n) eof = 1;
+                fill += (aa_u32)n;
+            }
+            if (!fill) break;
+            /* nur ganze Saetze in den Block */
+            while (fill - off >= AF_RECHEAD && get32(j->raw + off + 8) <= fill - off - AF_RECHEAD)
+                off += AF_RECHEAD + get32(j->raw + off + 8);
+            if (!off) return AA_E_READ;
+            keep = fill - off;
+            /* flush() laesst die Rohdaten unveraendert */
+            j->used = off;
+            if ((e = flush(j, AF_BLK_CATALOG)) != AA_OK || (e = poll(j)) != AA_OK) return e;
+            memmove(j->raw, j->raw + off, keep);
+            fill = keep;
+        }
+    }
+    fs->close(fs->ctx, j->cat);
+    j->cat = 0;
+    ncat = j->nblk - j->ndata;
+    if ((e = segw_reserve(&j->w, AF_BLKHEAD + AF_ENDSIZE)) != AA_OK) return e;
+    b = j->raw;
+    memset(b, 0, AF_ENDSIZE);
+    put64(b, catpos);
+    put64(b + 8, j->w.pos - catpos);
+    put32(b + 16, ncat);
+    put32(b + 20, j->ndata);
+    put32(b + 24, j->num);
+    put32(b + 28, j->w.n);
+    put64(b + 32, j->w.pos + AF_BLKHEAD + AF_ENDSIZE);
+    put64(b + 40, j->res->bytes);
+    put32(b + 48, j->res->warnings);
+    j->env->now(j->env->ctx, &now);
+    put32(b + 52, now.days); put32(b + 56, now.mins); put32(b + 60, now.ticks);
+    j->used = AF_ENDSIZE;
+    if ((e = flush(j, AF_BLK_END)) != AA_OK) return e;
+    return segw_close(&j->w, 1);
+}
+
+static int infosatz(struct job *j)
+{
+    static const char prog[] = AA_NAME " " AA_VERSION;
+    aa_u8 d[12], *p;
+    struct aa_date t;
+    aa_u32 sl = (aa_u32)strlen(j->o->src), n;
+    if (sl > AF_PATHMAX) sl = AF_PATHMAX;
+    j->env->now(j->env->ctx, &t);
+    put32(d, t.days); put32(d + 4, t.mins); put32(d + 8, t.ticks);
+    n = 4 + (aa_u32)sizeof prog - 1 + 4 + sl + 4 + 12;
+    p = rechead(j->raw, AF_REC_INFO, 0, n);
+    p = tlv(p, AF_TLV_PROGRAM, prog, sizeof prog - 1);
+    p = tlv(p, AF_TLV_SOURCE, j->o->src, sl);
+    tlv(p, AF_TLV_DATE, d, 12);
+    j->used = AF_RECHEAD + n;
+    return AA_OK;
+}
+
+/* nach einem Fehler: nichts Halbes liegen lassen */
+static void cleanup(struct job *j, int failed)
+{
+    struct aa_fs *fs = j->fs;
+    while (j->depth) fs->dir_close(fs->ctx, j->dirs[--j->depth]);
+    if (j->cat) fs->close(fs->ctx, j->cat);
+    if (j->catmade) fs->remove(fs->ctx, j->catpath);
+    if (j->w.h) fs->close(fs->ctx, j->w.h);
+    if (failed) {
+        aa_u32 i;
+        char name[24];
+        for (i = 1; i <= j->w.n; i++)
+            if (!segw_name(&j->w, i, name) &&
+                !fs->join(fs->ctx, j->full, AA_FULLPATH, j->o->dst, name, AF_ENC_AMIGA))
+                fs->remove(fs->ctx, j->full);
+    }
+}
+
+int aa_backup(struct aa_fs *fs, struct aa_env *env, const struct aa_backup_opt *o,
+              struct aa_result *res)
+{
+    struct job *j;
+    struct aa_info di;
+    int e = AA_OK;
+    aa_u64 id = 0;
+    memset(res, 0, sizeof *res);
+    if ((o->blocksize != 16384 && o->blocksize != 32768 && o->blocksize != 65536) ||
+        o->segsize < AF_SEGMIN || o->segsize > (aa_u32)AF_SEGMAX ||
+        (o->codec && !aa_codec_find(o->codec))) return AA_E_PARAM;
+    if (!(j = env->alloc(env->ctx, sizeof *j))) return AA_E_MEMORY;
+    memset(j, 0, sizeof *j);
+    j->fs = fs; j->env = env; j->o = o; j->res = res;
+    j->bs = o->blocksize;
+    j->codec = o->codec ? aa_codec_find(o->codec) : 0;
+    j->rawsize = (long)j->bs + AF_BLKHEAD;
+    j->rawmem = env->alloc(env->ctx, j->rawsize);
+    if (j->codec) {
+        j->pkmem = env->alloc(env->ctx, j->rawsize);
+        j->worksize = j->codec->pack_work((long)j->bs, o->level);
+        if (j->worksize) j->work = env->alloc(env->ctx, j->worksize);
+    }
+    if (!j->rawmem || (j->codec && (!j->pkmem || (j->worksize && !j->work)))) e = AA_E_MEMORY;
+    if (!e) {
+        j->raw = j->rawmem + AF_BLKHEAD;
+        while (!id) id = env->random(env->ctx);
+        j->w.fs = fs; j->w.dst = o->dst; j->w.name83 = o->name83;
+        j->w.segsize = o->segsize; j->w.blocksize = j->bs;
+        j->w.methods = 1u | (o->codec ? 1u << o->codec : 0);
+        j->w.id = id;
+        e = fs->join(fs->ctx, j->catpath, AA_FULLPATH, o->dst, "backup.info", AF_ENC_AMIGA);
+        if (!e && fs->info(fs->ctx, j->catpath, &di) == AA_OK) e = AA_E_EXISTS;
+    }
+    if (!e) e = fs->join(fs->ctx, j->catpath, AA_FULLPATH, o->dst, TMPNAME, AF_ENC_AMIGA);
+    if (!e) {
+        /* Rest eines Abbruchs: nicht ungefragt loeschen */
+        e = fs->info(fs->ctx, j->catpath, &di) == AA_OK ? AA_E_EXISTS :
+            fs->open(fs->ctx, j->catpath, 1, &j->cat);
+        if (e) j->cat = 0; else j->catmade = 1;
+    }
+    if (!e) e = infosatz(j);
+    if (!e) e = walk(j);
+    if (!e) e = finish(j);
+    cleanup(j, e != AA_OK);
+    res->segments = j->w.n; res->packed = j->w.pos; res->id = id;
+    res->has_end = e == AA_OK;
+    if (j->work) env->free(env->ctx, j->work, j->worksize);
+    if (j->pkmem) env->free(env->ctx, j->pkmem, j->rawsize);
+    if (j->rawmem) env->free(env->ctx, j->rawmem, j->rawsize);
+    env->free(env->ctx, j, sizeof *j);
+    if (!e && !o->no_verify) {
+        struct aa_extract_opt x;
+        struct aa_result v;
+        memset(&x, 0, sizeof x);
+        x.src = o->dst; x.id = id; x.write_info = 1;
+        e = aa_extract(fs, env, &x, &v);
+        res->verified = v.verified;
+        res->defects = v.defects; res->damaged = v.damaged; res->lost = v.lost; res->failed = v.failed;
+        if (!e && !v.verified) e = AA_E_READ;
+    }
+    return e;
+}

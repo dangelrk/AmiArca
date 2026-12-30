@@ -15,10 +15,11 @@ Datum jeweils 30.12.2026. „Messung“ verweist auf den Anhang.
 | E9 | Kein Datensatz über Blockgrenzen | jeder heile Block ist für sich auswertbar; „Weitermachen nach Fehlern“ wird einfach |
 | E10 | Archiv-ID auch im Blockkopf | sonst könnte die Suche nach einem Schaden in einem mitgesicherten Archiv landen |
 | E11 | Vorauswahl LZ4 schnell auf allen Rechnern | Messung |
-
 | E13 | Schnittstelle für weitere Verfahren | Wunsch des Auftraggebers; siehe architecture.md und archive-format.md, Abschnitt 4 |
 | E14 | Keine Gruppierung nach Dateityp | bringt höchstens 0,3 Prozentpunkte; verlangt Sortieren aller Dateien im RAM und zerreißt die Ordnerreihenfolge |
 | E15 | Nicht „solid“ über Blockgrenzen | beim schnellen Packen kein Gewinn gegenüber 64-KB-Blöcken; ein defekter Block würde alle folgenden unlesbar machen |
+| E16 | Externe Packer über XPK, Verfahren 3 | Wunsch des Auftraggebers; ein Anschluss deckt viele Packer ab, auch PowerPacker (`PWPK`). Nur Amiga, nie Vorauswahl. Anbindung in Phase 4 |
+| E17 | Formatversion 1 festgelegt | Auftraggeber, 30.12.2026 |
 
 ## Anhang: Messung Kompression
 
@@ -137,3 +138,22 @@ die vorigen 64 KB zurückgreifen dürfen.
 
 76 % der Daten sind ausführbare Dateien; schon in Ordnerreihenfolge liegt daher
 meist Gleiches neben Gleichem.
+
+### LZ4 gründlich
+
+Eigener Packer in C (`aa_lz4_pack_hc`), 64-KB-Blöcke, vor dem Packen werden alle
+Positionen verkettet. Größe über alle 28,9 MB auf dem Mac; Tempo im Emulator
+mit `proto/bench_hc.c` und einer Stichprobe von 384 KB (A500: 128 KB).
+
+| Suchtiefe | Größe | 68030/50 | A1200 (68EC020/14) | A500 |
+|---|---|---|---|---|
+| schnelle Stufe (Assembler) | 64,5 % | 853 KB/s | 154 KB/s | 64 KB/s |
+| 1 | 61,4 % | 131 KB/s | 21 KB/s | 5 KB/s |
+| 4 | 58,0 % | 117 KB/s | 19 KB/s | 5 KB/s |
+| **8 (eingestellt)** | **57,3 %** | **108 KB/s** | **17 KB/s** | **4 KB/s** |
+| 16 | 56,9 % | 101 KB/s | – | – |
+
+Zusätzlicher Speicher beim Packen: 128 KB. Entpacken ist gleich schnell. Reines
+Packen von 28,9 MB: 030/50 etwa 4,4 Minuten statt 0,6, einfacher A1200 etwa
+28 Minuten statt 3, A500 etwa 2 Stunden statt 7 Minuten. Assembler ist dabei nicht
+ausgereizt.
