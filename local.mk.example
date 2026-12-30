@@ -1,0 +1,9 @@
+# Lokale Pfade: nach local.mk kopieren und anpassen (local.mk wird nicht eingecheckt).
+VBCC          = /pfad/zu/vbcc
+# Kickstart 3.2.x fuer A500/A600/A2000 (68000) bzw. A1200
+KICK_68000    = /pfad/zu/kickstart-a500.rom
+KICK_A1200    = /pfad/zu/kickstart-a1200.rom
+FSUAE         = /Applications/FS-UAE.app/Contents/MacOS/fs-uae
+# nur fuer "make proto": Quellen von zlib 1.4 und LZ4 1.12.0 (lib/)
+ZLIB          = /pfad/zu/zlib-1.4
+LZ4           = /pfad/zu/lz4-1.12.0/lib

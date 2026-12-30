@@ -16,9 +16,9 @@ Geprüft am 30.12.2026 auf dem Entwicklungs-Mac:
 | Punkt | Befund |
 |---|---|
 | vbcc | vorhanden in `AmiDevIDE/toolchain` (nicht im `PATH`): vbcc 0.9h, m68k-Codegenerator 1.15, vasm 2.0f, vlink 0.18a, NDK 3.2 |
-| Minimal-Build | übersetzt und linkt mit `-cpu=68000`, `68020`, `68040` und `68060`, jeweils rund 1,4 KB. **Noch nicht auf einem Amiga oder im Emulator ausgeführt.** |
+| Minimal-Build | übersetzt und linkt mit `-cpu=68000`, `68020`, `68040` und `68060`, jeweils rund 1,4 KB; läuft im Emulator auf 68000 und A1200 |
 | Emulatoren | Amiberry, FS-UAE; bestehende Amiberry-Konfiguration ist ein A1200 mit OS 3.2.3 und 68030 |
-| 68000-Test | Kickstart 3.2.3 für A500/A600/A2000 (47.115) ist vorhanden, dazu 3.1 (nur A1200) und 1.3. Eine Konfiguration mit 68000 und 1 MB fehlt noch. |
+| 68000-Test | Kickstart 3.2.3 für A500/A600/A2000 (47.115) ist vorhanden, dazu 3.1 (nur A1200) und 1.3. `tools/emu.sh` startet einen A500 mit 1 MB unbeaufsichtigt |
 | Kickstart 2.0 | kein ROM gefunden, derzeit nicht testbar |
 | Fernsteuerung | `amimcp`/`amiagent` kann Programme starten, Dateien übertragen und Bildschirmfotos machen. Es braucht einen TCP/IP-Stack und taugt daher nicht für den 1-MB-Test. |
 | Windows/Linux | weder Cross-Compiler noch Docker auf dem Mac; gebaut wird dort bei Bedarf von Hand |
@@ -64,73 +64,27 @@ sind Vorschläge. Alle wandern mit Begründung nach `docs/decisions.md`.
 9. **Zwei Amiga-Programme sind Pflicht:** 68000 (läuft überall, Referenz) und
    68020+ (für den A1200 mit 68030). 68040/68060 nur bei messbarem Vorteil.
 
-## 3. Formatentwurf (Diskussionsgrundlage)
+## 3. Archivformat
 
-### Schichten
+Die Einzelheiten stehen in [archive-format.md](archive-format.md) (Entwurf,
+Version 0); dort weicht einiges vom ersten Entwurf dieses Plans ab. Kurzfassung:
 
 ```text
-Einträge (Metadaten + Inhalt)       logischer Datenstrom
-  -> Blöcke (max. 64 KB roh)        einzeln komprimiert, eigene CRC32
+Datensätze (Ordner, Datei, Inhalt)
+  -> Blöcke (max. 64 KB roh)        einzeln gepackt, eigene CRC32
     -> Blockstrom                   fortlaufend, kennt keine Segmente
-      -> Segmentdateien             reine Transportgrenzen
+      -> Segmentdateien             reine Transportgrenzen, eigene CRC32
 ```
 
-Alle Zahlen sind Big-Endian mit fester Breite und werden Byte für Byte
-geschrieben, nie als C-Struktur. Größen sind 64 Bit breit; der Amiga lehnt
-Werte ab, die er nicht verarbeiten kann.
-
-### Segment
-
-- **Kopf:** Kennung, Formatversion, kritische/optionale Flags, Archiv-ID,
-  Segmentnummer, Blockgröße des Archivs, Position des Segments im Blockstrom,
-  Abstand zum ersten Blockanfang in diesem Segment (oder „keiner“), Kopf-CRC.
-- **Nutzdaten:** Ausschnitt des Blockstroms.
-- **Fuß:** Nutzdatenlänge, CRC32, Kennzeichen „letztes Segment“. Die Prüfsumme
-  steht hinten, damit beim Schreiben kein Zurückspringen nötig ist.
-
-Kopf und Fuß **zählen zur eingestellten Segmentgröße**. Die Archiv-ID ist in
-jedem Segment gleich; damit fallen vertauschte, doppelte und fremde Segmente
-auf. Weil ein A500 oft keine Uhr hat, wird sie (mindestens 64 Bit) nicht nur aus
-dem Datum gebildet, sondern aus mehreren Quellen gemischt. Tests können sie
-fest vorgeben.
-
-**Dateinamen:** immer `backup_0001.arca`. 8.3-Namen gibt es nur auf
-ausdrücklichen Wunsch (CLI-Option), dann `ARCA0001.ACA`. `.ARC` scheidet aus,
-weil es die Endung des alten ARC-Packers ist. Leser erkennen Segmente am Kopf,
-nicht am Namen; umbenannte Segmente bleiben also lesbar.
-
-### Block
-
-Kennung, laufende Nummer, Typ, Kompressionsverfahren, Rohlänge, gespeicherte
-Länge, Abstand zum ersten Satzanfang in den Rohdaten (Eintragskopf oder
-Inhaltsstück, oder „keiner“), CRC32
-der **unkomprimierten** Daten, CRC des Blockkopfs. Blöcke sind unabhängig
-dekodierbar und fassen mehrere kleine Dateien zusammen. Bringt Kompression
-nichts, wird der Block unkomprimiert gespeichert; damit ist sie auch
-abschaltbar. Das Verfahren steht in jedem Block, ein Leser braucht also keine
-Einstellung vom Benutzer.
-
-### Eintrag
-
-- **Kopf:** Kennung, laufende Nummer, Typ, relativer Pfad als Originalbytes mit
-  Kodierungskennung (Amiga-Bytes oder UTF-8), Protection-Bits (32 Bit),
-  `DateStamp` (Tage/Minuten/Ticks, Ortszeit), Kommentar, erwartete Größe,
-  überspringbare Zusatzfelder.
-- **Inhalt:** Stücke mit Eintragsnummer, Position in der Datei und Länge;
-  Länge 0 beendet ihn.
-- **Abschluss:** tatsächliche Größe, CRC32 der Datei, Status (vollständig,
-  während des Lesens geändert, Lesefehler).
-
-Durch die Stücke bleibt das Archiv gültig, wenn eine Datei während des
-Backups wächst, schrumpft oder unlesbar wird. Verzeichnisse sind eigene
-Einträge; **leere Ordner werden also mitgesichert** und wiederhergestellt.
+Kein Datensatz läuft über eine Blockgrenze. **Leere Ordner werden
+mitgesichert.** Segmente heißen `backup_0001.arca`, auf Wunsch 8.3-tauglich
+`ARCA0001.ACA`.
 
 ### Weitermachen nach Schäden
 
 **Ein Fehler im Archiv bricht das Entpacken nicht ab; das ist das normale
-Verhalten, keine Option.** Fehlt ein Segment oder ist ein Block defekt, springt
-der Leser über die gespeicherten Abstände zum nächsten lesbaren Block und dort
-zum nächsten Satzanfang. Eine kaputte Diskette kostet nur die Dateien, die ganz
+Verhalten, keine Option.** Fehlt ein Segment oder ist ein Block defekt, macht
+der Leser beim nächsten lesbaren Block weiter. Eine kaputte Diskette kostet nur die Dateien, die ganz
 oder teilweise darauf liegen oder sich einen angeschnittenen Block mit ihnen
 teilen.
 
@@ -149,43 +103,6 @@ teilen.
 - **Abgebrochen** wird nur, wenn Weitermachen sinnlos ist: Ziel voll oder nicht
   beschreibbar, zu wenig Speicher, unbekannte Formatversion oder Abbruch durch
   den Benutzer.
-
-### Katalog, Endeblock und `backup.info`
-
-- **Katalog:** komprimierte Blöcke am Ende mit Pfad, Größe und Position jedes
-  Eintrags. Eine Position besteht aus der Stelle des Blockkopfs im Blockstrom
-  und dem Abstand in den Rohdaten. Er entsteht in einer temporären Datei im
-  Ziel, nicht im RAM. Fehlt er, werden die Blöcke der Reihe nach durchgelesen.
-- **Endeblock:** feste Größe, unkomprimiert, nie über Segmente geteilt, direkt
-  vor dem Fuß des letzten Segments. Er enthält Lage, Länge und CRC des Katalogs
-  sowie die Anzahl der Segmente, Einträge und Bytes. Passt er nicht mehr ins
-  Segment, beginnt ein neues. Segmente dürfen daher kürzer als die
-  Obergrenze sein; maßgeblich ist die Position im Segmentkopf.
-- **`backup.info`:** wird erst nach erfolgreicher Verifikation unter einem
-  temporären Namen geschrieben und dann umbenannt. Inhalt: Archiv-ID,
-  Programmversion, Datum, Anzahl der Einträge, je Segment Nummer, Name, Größe
-  und CRC32.
-
-Daraus ergeben sich drei eindeutige Zustände:
-
-| Befund | Bedeutung |
-|---|---|
-| kein Endeblock | unvollständig |
-| Endeblock vorhanden, keine passende `backup.info` | vollständig geschrieben, Prüfung nicht belegt (Hinweis, kein Fehler) |
-| `backup.info` mit gleicher Archiv-ID | vollständig und nach dem Schreiben geprüft |
-
-### Schutz vor manipulierten Archiven
-
-- Die Spezifikation enthält eine Tabelle fester Obergrenzen (Pfad, Name,
-  Kommentar, Zusatzfelder, Tiefe, Segmentnummer, Blocklängen). Sie werden
-  **vor** jeder Speicheranforderung geprüft.
-- Abgelehnt werden auf jeder Plattform: `..`, absolute Pfade, `:` in Namen,
-  führender `/` und leere Pfadteile (beides heißt unter AmigaDOS
-  „übergeordnetes Verzeichnis“), dazu Backslash, Laufwerks- und UNC-Pfade auf
-  Windows.
-- Softlinks werden erst nach allen Dateien angelegt; kein Eintrag darf
-  unterhalb eines Links liegen. Vor dem Schreiben wird auch geprüft, ob im Ziel
-  schon ein Link im Pfad steht. Auf dem PC werden Links nur protokolliert.
 
 ### Segment-Voreinstellungen
 
@@ -239,8 +156,9 @@ Bibliotheken, eigene Programme). Archivgröße in Prozent des Originals:
 Über 32 KB hinaus bringt die Blockgröße wenig, das Verfahren dagegen viel.
 32 KB ist daher der Standard, und mehr als 64 KB lohnt den Speicher nicht.
 Die Testdaten enthalten viel Quelltext; eine echte Systempartition wird
-schlechter komprimieren. Über die Geschwindigkeit auf dem Amiga sagt diese
-Messung nichts, die wird in Phase 1 bestimmt.
+schlechter komprimieren. Die Messung mit einer echten
+Systempartition und auf dem emulierten 68000 steht in
+[decisions.md](decisions.md).
 
 ### Speicherbudget (Zielwerte bei 32-KB-Blöcken, in Phase 1 zu messen)
 
@@ -259,10 +177,9 @@ unter 100 KB) und in Phase 5 die GUI. Voraussetzungen der Werte:
   (128 KB). Mit dem üblichen `memLevel` 8 wären es 160 bzw. 192 KB.
 - Entpacken: rohes Deflate, jeder Block in einem Aufruf in einen Puffer voller
   Größe; sonst legt zlib zusätzlich ein Fenster an.
-- LZ4: Arbeitsspeicher vorab anfordern (`LZ4_compress_fast_extState()`). Die
-  einfache Funktion legt 16 KB auf den Stack, zu viel für eine Amiga-Shell.
+- LZ4: eigener Packer (siehe decisions.md, E4), 16 KB vorab angefordert.
 - Stack: das Programm schaltet mit `StackSwap()` (ab 2.04) auf einen eigenen um.
-- CRC32: eigene kleine Fassung mit 1-KB-Tabelle.
+- CRC32: eigene Fassung mit 2 KB Tabellen.
 
 Puffer werden einmal beim Start angefordert. Verzeichnisse werden ohne C-Rekursion durchlaufen.
 
@@ -274,8 +191,7 @@ src/core/       portabler Kern: Serialisierung, Segmente, Blöcke, CRC32,
                 Katalog, Pfadprüfung, Ignore-Regeln, Backup-/Restore-Ablauf
 src/amiga/      dos.library-Zugriff, CLI, GUI
 src/host/       POSIX-/Windows-Dateizugriff, CLI
-third_party/    zlib und LZ4 (nur benötigte Dateien, mit Lizenztexten);
-                ggf. eigener LZ4-Code im selben Blockformat, siehe Phase 1
+third_party/    zlib (nur benötigte Dateien, mit Lizenztext)
 tests/          Host-Tests, Golden-Dateien, Emulator-Skripte
 tools/          Build-, Emulator- und Paketskripte
 ```
@@ -344,6 +260,10 @@ Cache/
 Jede Phase endet mit Build, Tests, aktualisierter Dokumentation und Commit.
 
 ### Phase 1 – Spezifikation und Machbarkeit
+
+**Stand 30.12.2026:** Punkte 1 und 3 erledigt, Punkt 2 für den emulierten A500.
+Es fehlen die Messung auf dem echten A1200/030 und die Freigabe des Formats.
+
 1. Makefile und Minimal-Build; Emulator-Konfiguration 68000, OS 3.2.3, 1 MB;
    den Minimal-Build dort tatsächlich starten.
 2. Kompressions-Prototyp: LZ4 und zlib mit Blöcken von 16/32/64 KB, mehreren

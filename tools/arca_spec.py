@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ronny Krueger
+"""arca_spec.py -- ausfuehrbare Fassung von docs/archive-format.md.
+
+Kein Programm fuer Benutzer: ein bewusst einfacher Schreiber und Leser, um
+die Spezifikation zu pruefen und Beispiele zu erzeugen. Alles im Speicher.
+
+  arca_spec.py selftest     Rundlauf, fehlende Segmente, defekte Bytes
+  arca_spec.py example      das Beispielarchiv aus der Spezifikation als Hexdump
+"""
+import random
+import struct
+import sys
+import zlib
+
+NONE32 = 0xFFFFFFFF
+STORE, LZ4, DEFLATE = 0, 1, 2
+crc = zlib.crc32
+
+
+class Bad(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- Schreiber
+def rec(kind, num, body):
+    return struct.pack('>BBHII', 0xAA, kind, 0, num, len(body)) + body
+
+
+def tlv(i, data):
+    return struct.pack('>HH', i, len(data)) + data
+
+
+def write(entries, blocksize=32768, segsize=840000, method=DEFLATE, arcid=0x0123456789ABCDEF, info=b''):
+    """entries: (art, pfad, inhalt, protection, datum(3), kommentar)"""
+    blocks, buf = [], bytearray()          # (art, rohdaten)
+
+    def flush(kind):
+        if buf:
+            blocks.append((kind, bytes(buf)))
+            buf.clear()
+
+    def put(r, kind=1):
+        if len(buf) + len(r) > blocksize:
+            flush(kind)
+        buf.extend(r)
+
+    put(rec(1, 0, info))
+    cat, total = [], 0
+    for num, (kind, path, data, prot, date, comment) in enumerate(entries, 1):
+        extra = tlv(0x8001, comment) if comment else b''
+        if kind == 3:
+            extra = tlv(1, data) + extra
+        size = len(data) if kind == 1 else 0
+        total += size
+        r = rec(2, num, struct.pack('>BBHIIIIQ', kind, 0, len(path), prot, *date, size) + path + extra)
+        if len(buf) + len(r) > blocksize:
+            flush(1)
+        cat.append((len(blocks), len(buf), size, prot, date, kind, path))
+        buf.extend(r)
+        if kind == 1:
+            pos = 0
+            while pos < size:
+                room = blocksize - len(buf) - 20
+                if room < 1:
+                    flush(1)
+                    continue
+                part = data[pos:pos + room]
+                put(rec(3, num, struct.pack('>Q', pos) + part))
+                pos += len(part)
+            put(rec(4, num, struct.pack('>QI', size, 0)))
+    flush(1)
+    ndata = len(blocks)
+
+    stream, starts = bytearray(), []
+
+    def emit(kind, raw):
+        stored, m = raw, STORE
+        if method == DEFLATE and kind != 3:
+            c = zlib.compressobj(6, zlib.DEFLATED, -15)
+            z = c.compress(raw) + c.flush()
+            if len(z) < len(raw):
+                stored, m = z, DEFLATE
+        starts.append(len(stream))
+        h = b'AAbk' + struct.pack('>BBHIIIII', kind, m, 0, len(starts) - 1, len(raw), len(stored),
+                                  arcid & NONE32, crc(raw))
+        stream.extend(h + struct.pack('>I', crc(h)) + stored)
+
+    for kind, raw in blocks:
+        emit(kind, raw)
+    blocks.clear()
+    for num, (b, off, size, prot, date, kind, path) in enumerate(cat, 1):
+        put(rec(16, num, struct.pack('>QIIQIIIIBBH', starts[b], off, 0, size, prot, *date, kind, 0, len(path)) + path), 2)
+    flush(2)
+    catpos = len(stream)
+    for kind, raw in blocks:
+        emit(kind, raw)
+    # Segmentgrenzen: Endeblock (96 Byte) nie teilen
+    room = segsize - 80
+    cuts, pos = [], 0
+    while len(stream) - pos > room:
+        cuts.append((pos, pos + room))
+        pos += room
+    if len(stream) - pos + 96 > room:
+        cuts.append((pos, len(stream)))
+        pos = len(stream)
+    cuts.append((pos, len(stream) + 96))
+    ncat = len(blocks)
+    emit(3, struct.pack('>QQIIIIQQIIII', catpos, len(stream) - catpos, ncat, ndata, len(cat),
+                        len(cuts), len(stream) + 96, total, 0, *(entries[0][4] if entries else (0, 0, 0))))
+    segs = []
+    for n, (a, b) in enumerate(cuts, 1):
+        first = next((s - a for s in starts if a <= s < b), NONE32)
+        h = b'AmiArca\x1a' + struct.pack('>HHIIQIQIIIQ', 0, 64, 0, 0, arcid, n, a, first, blocksize, segsize, 0)
+        s = h + struct.pack('>I', crc(h)) + stream[a:b]
+        s += b'AAsf' + struct.pack('>II', b - a, n == len(cuts))
+        segs.append(bytes(s + struct.pack('>I', crc(s))))
+        assert len(segs[-1]) <= segsize
+    return segs
+
+
+# ------------------------------------------------------------------- Leser
+def unlz4(s, cap):
+    out, i = bytearray(), 0
+    def ext(n):
+        nonlocal i
+        if n == 15:
+            while True:
+                b = s[i]; i += 1; n += b
+                if b != 255:
+                    break
+        return n
+    while True:
+        t = s[i]; i += 1
+        n = ext(t >> 4)
+        if i + n > len(s):
+            raise Bad('LZ4')
+        out += s[i:i + n]; i += n
+        if i == len(s):
+            break
+        off = s[i] | s[i + 1] << 8; i += 2
+        n = ext(t & 15) + 4
+        if not 0 < off <= len(out) or len(out) + n > cap:
+            raise Bad('LZ4')
+        for _ in range(n):
+            out.append(out[-off])
+    return bytes(out)
+
+
+def unpack(m, s, n):
+    try:
+        if m == STORE:
+            r = s
+        elif m == LZ4:
+            r = unlz4(s, n)
+        elif m == DEFLATE:
+            d = zlib.decompressobj(-15)
+            r = d.decompress(s, n + 1)
+            if not d.eof or d.unused_data:
+                raise Bad('Deflate-Ende')
+        else:
+            raise Bad('Verfahren')
+    except (zlib.error, IndexError) as e:
+        raise Bad(str(e))
+    if len(r) != n:
+        raise Bad('Laenge')
+    return r
+
+
+def path_ok(p):
+    if not p or len(p) > 1024 or any(c < 32 or c == 127 or c == 58 for c in p):
+        return False
+    parts = p.split(b'/')
+    return len(parts) <= 64 and all(x not in (b'', b'.', b'..') and len(x) <= 255 for x in parts)
+
+
+def blockhead(s, i, bs, ident):
+    h = s[i:i + 32]
+    if len(h) < 32 or h[:4] != b'AAbk' or crc(h[:28]) != struct.unpack('>I', h[28:])[0]:
+        return None
+    kind, m, flags, num, raw, stored, aid, c = struct.unpack('>BBHIIIII', h[4:28])
+    if aid != ident & NONE32 or flags or not 1 <= stored <= raw <= bs or (m == STORE and stored != raw):
+        return None
+    return kind, m, num, raw, stored, c
+
+
+def read(segs):
+    """-> (dateien {pfad: inhalt}, ordner, probleme [text], fertig)"""
+    known, problems, bs, ident = {}, [], None, None
+    for s in segs:
+        if len(s) < 80 or s[:8] != b'AmiArca\x1a' or crc(s[:60]) != struct.unpack('>I', s[60:64])[0]:
+            problems.append('Segmentkopf defekt')
+            continue
+        ver, hl, crit, _, aid, n, pos, first, b, _, _ = struct.unpack('>HHIIQIQIIIQ', s[8:60])
+        if ver != 0 or hl != 64 or crit or b not in (16384, 32768, 65536):
+            raise Bad('unbekannte Version')
+        ident = ident or aid
+        if aid != ident or n in known:
+            problems.append('Segment fremd oder doppelt')
+            continue
+        bs = b
+        if crc(s[:-4]) != struct.unpack('>I', s[-4:])[0]:
+            problems.append('Segment %d defekt' % n)
+        known[n] = (pos, s[64:-16])
+    # zusammenhaengende Stuecke des Blockstroms bilden
+    runs = []
+    for n in sorted(known):
+        pos, d = known[n]
+        if runs and runs[-1][0] + len(runs[-1][1]) == pos:
+            runs[-1][1].extend(d)
+        else:
+            runs.append((pos, bytearray(d)))
+    raws, cat, end = [], {}, None
+    for base, s in runs:
+        i = 0
+        while i < len(s):
+            h = blockhead(s, i, bs, ident)
+            if not h:                       # naechsten gueltigen Kopf suchen
+                i = s.find(b'AAbk', i + 1)
+                if i < 0:
+                    break
+                continue
+            kind, m, num, raw, stored, c = h
+            d = bytes(s[i + 32:i + 32 + stored])
+            i += 32 + stored
+            try:
+                r = unpack(m, d, raw) if len(d) == stored else None
+                if r is None or crc(r) != c:
+                    raise Bad('CRC')
+            except Bad as e:
+                problems.append('Block %d defekt (%s)' % (num, e))
+                # der Kopf stimmt, aber das Segment kann mittendrin fehlen
+                continue
+            if kind == 3:
+                end = struct.unpack('>QQIIIIQQIIII', r)
+            else:
+                raws.append(r)
+    files, dirs, open_ = {}, [], {}
+    for r in raws:
+        i = 0
+        while i < len(r):
+            aa, kind, _, num, ln = struct.unpack('>BBHII', r[i:i + 12])
+            if aa != 0xAA or i + 12 + ln > len(r):
+                raise Bad('Satz')
+            b = r[i + 12:i + 12 + ln]
+            i += 12 + ln
+            if kind == 2:
+                k, enc, pl = struct.unpack('>BBH', b[:4])
+                p = b[28:28 + pl]
+                if not path_ok(p):
+                    raise Bad('Pfad %r' % p)
+                if k == 1:
+                    open_[num] = [p, bytearray()]
+                elif k == 2:
+                    dirs.append(p)
+            elif kind == 3 and num in open_:
+                if struct.unpack('>Q', b[:8])[0] == len(open_[num][1]):
+                    open_[num][1].extend(b[8:])
+            elif kind == 4 and num in open_:
+                p, d = open_.pop(num)
+                if struct.unpack('>QI', b) == (len(d), 0):
+                    files[p] = bytes(d)
+            elif kind == 16:
+                pl = struct.unpack('>H', b[42:44])[0]
+                cat[num] = (b[40], b[44:44 + pl])
+    lost = [p for k, p in cat.values() if k == 1 and p not in files]
+    return files, dirs, problems, lost, end
+
+
+# ------------------------------------------------------------------- Tests
+def selftest():
+    rnd = random.Random(1)
+    date = (17895, 1080, 0)
+    entries, want = [], {}
+    for d in range(12):
+        dn = b'Ordner%d' % d
+        entries.append((2, dn, b'', 0, date, b''))
+        for f in range(25 if d else 0):     # Ordner0 bleibt leer
+            p = dn + b'/Datei%d' % f
+            n = rnd.choice((0, 1, 50, 3000, 20000, 90000))
+            data = bytes(rnd.choice(b'abcdefgh ') for _ in range(n // 2)) + rnd.randbytes(n - n // 2)
+            entries.append((1, p, data, 0, date, b'Kommentar \xe4' if f % 3 else b''))
+            want[p] = data
+    runs = damaged = 0
+    for bs in (16384, 32768, 65536):
+        for m in (STORE, DEFLATE):
+            for ss in (1024, 5000, 40000, 840000, 100000000):
+                segs = write(entries, bs, ss, m)
+                files, dirs, prob, lost, end = read(segs)
+                assert files == want and len(dirs) == 12 and not prob and not lost
+                assert end[5] == len(segs) and end[4] == len(entries)
+                runs += 1
+                if ss < 5000:
+                    continue
+                for t in range(6):
+                    s = list(segs)
+                    what = rnd.randrange(3)
+                    k = rnd.randrange(len(s))
+                    if what == 0 and len(s) > 1:
+                        del s[k]
+                    elif what == 1:
+                        rnd.shuffle(s)      # Reihenfolge ist egal
+                    else:
+                        x = bytearray(s[k]); o = rnd.randrange(64, len(x)); x[o] ^= 1 + rnd.randrange(255); s[k] = bytes(x)
+                    files, dirs, prob, lost, end = read(s)
+                    for p, d in files.items():
+                        assert want[p] == d, 'falscher Inhalt als heil gemeldet'
+                    span = (ss if what == 0 else 0) + 3 * bs
+                    gone = sum(len(want[p]) for p in want if p not in files)
+                    if what == 1:
+                        assert files == want
+                    # verloren: nur Dateien, die das Loch beruehren
+                    if m == STORE and what == 2:
+                        assert gone <= span + 2 * 90000, (gone, span)
+                    damaged += 1
+    # Archiv im Archiv: nach einem Schaden darf der Leser nicht in den Bloecken
+    # der gesicherten .arca-Datei weitermachen
+    inner = write([(1, b'falsch%d' % i, b'x' * 9000, 0, date, b'') for i in range(9)], arcid=99, method=STORE)[0]
+    s = write([(1, b'a', b'1' * 100, 0, date, b''), (1, b'in.arca', inner, 0, date, b''),
+               (1, b'z', b'2' * 40000, 0, date, b'')], segsize=10 ** 8, method=STORE)
+    x = bytearray(s[0]); x[64 + 14] ^= 1     # Rohlaenge im ersten Blockkopf
+    files = read([bytes(x)])[0]
+    assert b'z' in files and not any(p.startswith(b'falsch') for p in files)
+    print('Selbsttest: %d Archive, %d beschaedigte Faelle, in Ordnung' % (runs, damaged))
+
+
+def example():
+    date = (17895, 1080, 0)
+    segs = write([(2, b'Leer', b'', 0, date, b''),
+                  (1, b'Hallo', b'Hallo Amiga!\n', 0, date, b'Gru\xdf')], method=STORE)
+    s = segs[0]
+    assert len(segs) == 1 and read(segs)[0] == {b'Hallo': b'Hallo Amiga!\n'}
+    for i in range(0, len(s), 16):
+        r = s[i:i + 16]
+        print('%04X  %-47s  %s' % (i, r.hex(' ').upper(), ''.join(chr(c) if 32 <= c < 127 else '.' for c in r)))
+
+
+if __name__ == '__main__':
+    {'selftest': selftest, 'example': example}[sys.argv[1]]()
