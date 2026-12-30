@@ -1,0 +1,23 @@
+# Build-Ausgaben
+obj/
+bin/
+lib/
+build/
+*.o
+*.a
+*.exe
+*.lha
+
+# Lokale Einstellungen (Toolchain- und Emulatorpfade), ROMs nie einchecken
+local.mk
+*.rom
+*.uae
+*.fs-uae
+
+# Editor/OS
+.DS_Store
+.vscode/
+.idea/
+.cache/
+.claude/
+__pycache__/
