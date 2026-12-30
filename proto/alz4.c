@@ -1,15 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Ronny Krueger
- * alz4.c -- siehe alz4.h. Format: lz4_Block_format.md des LZ4-Projekts.
+ * alz4.c -- see alz4.h. Format: lz4_Block_format.md of the LZ4 project.
  */
 #include <string.h>
 #include "alz4.h"
 
 typedef unsigned char  u8;
 typedef unsigned short u16;
-typedef unsigned int   u32;     /* 32 Bit auf vbcc/m68k und allen Hosts */
+typedef unsigned int   u32;     /* 32 bits on vbcc/m68k and all hosts */
 
-/* Mischt beide Haelften; eine 16-Bit-Multiplikation genuegt */
+/* mixes both halves; one 16 bit multiplication is enough */
 static u16 hash(const u8 *p)
 {
     u16 hi = (u16)((p[0] << 8) | p[1]), lo = (u16)((p[2] << 8) | p[3]);
@@ -24,8 +24,8 @@ static u8 *putlen(u8 *op, long l)
     return op;
 }
 
-/* Sucht nur an geraden Positionen: kostet rund 2 Prozentpunkte Packrate,
- * erlaubt dem 68000 aber Langwortzugriffe. alz4_68k.s macht genau dasselbe. */
+/* Searches even positions only: costs about 2 percentage points of ratio but
+ * allows long word accesses on the 68000. alz4_68k.s does exactly the same. */
 long alz4_pack(const u8 *src, long n, u8 *dst, long cap, u16 *tab)
 {
     const u8 *ip = src + 2, *anchor = src, *end = src + n;

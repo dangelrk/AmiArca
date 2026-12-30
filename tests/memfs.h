@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Ronny Krueger
  *
- * memfs.h -- Dateisystem im Speicher fuer die Tests, mit einstellbaren
- * Fehlern. Zaehlt offene Handles und angeforderten Speicher.
+ * memfs.h -- file system in memory for the tests, with configurable errors.
+ * Counts open handles and requested memory.
  */
 #ifndef MEMFS_H
 #define MEMFS_H
@@ -18,7 +18,7 @@ struct node {
     long size, cap;
     struct aa_info info;
     char *link;
-    long badfrom;       /* ab hier Lesefehler, -1 = keiner */
+    long badfrom;       /* read error from here on, -1 = none */
     long badto;
     int noopen, grow;
 };
@@ -27,10 +27,10 @@ struct hnd { struct node *n; long pos; int dir, create; };
 static struct node *nodes;
 static int handles;
 static long membytes, mempeak;
-static long ops, failop = -1;           /* Aufruf Nummer failop schlaegt fehl */
+static long ops, failop = -1;           /* call number failop fails */
 static int failcode;
 static long allocs, failalloc = -1;
-static long diskfree = -1;              /* -1 = unbegrenzt */
+static long diskfree = -1;              /* -1 = unlimited */
 
 static struct node *mfind(const char *p)
 { struct node *n; for (n = nodes; n; n = n->next) if (!strcmp(n->path, p)) return n; return 0; }
@@ -52,7 +52,7 @@ static void mdel(struct node *x)
     while (*q != x) q = &(*q)->next;
     *q = x->next; free(x->path); free(x->data); free(x->link); free(x);
 }
-/* loescht prefix und alles darunter */
+/* deletes prefix and everything below */
 static void mclear(const char *prefix)
 {
     struct node *n = nodes, *t; size_t l = strlen(prefix);
@@ -61,9 +61,11 @@ static void mclear(const char *prefix)
 static int mcount(const char *dir)
 { struct node *n; int c = 0; size_t l = strlen(dir); for (n = nodes; n; n = n->next) if (!strncmp(n->path, dir, l) && n->path[l] == '/') c++; return c; }
 
+static size_t namemax = 255;            /* longest name the target can store */
+static int longname(const char *p) { const char *s = strrchr(p, '/'); return strlen(s ? s + 1 : p) > namemax; }
 static int tick(void) { return ops++ == failop ? failcode : 0; }
 
-/* wie ein echtes Dateisystem: Aenderungen im Ordner setzen dessen Datum */
+/* like a real file system: changes in a folder set its date */
 static void touch(const char *p)
 {
     struct node *n; char *d = malloc(strlen(p) + 1), *s;
@@ -112,8 +114,8 @@ static int f_open(void *c, const char *p, int create, void **h)
         struct node *dn;
         strcpy(d, p); s = strrchr(d, '/'); if (s) *s = 0;
         dn = mfind(d); free(d);
-        if (n) { printf("Kern ueberschreibt %s\n", p); exit(20); }
-        if (!dn || dn->info.kind != AF_KIND_DIR) { printf("Kern schreibt neben Ordner: %s\n", p); exit(20); }
+        if (n) { printf("core overwrites %s\n", p); exit(20); }
+        if (!dn || dn->info.kind != AF_KIND_DIR) { printf("core writes outside a folder: %s\n", p); exit(20); }
         n = madd(p, AF_KIND_FILE, 0, 0); touch(p);
     }
     if (!n) return AA_E_NOTFOUND;
@@ -144,7 +146,7 @@ static long f_write(void *c, void *hv, const void *b, long k)
     if (n->size + k > n->cap) {
         n->cap = n->cap + n->cap / 2 + k;
         n->data = realloc(n->data, (size_t)n->cap);
-        if (!n->data) { printf("Testspeicher erschoepft\n"); exit(20); }
+        if (!n->data) { printf("out of memory in the test\n"); exit(20); }
     }
     memcpy(n->data + n->size, b, (size_t)k); n->size += k; h->pos = n->size;
     return k;
@@ -155,18 +157,20 @@ static int f_close(void *c, void *h) { int e = ((struct hnd *)h)->create ? tick(
 static int f_info(void *c, const char *p, struct aa_info *in)
 { struct node *n = mfind(p); int e = tick(); (void)c; if (e) return e; if (!n) return AA_E_NOTFOUND; *in = n->info; in->size = (aa_u64)n->size; return AA_OK; }
 static int f_mkdir(void *c, const char *p)
-{ int e = tick(); (void)c; if (e) return e; if (mfind(p)) return AA_E_EXISTS; madd(p, AF_KIND_DIR, 0, 0); touch(p); return AA_OK; }
+{ int e = tick(); (void)c; if (e) return e; if (mfind(p)) return AA_E_EXISTS; if (longname(p)) return AA_E_PATH; madd(p, AF_KIND_DIR, 0, 0); touch(p); return AA_OK; }
 static int f_rename(void *c, const char *a, const char *b)
 {
     struct node *n = mfind(a); int e = tick(); (void)c;
     if (e) return e;
     if (!n) return AA_E_NOTFOUND;
     if (mfind(b)) return AA_E_EXISTS;
+    if (longname(b)) return AA_E_PATH;
     free(n->path); n->path = malloc(strlen(b) + 1); strcpy(n->path, b); touch(b);
     return AA_OK;
 }
+/* as on the Amiga: a set d bit forbids deleting */
 static int f_remove(void *c, const char *p)
-{ struct node *n = mfind(p); (void)c; if (!n) return AA_E_NOTFOUND; mdel(n); touch(p); return AA_OK; }
+{ struct node *n = mfind(p); (void)c; if (!n) return AA_E_NOTFOUND; if (n->info.prot & 1) return AA_E_WRITE; mdel(n); touch(p); return AA_OK; }
 static int f_set_info(void *c, const char *p, const struct aa_info *in, int what)
 {
     struct node *n = mfind(p); int e = tick(); (void)c;
@@ -193,15 +197,15 @@ static int f_same(void *c, const char *a, const char *b) { (void)c; return !strc
 static struct aa_fs mfs = { 0, f_join, f_dir_open, f_dir_next, f_dir_close, f_open, f_read, f_write, f_seek,
     f_close, f_info, f_mkdir, f_rename, f_remove, f_set_info, f_readlink, f_makelink, f_same };
 
-/* ---- Umgebung ---- */
+/* ---- environment ---- */
 #define NOTES 40
 static int notes[NOTES];
 static int echo;
-static int answer;                      /* fuer AA_ASK_OVERWRITE */
-static const char *deliver;             /* Ordner fuer AA_ASK_SEGMENT */
+static int answer;                      /* for AA_ASK_OVERWRITE */
+static const char *deliver;             /* folder for AA_ASK_SEGMENT */
 static long polls, abortat = -1;
 static aa_u64 rndid;
-/* welche Pfade wurden als Verlust gemeldet? */
+/* which paths were reported as lost? */
 static int marked(int code) { return code == AA_N_DAMAGED || code == AA_N_KEPT || code == AA_N_LOST; }
 static char *reported;
 static long replen, repcap;
@@ -214,10 +218,10 @@ static void e_note(void *c, int code, const char *path, aa_u32 num)
 {
     (void)c;
     if (code > 0 && code < NOTES) notes[code]++;
-    if (echo) printf("  Meldung %d %s %lu\n", code, path ? path : "-", (unsigned long)num);
+    if (echo) printf("  note %d %s %lu\n", code, path ? path : "-", (unsigned long)num);
     if (marked(code) && path) {
         long n = (long)strlen(path) + 1;
-        if (code == AA_N_KEPT) { char *q = strstr(path, ".defekt"); if (q) n = (long)(q - path) + 1; }
+        if (code == AA_N_KEPT) { char *q = strstr(path, ".damaged"); if (q) n = (long)(q - path) + 1; }
         if (replen + n > repcap) { repcap = repcap * 2 + n + 256; reported = realloc(reported, (size_t)repcap); }
         memcpy(reported + replen, path, (size_t)(n - 1)); reported[replen + n - 1] = 0; replen += n;
     }

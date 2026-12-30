@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Ronny Krueger
  *
- * calib.c -- Rechen- und Speichertempo einer (emulierten) Maschine, zum
- * Vergleich mit echter Hardware.
+ * calib.c -- CPU and memory speed of an (emulated) machine, for
+ * comparison with real hardware.
  */
 #include <stdio.h>
 #include <exec/types.h>
@@ -25,15 +25,15 @@ int main(void)
     printf("AttnFlags %04x, CACR %08lx\n", SysBase->AttnFlags, (unsigned long)CacheControl(0, 0));
 #define T(x) ReadEClock(&a); for (i = 0; i < 10; i++) x; ReadEClock(&b); t = b.ev_lo - a.ev_lo; if (!t) t = 1
     T(loop_dbra(49999));
-    printf("dbra: %lu ns je Durchlauf\n", (unsigned long)(t * 1000000000ULL / hz / 500000));
+    printf("dbra: %lu ns per pass\n", (unsigned long)(t * 1000000000ULL / hz / 500000));
     T(loop_mulu(4999));
-    printf("4 x mulu.w + move + dbra: %lu ns je Durchlauf\n", (unsigned long)(t * 1000000000ULL / hz / 50000));
+    printf("4 x mulu.w + move + dbra: %lu ns per pass\n", (unsigned long)(t * 1000000000ULL / hz / 50000));
     for (k = 0; k < 2; k++) {
         m = AllocMem(65536, typ[k]);
-        if (!m) { printf("%s-RAM: keins\n", k ? "Chip" : "Fast"); continue; }
-        printf("%s-RAM bei %p: ", k ? "Chip" : "Fast", m);
-        T(loop_read(m, 4095)); printf("lesen %lu KB/s, ", (unsigned long)(640ULL * hz / t));
-        T(loop_write(m, 4095)); printf("schreiben %lu KB/s\n", (unsigned long)(640ULL * hz / t));
+        if (!m) { printf("%s RAM: none\n", k ? "Chip" : "Fast"); continue; }
+        printf("%s RAM at %p: ", k ? "Chip" : "Fast", m);
+        T(loop_read(m, 4095)); printf("read %lu KB/s, ", (unsigned long)(640ULL * hz / t));
+        T(loop_write(m, 4095)); printf("write %lu KB/s\n", (unsigned long)(640ULL * hz / t));
         FreeMem(m, 65536);
     }
     CloseDevice((struct IORequest *)&tr);

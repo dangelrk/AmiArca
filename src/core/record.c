@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Ronny Krueger
  *
- * record.c -- Datensaetze lesen. Alle Laengen gelten als nicht vertrauenswuerdig.
+ * record.c -- reading records. No length is trusted.
  */
 #include "core.h"
 
@@ -9,7 +9,7 @@ int rec_next(const aa_u8 *raw, aa_u32 rawlen, aa_u32 *off, struct rec *rc)
 {
     const aa_u8 *p = raw + *off;
     aa_u32 left = rawlen - *off;
-    if (*off > rawlen) return -1;       /* gefaelschter Verweis im Katalog */
+    if (*off > rawlen) return -1;       /* forged reference in the catalog */
     if (!left) return 0;
     if (left < AF_RECHEAD || p[0] != AF_RECMARK) return -1;
     rc->kind = p[1];
@@ -56,7 +56,7 @@ int rec_entry(const struct rec *rc, struct entry *e)
         id = get16(b + o); n = get16(b + o + 2); o += 4;
         if (n > left - o) return 0;
         if (id == AF_TLV_LINK) {
-            if (!n || n > AF_PATHMAX || memchr(b + o, 0, n)) return 0;
+            if (!n || n > AF_LINKMAX || memchr(b + o, 0, n)) return 0;
             memcpy(e->link, b + o, n); e->link[n] = 0;
         } else if (id == AF_TLV_COMMENT) {
             if (n > AF_COMMENTMAX || memchr(b + o, 0, n)) return 0;
@@ -65,6 +65,9 @@ int rec_entry(const struct rec *rc, struct entry *e)
         } else if (id == AF_TLV_OWNER && n == 4) {
             e->info.has_owner = 1;
             e->info.uid = (aa_u16)get16(b + o); e->info.gid = (aa_u16)get16(b + o + 2);
+        } else if (id == AF_TLV_MODE && n == 2) {
+            e->info.has_mode = 1;
+            e->info.mode = (aa_u16)(get16(b + o) & 0777);
         } else if (!(id & 0x8000)) return 0;
         o += n;
     }

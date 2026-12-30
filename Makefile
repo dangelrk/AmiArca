@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ronny Krueger
-# AmiArca. Lokale Pfade in local.mk (Vorlage: local.mk.example).
+# AmiArca. Local paths go into local.mk (template: local.mk.example).
 -include local.mk
 
 VBCC    ?= /opt/vbcc
@@ -18,16 +18,17 @@ HOSTCC  ?= cc
 HOSTFLAGS = -std=c99 -g -O1 -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations $(INC) -Itests
 SAN     ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
 
-.PHONY: help core test xtest emu-test hello emu-hello proto spec-test clean
+.PHONY: help host host-test core test xtest emu-test hello emu-hello proto spec-test clean
 help:
-	@echo "make core       Archivkern fuer 68000 uebersetzen"
-	@echo "make test       Kern fuer 68000 uebersetzen, dann alle Host-Tests"
-	@echo "make emu-test   Kerntests auf dem emulierten A500 (1 MB)"
-	@echo "make hello      Minimalprogramm fuer 68000 und 68020 (bin/amiga/)"
-	@echo "make emu-hello  ... auf A500 (68000, 1 MB) und A1200 im Emulator starten"
-	@echo "make proto      Kompressionsprototyp Phase 1 (build/proto/)"
-	@echo "make spec-test  ausfuehrbare Formatspezifikation pruefen"
-	@echo "make clean      Build-Ergebnisse entfernen (build/roms bleibt)"
+	@echo "make host       amiarca and amiarca-extract for this computer (bin/host/)"
+	@echo "make core       compile the archive core for the 68000"
+	@echo "make test       compile the core for the 68000, then run all host tests"
+	@echo "make emu-test   core tests on the emulated A500 (1 MB)"
+	@echo "make hello      minimal program for 68000 and 68020 (bin/amiga/)"
+	@echo "make emu-hello  ... run on A500 (68000, 1 MB) and A1200 in the emulator"
+	@echo "make proto      compression prototype of phase 1 (build/proto/)"
+	@echo "make spec-test  check the executable format specification"
+	@echo "make clean      remove build results (build/roms stays)"
 
 core: $(CORE_O)
 build/m68k/%.o: src/core/%.c $(HDR)
@@ -41,17 +42,34 @@ build/test_core: tests/test_core.c $(CORE) $(HDR)
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOSTFLAGS) $(SAN) -o $@ tests/test_core.c $(CORE)
 
-test: core build/test_core spec-test xtest
+test: core build/test_core spec-test xtest host-test
 	build/test_core
 
-# Austausch mit dem unabhaengigen Python-Leser in beide Richtungen
+# programs for macOS and Linux; Windows: see docs/building.md
+HOSTSRC  = $(wildcard src/host/*.c) $(CORE)
+host: bin/host/amiarca bin/host/amiarca-extract
+bin/host/amiarca: $(HOSTSRC) $(HDR) src/host/hostfs.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations $(INC) -DAA_BUILD_DATE=$(DATE) -o $@ $(HOSTSRC)
+bin/host/amiarca-extract: $(HOSTSRC) $(HDR) src/host/hostfs.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations $(INC) -DAA_BUILD_DATE=$(DATE) -DAA_EXTRACT_ONLY -o $@ $(HOSTSRC)
+
+# the same program with sanitizers
+build/host/amiarca: $(HOSTSRC) $(HDR) src/host/hostfs.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOSTFLAGS) $(SAN) -o $@ $(HOSTSRC)
+host-test: build/host/amiarca host
+	python3 tests/test_host.py build/host/amiarca build/hosttest
+
+# Exchange with the independent Python reader in both directions
 xtest: build/test_core
 	rm -rf build/x && mkdir -p build/x/py
 	for m in 0 1 2; do for s in 1024 40000 1000000; do \
 	  mkdir -p build/x/$$m-$$s && build/test_core dump build/x/$$m-$$s $$m $$s && \
 	  python3 tools/arca_spec.py check build/x/$$m-$$s || exit 1; done; done
 	python3 tools/arca_spec.py export build/x/py
-	for l in build/x/py/liste*.txt; do build/test_core load $$l || exit 1; done
+	for l in build/x/py/list*.txt; do build/test_core load $$l || exit 1; done
 
 build/emu/core/test_core: tests/test_core.c $(CORE_O) $(HDR)
 	@mkdir -p $(@D)
@@ -80,4 +98,4 @@ spec-test:
 	python3 tools/arca_spec.py selftest
 
 clean:
-	rm -rf bin obj lib build/emu build/proto build/m68k build/x build/test_core
+	rm -rf bin obj lib build/emu build/proto build/m68k build/x build/test_core build/host build/hosttest

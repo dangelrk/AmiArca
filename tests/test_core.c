@@ -1,28 +1,28 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Ronny Krueger
  *
- * test_core.c -- Tests des Archivkerns. Laeuft auf dem Host und (kleiner) auf
- * dem 68000 im Emulator.
- *   test_core                alle Tests
- *   test_core dump ORDNER    Archive fuer den Python-Leser schreiben
- *   test_core load LISTE     von Python geschriebene Archive lesen
+ * test_core.c -- tests of the archive core. Runs on the host and (smaller) on
+ * the 68000 in the emulator.
+ *   test_core               all tests
+ *   test_core dump FOLDER   write archives for the Python reader
+ *   test_core load LIST     read archives written by Python
  */
 #include "memfs.h"
 #include "core.h"
 #include "lz4.h"
 
-/* auf 1 MB liegen Quelle, Archiv und Ergebnis gleichzeitig im Speicher */
+/* on 1 MB source, archive and result are in memory at the same time */
 #ifdef AMIGA
 #define SMALL 1
 #define BIG 9000
-unsigned long __stack = 20000;      /* wertet der vbcc-Startcode aus */
+unsigned long __stack = 20000;      /* used by the vbcc startup code */
 #else
 #define SMALL 0
 #define BIG 24000
 #endif
 
 static long checks, fails;
-#define CHECK(c) do { checks++; if (!(c)) { if (fails++ < 15) printf("FEHLER Zeile %d: %s\n", __LINE__, #c); } } while (0)
+#define CHECK(c) do { checks++; if (!(c)) { if (fails++ < 15) printf("FAILED line %d: %s\n", __LINE__, #c); } } while (0)
 static aa_u32 seed = 1;
 static unsigned rnd(void) { seed = seed * 1103515245u + 12345u; return (seed >> 16) & 0x7fff; }
 static aa_u32 rnd32(void) { return (aa_u32)rnd() << 15 ^ rnd(); }
@@ -36,7 +36,7 @@ static void pattern(aa_u8 *p, long n, int k)
                k == 4 ? (rnd() % 40 ? (i > 300 ? p[i - 299] : (unsigned)i) : rnd()) : ((i / 700) & 1 ? rnd() : 7u));
 }
 
-/* ---- Bausteine ---------------------------------------------------------- */
+/* ---- building blocks ---------------------------------------------------- */
 static void t_crc(void)
 {
     aa_u32 a; int i, o;
@@ -64,7 +64,7 @@ static void t_codec(void)
         pattern(a, n, k);
         memset(c, 0xA5, 65536 + 2 * G);
         r = z->pack(a, n, c + G, n - 1, w, lv, 0);
-        for (i = 0; i < G; i++) if (c[i] != 0xA5 || c[G + n - 1 + i] != 0xA5) { CHECK(!"pack schreibt ueber"); break; }
+        for (i = 0; i < G; i++) if (c[i] != 0xA5 || c[G + n - 1 + i] != 0xA5) { CHECK(!"pack overruns"); break; }
 #ifdef AMIGA
         if (!lv) CHECK(aa_lz4_pack_c(a, n, e, n - 1, w) == r && !memcmp(e, c + G, (size_t)r));
 #endif
@@ -77,7 +77,7 @@ static void t_codec(void)
             memset(d, 0xA5, 65536 + 2 * G);
             u = z->unpack(e, cut, d + G, n, 0);
             if (!b) CHECK(u == n && !memcmp(a, d + G, (size_t)n));
-            for (i = 0; i < G; i++) if (d[i] != 0xA5 || d[G + n + i] != 0xA5) { CHECK(!"unpack schreibt ueber"); break; }
+            for (i = 0; i < G; i++) if (d[i] != 0xA5 || d[G + n + i] != 0xA5) { CHECK(!"unpack overruns"); break; }
         }
     }
     free(c); free(d); free(e); free(w);
@@ -86,14 +86,16 @@ static void t_codec(void)
 static void t_path(void)
 {
     static const char *bad[] = { "", "/a", "a/", "a//b", "..", "a/../b", ".", "a/.", "DH0:x", "a\nb", "a\177" };
-    char l[1100]; int i;
+    char l[2200]; int i;
     for (i = 0; i < 11; i++) CHECK(!aa_path_ok(bad[i], (long)strlen(bad[i])));
     CHECK(aa_path_ok("a", 1)); CHECK(aa_path_ok("...", 3)); CHECK(aa_path_ok("a/b.c/\344", 7));
     CHECK(!aa_path_ok("a\0b", 3));
     memset(l, 'x', sizeof l);
     CHECK(aa_path_ok(l, 255)); CHECK(!aa_path_ok(l, 256));
-    for (i = 0; i < 1100; i++) l[i] = i & 1 ? '/' : 'x';
-    CHECK(aa_path_ok(l, 127)); CHECK(!aa_path_ok(l, 129));
+    for (i = 0; i < 2200; i++) l[i] = i & 1 ? '/' : 'x';
+    CHECK(aa_path_ok(l, 255)); CHECK(!aa_path_ok(l, 257));
+    for (i = 0; i < 2200; i++) l[i] = i % 200 == 199 ? '/' : 'x';
+    CHECK(aa_path_ok(l, 2048)); CHECK(!aa_path_ok(l, 2049));
     CHECK(aa_path_equal("\344b", "\304B", AF_ENC_AMIGA)); CHECK(!aa_path_equal("\367", "\327", AF_ENC_AMIGA));
     CHECK(aa_path_under("Sys/Prefs", "sys", 0)); CHECK(!aa_path_under("System", "sys", 0)); CHECK(aa_path_under("a", "A", 0));
 }
@@ -101,11 +103,11 @@ static void t_path(void)
 static void t_ignore(void)
 {
     static const struct { const char *path; int dir, hit; } t[] = {
-        { "x.bak", 0, 1 }, { "a/B.BAK", 0, 1 }, { "wichtig.bak", 0, 0 }, { "T", 1, 1 }, { "t", 0, 0 }, { "a/T", 1, 0 },
+        { "x.bak", 0, 1 }, { "a/B.BAK", 0, 1 }, { "important.bak", 0, 0 }, { "T", 1, 1 }, { "t", 0, 0 }, { "a/T", 1, 0 },
         { "Cache", 1, 1 }, { "a/cache", 1, 1 }, { "Cache", 0, 0 }, { "a/b/c1", 0, 1 }, { "a/b/c12", 0, 0 },
         { "x/a/b/c1", 0, 0 }, { "a/x/y1", 0, 0 }, { "#x", 0, 1 }, { "stern*", 0, 1 }, { "sternx", 0, 0 },
         { "abXcdXef", 0, 1 }, { "abXcdXeg", 0, 0 }, { "leer ", 0, 0 }, { "leer", 0, 1 } };
-    static const char cfg[] = "# Kommentar\n*.bak\r\n!wichtig.bak\n/T/\nCache/\na/b/c?\n\\#x\nstern\\*\n\nab*cd*ef\nleer  ";
+    static const char cfg[] = "# comment\n*.bak\r\n!important.bak\n/T/\nCache/\na/b/c?\n\\#x\nstern\\*\n\nab*cd*ef\nleer  ";
     struct aa_ignore ig; int i; long before = membytes;
     aa_ignore_init(&ig);
     madd("Q", AF_KIND_DIR, 0, 0); madd("Q/c", AF_KIND_FILE, cfg, sizeof cfg - 1);
@@ -120,7 +122,7 @@ static void t_ignore(void)
     mclear("");
 }
 
-/* ---- Archive ------------------------------------------------------------ */
+/* ---- archives ----------------------------------------------------------- */
 static int nfiles;
 static void source(int files, long maxsize)
 {
@@ -128,27 +130,27 @@ static void source(int files, long maxsize)
     mclear(""); seed = 7; nfiles = 0;
     madd("S", AF_KIND_DIR, 0, 0); madd("A", AF_KIND_DIR, 0, 0); madd("R", AF_KIND_DIR, 0, 0);
     for (d = 0; d < 4; d++) {
-        sprintf(p, d == 3 ? "S/d1/tief" : "S/d%d", d);
+        sprintf(p, d == 3 ? "S/d1/deep" : "S/d%d", d);
         n = madd(p, AF_KIND_DIR, 0, 0); n->info.prot = (aa_u32)d; n->info.date.mins = (aa_u32)(100 + d);
         for (f = 0; d && f < files; f++) {
             long z = f == 0 ? 0 : f == 1 ? 1 : f == 2 ? maxsize : (long)(rnd32() % (aa_u32)maxsize);
             pattern(scratch, z, (f + d) % 6);
-            sprintf(p, "%s/f%d", d == 3 ? "S/d1/tief" : d == 1 ? "S/d1" : "S/d2", f);
+            sprintf(p, "%s/f%d", d == 3 ? "S/d1/deep" : d == 1 ? "S/d1" : "S/d2", f);
             n = madd(p, AF_KIND_FILE, scratch, z);
-            n->info.prot = (aa_u32)f; n->info.date.mins = (aa_u32)f; n->info.date.ticks = 7;
+            n->info.prot = f == 5 ? 0xFF00F05Fu : (aa_u32)f * 0x11u; n->info.date.mins = (aa_u32)f; n->info.date.ticks = 7;
             if (f % 3 == 0) { strcpy(n->info.comment, "Gr\374\337e"); n->info.comment_len = 5; }
             if (f % 4 == 1) { n->info.has_owner = 1; n->info.uid = 3; n->info.gid = 65535; }
             nfiles++;
         }
     }
-    n = madd("S/d2/verweis", AF_KIND_LINK, 0, 0); n->link = malloc(9); strcpy(n->link, "SYS:d1/x");
+    n = madd("S/d2/softlink", AF_KIND_LINK, 0, 0); n->link = malloc(9); strcpy(n->link, "SYS:d1/x");
 }
 
 static int samefile(const struct node *a, const struct node *b)
 { return a->size == b->size && (!a->size || !memcmp(a->data, b->data, (size_t)a->size)); }
 
-/* jede Datei unter R muss stimmen; fehlende muessen gemeldet sein.
- * -> Zahl der heilen Dateien */
+/* every file below R must be correct; missing ones must have been reported.
+ * -> number of intact files */
 static int compare(int keep)
 {
     struct node *n; int good = 0; char p[AA_FULLPATH];
@@ -171,7 +173,7 @@ static int compare(int keep)
     for (n = nodes; n; n = n->next) {
         if (strncmp(n->path, "R/", 2)) continue;
         CHECK(!strstr(n->path, "amiarca.t"));
-        if (!keep) CHECK(!strstr(n->path, ".defekt"));
+        if (!keep) CHECK(!strstr(n->path, ".damaged"));
     }
     return good;
 }
@@ -224,11 +226,11 @@ static void t_round(void)
 }
 
 static int shown;
-static void show(void *c, const struct aa_listed *e) { (void)c; if (mfind("S")) { char p[1100]; sprintf(p, "S/%s", e->path); CHECK(mfind(p) != 0); } shown++; }
+static void show(void *c, const struct aa_listed *e) { (void)c; if (mfind("S")) { char p[AA_FULLPATH]; sprintf(p, "S/%s", e->path); CHECK(mfind(p) != 0); } shown++; }
 
 static void t_select(void)
 {
-    static const char *const sel[] = { "D1/tief", "d2/f3" };
+    static const char *const sel[] = { "D1/deep", "d2/f3" };
     int e; struct node *n;
     source(6, BIG); opts(); reset(); bo.segsize = 5000;
     CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK);
@@ -236,18 +238,18 @@ static void t_select(void)
     xo.select = sel; xo.nselect = 2;
     e = aa_extract(&mfs, &menv, &xo, &res);
     CHECK(e == AA_OK && AA_CLEAN(&res) && res.files == 7 && res.dirs == 1); clean();
-    CHECK(mfind("R/d1/tief/f2") && mfind("R/d2/f3") && !mfind("R/d2/f2") && !mfind("R/d1/f1"));
-    /* vorhandene Dateien */
+    CHECK(mfind("R/d1/deep/f2") && mfind("R/d2/f3") && !mfind("R/d2/f2") && !mfind("R/d1/f1"));
+    /* existing files */
     answer = AA_NO; e = aa_extract(&mfs, &menv, &xo, &res); CHECK(e == AA_OK && res.skipped == 7 && !res.files);
-    n = mfind("R/d2/f3"); n->size /= 2; n->info.prot = 15;
+    n = mfind("R/d2/f3"); n->size /= 2; n->info.prot = 15; n->info.comment[0] = 'o';
     xo.overwrite = AA_OVER_REPLACE; e = aa_extract(&mfs, &menv, &xo, &res); CHECK(e == AA_OK && res.files == 7);
     CHECK(samefile(mfind("S/d2/f3"), mfind("R/d2/f3")));
     clean();
-    /* ein Link als Ordner im Ziel darf nicht durchlaufen werden */
+    /* a link used as a folder in the target must not be followed */
     emptydir("R"); n = madd("R/d1", AF_KIND_LINK, 0, 0); n->link = calloc(1, 4);
     xo.nselect = 0; e = aa_extract(&mfs, &menv, &xo, &res);
     CHECK(e == AA_OK && res.failed && !mfind("R/d1/f1") && mfind("R/d2/f3")); clean();
-    /* Ausschluesse, Ziel in der Quelle, Quellfehler */
+    /* exclusions, target inside source, errors of the source */
     source(6, BIG); reset(); mclear("A"); madd("S/A", AF_KIND_DIR, 0, 0); madd("S/amiarca.cfg", AF_KIND_FILE, "x", 1);
     madd("S/hl", AA_KIND_DIRLINK, 0, 0);
     mfind("S/d1/f2")->badfrom = 5000; mfind("S/d1/f2")->badto = 99999; mfind("S/d1/f3")->noopen = 1; mfind("S/d1/f4")->grow = 1;
@@ -258,7 +260,7 @@ static void t_select(void)
     reset(); xo.overwrite = 0; emptydir("R"); e = aa_extract(&mfs, &menv, &xo, &res);
     CHECK(e == AA_OK && AA_CLEAN(&res) && notes[AA_N_INCOMPLETE_SRC] == 2 && !mfind("R/d1/f2") && !mfind("R/d1/f3") && mfind("R/d1/f4"));
     CHECK(!mfind("R/d2") && !mfind("R/amiarca.cfg") && !mfind("R/A")); clean();
-    /* zweites Archiv in denselben Ordner: abgelehnt, nichts beschaedigt */
+    /* second archive into the same folder: rejected, nothing damaged */
     { int c = mcount("S/A"); CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_E_EXISTS); CHECK(mcount("S/A") == c); } clean();
 }
 
@@ -289,7 +291,7 @@ static void t_damage(void)
             if (e == AA_E_NOARCHIVE && nseg == 1) break;
             CHECK(e == AA_OK); clean();
             if (!res.has_end || notes[AA_N_NOCATALOG]) {
-                /* Verluste nicht vollstaendig nennbar: nur Inhalte pruefen */
+                /* losses cannot all be named: only check contents */
                 struct node *a; char p[200];
                 CHECK(!AA_CLEAN(&res));
                 for (good = 0, a = nodes; a; a = a->next) if (!strncmp(a->path, "S/", 2) && a->info.kind == AF_KIND_FILE) {
@@ -304,16 +306,108 @@ static void t_damage(void)
                 struct aa_extract_opt vo = xo; reset(); vo.dst = 0;
                 CHECK(aa_extract(&mfs, &menv, &vo, &v) == AA_OK && v.damaged == res.damaged && v.lost == res.lost && v.files == res.files); clean();
             }
-            if (fails) { printf("  Runde %d Art %d Segment %d/%d keep %d\n", round, what, k, nseg, keep); if (fails > 5) return; }
+            if (fails) { printf("  round %d kind %d segment %d/%d keep %d\n", round, what, k, nseg, keep); if (fails > 5) return; }
         }
     }
-    printf("Schaeden: %d Runden, %d von %d Dateien gerettet\n", rounds, saved, total);
+    printf("Damage: %d rounds, %d of %d files saved\n", rounds, saved, total);
+}
+
+/* Long paths and names, protection bits, stack. */
+#define DEEP 18
+static void t_long(void)
+{
+    char *p = malloc(AA_FULLPATH), *name = malloc(120); int i, e; struct node *n; long len;
+    source(3, 3000); opts(); reset();
+    strcpy(p, "S");
+    for (i = 0; i < DEEP; i++) {        /* 107 characters, the most dos.library can handle */
+        memset(name, 'a' + i, 107); name[107] = 0; strcat(p, "/"); strcat(p, name);
+        madd(p, AF_KIND_DIR, 0, 0);
+    }
+    strcat(p, "/"); memset(name, 'z', 60); name[60] = 0; strcat(p, name);
+    len = (long)strlen(p) - 2; CHECK(len > 1990);
+    madd(p, AF_KIND_FILE, "deep", 4)->info.prot = 0x52; nfiles++;
+    e = aa_backup(&mfs, &menv, &bo, &res); CHECK(e == AA_OK && res.verified && !res.warnings); clean();
+    e = aa_extract(&mfs, &menv, &xo, &res); CHECK(e == AA_OK && AA_CLEAN(&res) && compare(0) == nfiles); clean();
+    p[0] = 'R'; n = mfind(p); CHECK(n && n->size == 4 && n->info.prot == 0x52);
+    /* too long even for the format: reported, never silent */
+    p[0] = 'S'; strcat(p, "/"); memset(name, 'y', 107); name[107] = 0;
+    n = mfind("S/d1"); strcpy(p + len + 2, ""); mfind(p)->info.kind = AF_KIND_DIR; strcat(p, "/"); strcat(p, name); madd(p, AF_KIND_FILE, "x", 1);
+    emptydir("A"); reset(); e = aa_backup(&mfs, &menv, &bo, &res); CHECK(e == AA_OK && res.warnings == 1 && notes[AA_N_BADNAME] == 1); clean();
+    /* target with 30 characters per name: nothing cut off, every loss reported */
+    source(3, 3000); madd("S/d1/abcdefghijklmnopqrstuvwxyz0123456789", AF_KIND_FILE, "x", 1); emptydir("A"); reset(); namemax = 30;
+    CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK);
+    e = aa_extract(&mfs, &menv, &xo, &res); namemax = 255;
+    CHECK(e == AA_OK && res.failed == 1 && notes[AA_N_CREATE] == 1 && !AA_CLEAN(&res) && res.files == (aa_u32)nfiles); clean();
+    /* replacing fails: the old file keeps contents and protection */
+    source(3, 3000); emptydir("A"); CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK);
+    CHECK(aa_extract(&mfs, &menv, &xo, &res) == AA_OK);
+    n = mfind("R/d1/f1"); n->info.prot = 0x0F; n->data[0] ^= 1; xo.overwrite = AA_OVER_REPLACE;
+    for (i = 0; ; i++) {
+        aa_u8 old = mfind("R/d1/f1")->data[0]; static const char *const sel[] = { "d1/f1" };
+        xo.select = sel; xo.nselect = 1; ops = 0; failop = i; failcode = AA_E_WRITE;
+        e = aa_extract(&mfs, &menv, &xo, &res); failop = -1; clean();
+        n = mfind("R/d1/f1"); CHECK(n != 0); if (!n) break;
+        CHECK((n->data[0] == old && n->info.prot == 0x0F) || samefile(n, mfind("S/d1/f1")));
+        if (ops <= i) { CHECK(e == AA_OK && samefile(n, mfind("S/d1/f1")) && n->info.prot == 0x11); break; }
+        if (samefile(n, mfind("S/d1/f1"))) { n->info.prot = 0x0F; n->data[0] ^= 1; }
+        if (fails > 5) break;
+        for (n = nodes; n; n = n->next) CHECK(!strstr(n->path, "amiarca.t"));
+    }
+    free(p); free(name);
+}
+
+/* Stack used by the core including memfs: paint, run, look how deep it got. */
+#define PAINT 12000
+static aa_u8 *low;
+static void paint(void) { volatile aa_u8 a[PAINT]; long i; for (i = 0; i < PAINT; i++) a[i] = 0x5C; low = (aa_u8 *)a; }
+static long used(void) { long i = 0; while (i < PAINT && low[i] == 0x5C) i++; return PAINT - i; }
+static void t_stack(void)
+{
+#ifdef AMIGA
+    long a, b, c;
+    source(6, BIG); opts(); bo.no_verify = 1; bo.segsize = 30000;
+    paint(); CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK); a = used();
+    paint(); CHECK(aa_extract(&mfs, &menv, &xo, &res) == AA_OK); b = used();
+    segnode(1)->data[500] ^= 1; emptydir("R"); xo.keep_damaged = 1;
+    paint(); CHECK(aa_extract(&mfs, &menv, &xo, &res) == AA_OK); c = used();
+    printf("Stack: backup %ld, restore %ld, damaged %ld bytes\n", a, b, c);
+    CHECK(a < 2000 && b < 2000 && c < 2000);
+#else
+    (void)paint; (void)used;
+#endif
+}
+
+/* Any part must do as a starting point: each segment alone, and every segment
+ * once with a destroyed header. */
+static void t_anypart(void)
+{
+    int k, e, n, good; struct node *a; aa_u64 id; char t[40];
+    long sizes[] = { 5000, 30000, 1000000 }; int z;
+    for (z = 0; z < 3; z++) for (k = 0, n = 1; k < n; k += SMALL && z == 0 ? 5 : 1) {
+        source(6, BIG); opts(); bo.no_verify = 1; bo.segsize = (aa_u32)sizes[z]; bo.level = z == 1;
+        CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK); n = (int)res.segments;
+        /* header destroyed: everything can still be restored */
+        a = segnode(k); memset(a->data, 0xEE, 64); reset();
+        CHECK(aa_identify(&mfs, a->path, &id) == AA_OK && id == 0);
+        e = aa_extract(&mfs, &menv, &xo, &res);
+        CHECK(e == AA_OK && res.has_end && notes[AA_N_SEGMENT_HEAD] == 1 && res.defects == 1 && compare(0) == nfiles); clean();
+        /* only this segment left */
+        source(6, BIG); CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK);
+        { struct node *q, *w; a = segnode(k); for (q = nodes; q; q = w) { w = q->next; if (q != a && !strncmp(q->path, "A/", 2)) mdel(q); } }
+        CHECK(aa_identify(&mfs, a->path, &id) == AA_OK && id == e_random(0));
+        reset(); xo.id = id; e = aa_extract(&mfs, &menv, &xo, &res); CHECK(e == AA_OK); clean();
+        aa_compression_text(t, res.methods, res.detail); CHECK(!strcmp(t, z == 1 ? "lz4 thorough" : "lz4 fast"));
+        for (good = 0, a = nodes; a; a = a->next) if (!strncmp(a->path, "R/", 2) && a->info.kind == AF_KIND_FILE) {
+            char p[100]; struct node *m; sprintf(p, "S/%s", a->path + 2); m = mfind(p); CHECK(m && samefile(a, m)); good++; }
+        if (z == 1) CHECK(good > 0);
+        if (n > 1) CHECK(!AA_CLEAN(&res)); else CHECK(AA_CLEAN(&res) && good == nfiles);
+    }
 }
 
 static void t_deliver(void)
 {
     int e; struct node *n;
-    /* jedes Segment auf eigener Diskette: nur das erste liegt da */
+    /* every segment on its own disk: only the first one is there */
     source(6, BIG); opts(); reset(); bo.codec = 0; bo.no_verify = 1;
     CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK); emptydir("A"); bo.segsize = (aa_u32)res.packed / 2 + 2000;
     CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK && res.segments == 2);
@@ -321,16 +415,16 @@ static void t_deliver(void)
     deliver = "B"; e = aa_extract(&mfs, &menv, &xo, &res);
     CHECK(e == AA_OK && AA_CLEAN(&res) && compare(0) == nfiles && !notes[AA_N_NOEND]); clean();
     f_rename(0, "B/x", "A/backup_0002.arca");
-    /* zweites Archiv daneben: ohne Kennung mehrdeutig */
+    /* second archive next to it: ambiguous without an ID */
     madd("C", AF_KIND_DIR, 0, 0); bo.dst = "C"; rndid = 42; CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK); rndid = 0;
-    f_rename(0, "C/backup_0001.arca", "A/fremd");
+    f_rename(0, "C/backup_0001.arca", "A/foreign");
     emptydir("R"); CHECK(aa_extract(&mfs, &menv, &xo, &res) == AA_E_AMBIGUOUS); clean();
     xo.id = e_random(0); reset(); e = aa_extract(&mfs, &menv, &xo, &res); CHECK(e == AA_OK && AA_CLEAN(&res) && notes[AA_N_FOREIGN] == 1 && compare(0) == nfiles); clean();
-    n = segnode(0); put16(n->data + 8, 2); put32(n->data + 60, aa_crc32(0, n->data, 60)); mdel(mfind("A/fremd")); mdel(mfind("A/backup_0002.arca"));
+    n = segnode(0); put16(n->data + 8, 2); put32(n->data + 60, aa_crc32(0, n->data, 60)); mdel(mfind("A/foreign")); mdel(mfind("A/backup_0002.arca"));
     CHECK(aa_extract(&mfs, &menv, &xo, &res) == AA_E_VERSION); clean();
 }
 
-/* jeder einzelne Aufruf schlaegt einmal fehl */
+/* every single call fails once */
 static void t_inject(void)
 {
     static const int codes[] = { AA_E_READ, AA_E_FULL, AA_E_ABORT };
@@ -349,7 +443,7 @@ static void t_inject(void)
         if (c == 3 && !over) CHECK(e == AA_E_MEMORY);
         if (c == 4 && !over) CHECK(e == AA_E_ABORT);
         if (!phase) {
-            /* backup.info nur bei Erfolg; ein Archiv mit Fehler beim Schreiben verschwindet */
+            /* backup.info only on success; an archive with write errors disappears */
             CHECK((mfind("A/backup.info") != 0) == (e == AA_OK)); CHECK(!mfind("A/backup.tmp") && !mfind("A/backup.new"));
             if (e == AA_OK && !res.warnings) { CHECK(aa_extract(&mfs, &menv, &xo, &res) == AA_OK && AA_CLEAN(&res) && compare(0) == nfiles); }
         } else {
@@ -360,15 +454,15 @@ static void t_inject(void)
             }
             for (a = nodes; a; a = a->next) CHECK(!strstr(a->path, "amiarca.t"));
         }
-        if (fails > 5) { printf("  Phase %d Art %d Aufruf %d Fehler %d\n", phase, c, k, e); return; }
+        if (fails > 5) { printf("  phase %d kind %d call %d error %d\n", phase, c, k, e); return; }
     }
-    /* Ziel laeuft voll */
+    /* target runs full */
     source(6, BIG); opts(); bo.codec = 0; diskfree = SMALL ? 20000 : 60000; e = aa_backup(&mfs, &menv, &bo, &res); diskfree = -1;
     CHECK(e == AA_E_FULL && mcount("A") == 0); clean();
-    printf("Fehlerattrappe: %ld Laeufe\n", n);
+    printf("Failure injection: %ld runs\n", n);
 }
 
-/* Inhalt gezielt veraendern und alle Pruefsummen nachziehen */
+/* change contents on purpose and fix all checksums */
 static void t_fuzz(void)
 {
     int round, rounds = SMALL ? 40 : 20000, e, ok = 0;
@@ -383,7 +477,7 @@ static void t_fuzz(void)
         emptydir("R"); reset(); n = segnode(0); memcpy(n->data, keep, (size_t)size);
         m = 1 + (int)(rnd() % 3);
         for (i = 0; i < m; i++) {
-            /* bevorzugt Satzkoepfe und Felder treffen */
+            /* prefer record headers and fields */
             long o = 64 + (long)(rnd32() % (aa_u32)(size - 80)); int t;
             for (t = 0; t < 400 && rnd() % 8 && n->data[o] != 0xAA; t++) if (++o >= size - 16) o = 64;
             o += rnd() % 60; if (o >= size - 16) continue;
@@ -404,34 +498,34 @@ static void t_fuzz(void)
         ok += e == AA_OK; clean();
         for (n = nodes; n; n = n->next) CHECK((n->path[1] == '/' || !n->path[1]) && n->size < 400000L && !strstr(n->path, "..") && !strstr(n->path, "amiarca.t"));
         if (round % 3 == 0) { mclear("S"); aa_list(&mfs, &menv, "A", 0, show, 0, &res); clean(); }
-        if (fails > 5) { printf("  Fuzz-Runde %d\n", round); break; }
+        if (fails > 5) { printf("  fuzz round %d\n", round); break; }
     }
-    free(keep); printf("Fuzz: %d Runden, %d gelesen\n", rounds, ok);
+    free(keep); printf("Fuzz: %d rounds, %d readable\n", rounds, ok);
 }
 
-/* externes Verfahren: Attrappe fuer XPK, packt Nullen am Ende weg */
+/* external method: stand-in for XPK, packs away zeros at the end */
 static long x_work(long b, int l) { (void)l; return b / 4; }
 static long x_uwork(long b) { return b / 8; }
 static long x_pack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *w, int lv, const char *par)
 { (void)lv; memset(w, 1, 4096); CHECK(par && !strcmp(par, "TEST")); while (n > 1 && !s[n - 1]) n--; if (n > cap) return 0; memcpy(d, s, (size_t)n); return n; }
 static long x_unpack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *w)
 { memset(w, 2, 2048); if (n > cap) return -1; memcpy(d, s, (size_t)n); memset(d + n, 0, (size_t)(cap - n)); memset(d + cap, 0x55, 256); return cap; }
-static const struct aa_codec xcodec = { AF_XPK, 1, "attrappe", 1, 256, x_work, x_uwork, x_pack, x_unpack };
+static const struct aa_codec xcodec = { AF_XPK, 1, "dummy", 0, 256, x_work, x_uwork, x_pack, x_unpack };
 
 static void t_external(void)
 {
     int e;
     CHECK(aa_codec_register(&xcodec) == AA_OK && aa_codec_register(&xcodec) == AA_E_PARAM);
     source(6, BIG); opts(); reset(); bo.codec = AF_XPK; bo.codec_param = "TEST";
-    pattern(scratch, 60000, 0); madd("S/nullen", AF_KIND_FILE, scratch, 60000); nfiles++;
+    pattern(scratch, 60000, 0); madd("S/zeros", AF_KIND_FILE, scratch, 60000); nfiles++;
     CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK && res.verified); clean();
     e = aa_extract(&mfs, &menv, &xo, &res); CHECK(e == AA_OK && AA_CLEAN(&res) && compare(0) == nfiles); clean();
     aa_codec_unregister(AF_XPK); emptydir("R"); reset();
-    e = aa_extract(&mfs, &menv, &xo, &res); CHECK(e == AA_OK && !AA_CLEAN(&res) && notes[AA_N_METHOD]); clean();
+    e = aa_extract(&mfs, &menv, &xo, &res); CHECK(e == AA_OK && !AA_CLEAN(&res) && notes[AA_N_METHOD] == 1); { char t[40]; aa_compression_text(t, res.methods, res.detail); CHECK(!strcmp(t, "xpk TEST")); } clean();
     bo.dst = "R"; CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_E_PARAM); clean();
 }
 
-/* ---- Austausch mit tools/arca_spec.py ------------------------------------ */
+/* ---- exchange with tools/arca_spec.py ----------------------------------- */
 static int spill(const char *dir)
 {
     struct node *n; char p[600]; FILE *f;
@@ -443,7 +537,7 @@ static int spill(const char *dir)
             fwrite(n->data, 1, (size_t)n->size, f); fclose(f);
         }
     }
-    sprintf(p, "%.500s/inhalt.txt", dir);
+    sprintf(p, "%.500s/contents.txt", dir);
     if (!(f = fopen(p, "w"))) return 20;
     for (n = nodes; n; n = n->next) if (n->info.kind == AF_KIND_FILE && !strncmp(n->path, "S/", 2))
         fprintf(f, "%08X %s\n", (unsigned)aa_crc32(0, n->data, n->size), n->path + 2);
@@ -456,7 +550,7 @@ static int slurp(const char *list)
     mclear(""); madd("A", AF_KIND_DIR, 0, 0); madd("R", AF_KIND_DIR, 0, 0); opts();
     while (fgets(l, sizeof l, f)) {
         l[strcspn(l, "\n")] = 0;
-        if (l[0] == '+') {      /* Segmentdatei */
+        if (l[0] == '+') {      /* segment file */
             long r; void *h;
             sprintf(name, "A/%d", k++); f_open(0, name, 1, &h);
             if (!(g = fopen(l + 1, "rb"))) return 20;
@@ -467,7 +561,7 @@ static int slurp(const char *list)
         sprintf(name, "R/%.30s", l + 9); n = mfind(name);
         CHECK(n && strtoul(l, 0, 16) == aa_crc32(0, n->data, n->size)); got += n != 0;
     }
-    fclose(f); printf("%d Dateien aus %d Segmenten\n", got, k);
+    fclose(f); printf("%d files from %d segments\n", got, k);
     return want ? 0 : 20;
 }
 
@@ -481,11 +575,11 @@ int main(int ac, char **av)
         rc = aa_backup(&mfs, &menv, &bo, &res) ? 20 : spill(av[2]);
     } else if (ac == 3 && !strcmp(av[1], "load")) rc = slurp(av[2]);
     else {
-        t_crc(); printf("CRC\n"); t_codec(); printf("LZ4\n"); t_path(); t_ignore(); printf("Pfade, Regeln\n");
-        t_round(); printf("Rundlauf\n"); t_select(); printf("Auswahl\n"); t_damage(); t_deliver(); printf("Segmente nachreichen\n");
-        t_external(); printf("Externes Verfahren\n"); t_inject();
-        printf("Spitzenspeicher des Kerns: %ld Byte\n", mempeak); t_fuzz();
-        printf("%ld Pruefungen, %ld Fehler\n", checks, fails);
+        t_crc(); printf("CRC\n"); t_codec(); printf("LZ4\n"); t_path(); t_ignore(); printf("Paths, rules\n");
+        t_round(); printf("Round trip\n"); t_select(); printf("Selection\n"); t_damage(); t_anypart(); printf("Any part\n"); t_long(); printf("Long paths, protection\n"); t_stack(); t_deliver(); printf("Supplying segments\n");
+        t_external(); printf("External method\n"); t_inject();
+        printf("Peak memory of the core: %ld bytes\n", mempeak); t_fuzz();
+        printf("%ld checks, %ld failures\n", checks, fails);
     }
     mclear(""); free(scratch); free(reported);
     return fails ? 20 : rc;

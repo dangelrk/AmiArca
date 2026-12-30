@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Ronny Krueger
  *
- * reader.c -- Segmente finden und den Blockstrom lesen, auch wenn Teile
- * fehlen oder defekt sind (docs/archive-format.md, Abschnitt 11).
+ * reader.c -- find segments and read the block stream, even if parts are
+ * missing or damaged (docs/archive-format.md, section 11).
  */
 #include "core.h"
 
@@ -23,9 +23,10 @@ int rd_poll(struct reader *r)
     return r->env->poll && r->env->poll(r->env->ctx, &r->prog) ? AA_E_ABORT : AA_OK;
 }
 
-/* ---- Segmente suchen ---------------------------------------------------- */
-static int seg_add(struct reader *r, const struct seg *s)
+/* ---- finding segments ---------------------------------------------------- */
+static int seg_add(struct reader *r, const struct seg *s, const char *path)
 {
+    struct seg t = *s;
     if (r->nseg == r->capseg) {
         aa_u32 cap = r->capseg ? r->capseg * 2 : 16;
         struct seg *n = r->env->alloc(r->env->ctx, (long)(cap * sizeof *n));
@@ -34,12 +35,27 @@ static int seg_add(struct reader *r, const struct seg *s)
         if (r->segs) r->env->free(r->env->ctx, r->segs, (long)(r->capseg * sizeof *n));
         r->segs = n; r->capseg = cap;
     }
-    r->segs[r->nseg++] = *s;
+    t.pathsize = (long)strlen(path) + 1;
+    if (!(t.path = r->env->alloc(r->env->ctx, t.pathsize))) return AA_E_MEMORY;
+    memcpy(t.path, path, (size_t)t.pathsize);
+    r->segs[r->nseg++] = t;
     return AA_OK;
 }
 
-/* Eine Datei ansehen. want = 0: alle Segmente des Archivs, sonst nur dieses.
- * *why merkt sich, warum nichts brauchbar war. */
+static void seg_drop(struct reader *r, aa_u32 i)
+{
+    r->env->free(r->env->ctx, r->segs[i].path, r->segs[i].pathsize);
+    r->nseg--;
+    for (; i < r->nseg; i++) r->segs[i] = r->segs[i + 1];
+}
+
+static int head_valid(const aa_u8 *h)
+{ return !memcmp(h, "AmiArca\x1a", 8) && get32(h + 60) == aa_crc32(0, h, 60); }
+
+/* Look at one file. want = 0: every segment of the archive, else only that one.
+ * *why remembers the reason when nothing usable was found. A segment whose
+ * header is damaged but whose footer is intact is kept with number 0; adopt()
+ * finds its place later. */
 static int look(struct reader *r, const char *path, aa_u64 size, aa_u32 want, int fixed, int *why)
 {
     aa_u8 h[AF_SEGHEAD];
@@ -47,30 +63,32 @@ static int look(struct reader *r, const char *path, aa_u64 size, aa_u32 want, in
     void *f;
     aa_u64 id;
     aa_u32 bs, i, room;
-    int e = AA_OK;
+    int e = AA_OK, bad;
     if (size < AF_SEGHEAD + 1 || size > (aa_u64)AF_SEGMAX) return AA_OK;
     if (r->fs->open(r->fs->ctx, path, 0, &f)) return AA_OK;
-    if (r->fs->read(r->fs->ctx, f, h, AF_SEGHEAD) != AF_SEGHEAD || memcmp(h, "AmiArca\x1a", 8) ||
-        get32(h + 60) != aa_crc32(0, h, 60)) goto out;
-    if (get16(h + 8) != AF_VERSION || get16(h + 10) != AF_SEGHEAD) { *why = AA_E_VERSION; goto out; }
-    if (get32(h + 12)) { *why = AA_E_UNSUPPORTED; goto out; }
-    id = get64(h + 20);
-    bs = get32(h + 44);
     memset(&s, 0, sizeof s);
-    s.no = get32(h + 28); s.pos = get64(h + 32); s.first = get32(h + 40);
-    if (!id || !s.no || s.no > AF_SEGMENTS_MAX || s.pos >> 48 ||
-        (bs != 16384 && bs != 32768 && bs != 65536)) goto out;
-    if (r->id && id != r->id) {
-        if (!fixed) e = AA_E_AMBIGUOUS;
-        else note(r, AA_N_FOREIGN, path, 0);
-        goto out;
+    bad = r->fs->read(r->fs->ctx, f, h, AF_SEGHEAD) != AF_SEGHEAD || !head_valid(h);
+    if (!bad) {
+        if (get16(h + 8) != AF_VERSION || get16(h + 10) != AF_SEGHEAD) { *why = AA_E_VERSION; goto out; }
+        if (get32(h + 12)) { *why = AA_E_UNSUPPORTED; goto out; }
+        id = get64(h + 20);
+        bs = get32(h + 44);
+        s.no = get32(h + 28); s.pos = get64(h + 32); s.first = get32(h + 40);
+        if (!id || !s.no || s.no > AF_SEGMENTS_MAX || s.pos >> 48 ||
+            (bs != 16384 && bs != 32768 && bs != 65536)) goto out;
+        if (r->id && id != r->id) {
+            if (!fixed) e = AA_E_AMBIGUOUS;
+            else note(r, AA_N_FOREIGN, path, 0);
+            goto out;
+        }
+        if (r->blocksize && bs != r->blocksize) goto out;
+        if (want && s.no != want) goto out;
+        r->id = id; r->blocksize = bs;
+        r->res->methods |= get32(h + 52); r->res->detail = get32(h + 56);
+        for (i = 0; i < r->nseg; i++)
+            if (r->segs[i].no == s.no) { note(r, AA_N_SEGMENT_DUPLICATE, path, s.no); goto out; }
     }
-    if (r->blocksize && bs != r->blocksize) goto out;
-    if (want && s.no != want) goto out;
-    r->id = id; r->blocksize = bs;
-    for (i = 0; i < r->nseg; i++)
-        if (r->segs[i].no == s.no) { note(r, AA_N_SEGMENT_DUPLICATE, path, s.no); goto out; }
-    /* Fuss: nur wenn er passt, sonst bestimmt das naechste Segment das Ende */
+    /* footer: only if it fits, otherwise the next segment tells where this ends */
     room = (aa_u32)size - AF_SEGHEAD;
     s.len = room;
     if (room >= AF_SEGFOOT && !r->fs->seek(r->fs->ctx, f, size - AF_SEGFOOT) &&
@@ -80,12 +98,120 @@ static int look(struct reader *r, const char *path, aa_u64 size, aa_u32 want, in
         s.last = (aa_u8)(get32(h + 8) & AF_LAST);
         s.footok = 1;
     }
-    s.pathsize = (long)strlen(path) + 1;
-    if (!(s.path = r->env->alloc(r->env->ctx, s.pathsize))) { e = AA_E_MEMORY; goto out; }
-    memcpy(s.path, path, (size_t)s.pathsize);
-    if ((e = seg_add(r, &s)) != AA_OK) r->env->free(r->env->ctx, s.path, s.pathsize);
+    if (!bad || (s.footok && s.len)) e = seg_add(r, &s, path);
 out:
     r->fs->close(r->fs->ctx, f);
+    return e;
+}
+
+/* Does the segment file hold blocks of this archive? Looks for the first valid
+ * block header. 1 yes, 0 no, -1 none found. Learns the ID if it is unknown. */
+static int probe(struct reader *r, const struct seg *s, aa_u8 *b, long cap)
+{
+    aa_u64 at = AF_SEGHEAD, end = (aa_u64)AF_SEGHEAD + s->len;
+    void *f;
+    int res = -1;
+    if (r->fs->open(r->fs->ctx, s->path, 0, &f)) return -1;
+    /* the first block starts within the length of one block */
+    if (end > at + 65536 + 2 * AF_BLKHEAD) end = at + 65536 + 2 * AF_BLKHEAD;
+    while (res < 0 && at + AF_BLKHEAD <= end) {
+        long n, i;
+        if (r->fs->seek(r->fs->ctx, f, at)) break;
+        n = r->fs->read(r->fs->ctx, f, b, cap);
+        if (n < 0) { at += 512; continue; }
+        if (n < AF_BLKHEAD) break;
+        for (i = 0; i + AF_BLKHEAD <= n; i++)
+            if (b[i] == 'A' && !memcmp(b + i, "AAbk", 4) && get32(b + i + 28) == aa_crc32(0, b + i, 28)) {
+                if (!r->id) r->id = get32(b + i + 20);
+                res = get32(b + i + 20) == (aa_u32)r->id;
+                break;
+            }
+        at += (aa_u32)i;
+    }
+    r->fs->close(r->fs->ctx, f);
+    return res;
+}
+
+/* The last segment knows its place from the end block. */
+static int place_last(struct reader *r, struct seg *s)
+{
+    aa_u8 b[AF_BLKHEAD + AF_ENDSIZE];
+    const aa_u8 *q = b + AF_BLKHEAD;
+    void *f;
+    int ok;
+    if (!s->last || s->len < sizeof b || r->fs->open(r->fs->ctx, s->path, 0, &f)) return 0;
+    ok = !r->fs->seek(r->fs->ctx, f, (aa_u64)AF_SEGHEAD + s->len - sizeof b) &&
+         r->fs->read(r->fs->ctx, f, b, sizeof b) == (long)sizeof b;
+    r->fs->close(r->fs->ctx, f);
+    if (!ok || memcmp(b, "AAbk", 4) || get32(b + 28) != aa_crc32(0, b, 28) || b[4] != AF_BLK_END ||
+        get32(b + 24) != aa_crc32(0, q, AF_ENDSIZE)) return 0;
+    if (!r->id) r->id = get32(b + 20);
+    if (get32(b + 20) != (aa_u32)r->id || get64(q + 32) < s->len || !get32(q + 28) ||
+        get32(q + 28) > AF_SEGMENTS_MAX) return 0;
+    s->no = get32(q + 28);
+    s->pos = get64(q + 32) - s->len;
+    return 1;
+}
+
+/* Find the place of segments with a damaged header: the last one by its end
+ * block, any other by the gap it fills exactly. The rest is dropped and will
+ * be reported as missing. */
+static int adopt(struct reader *r)
+{
+    enum { BUF = 2048 };
+    aa_u8 *b = 0;
+    aa_u32 i, k;
+    int pass, e = AA_OK;
+    for (i = 0; i < r->nseg && r->segs[i].no; i++) ;
+    if (i == r->nseg) return AA_OK;
+    if (!(b = r->env->alloc(r->env->ctx, BUF))) return AA_E_MEMORY;
+    for (pass = 0; pass < 2; pass++) {
+        for (i = 0; i < r->nseg; ) {
+            struct seg *s = &r->segs[i];
+            int ok = 0;
+            if (s->no) { i++; continue; }
+            if (!pass) ok = place_last(r, s);
+            else for (k = 0; k < r->nseg && !ok; k++) {
+                /* k: known segment right behind the gap */
+                struct seg *n = &r->segs[k], *q = 0;
+                aa_u32 m;
+                if (n->no < 2) continue;
+                for (m = 0; m < r->nseg; m++) {
+                    if (r->segs[m].no == n->no - 1) break;
+                    if (n->no > 2 && r->segs[m].no == n->no - 2) q = &r->segs[m];
+                }
+                if (m < r->nseg || (n->no > 2 && !q)) continue;
+                if (n->pos != (q ? q->pos + q->len : 0) + s->len || !probe(r, s, b, BUF)) continue;
+                s->no = n->no - 1;
+                s->pos = n->pos - s->len;
+                ok = 1;
+            }
+            for (k = 0; ok && k < r->nseg; k++) if (k != i && r->segs[k].no == s->no) ok = 0;
+            if (ok) {
+                s->noted = 1;           /* the checksum of the file cannot match */
+                if (!r->blocksize) r->blocksize = 65536;
+                defect(r, AA_N_SEGMENT_HEAD, s->path, s->no);
+                i++;
+            } else if (pass) seg_drop(r, i);
+            else { s->no = 0; i++; }
+        }
+    }
+    r->env->free(r->env->ctx, b, BUF);
+    return e;
+}
+
+int aa_identify(struct aa_fs *fs, const char *path, aa_u64 *id)
+{
+    aa_u8 h[AF_SEGHEAD];
+    void *f;
+    int e = fs->open(fs->ctx, path, 0, &f);
+    *id = 0;
+    if (e) return e;
+    if (fs->read(fs->ctx, f, h, AF_SEGHEAD) == AF_SEGHEAD && head_valid(h)) {
+        if (get16(h + 8) != AF_VERSION) e = AA_E_VERSION;
+        else *id = get64(h + 20);
+    }
+    fs->close(fs->ctx, f);
     return e;
 }
 
@@ -99,7 +225,7 @@ static void sort(struct reader *r)
             for (j = i; j >= gap && r->segs[j - gap].no > t.no; j -= gap) r->segs[j] = r->segs[j - gap];
             r->segs[j] = t;
         }
-    /* Ueberlappungen kann es nur in kaputten Archiven geben */
+    /* overlaps exist only in broken archives */
     for (i = 0; i + 1 < r->nseg; i++) {
         struct seg *a = &r->segs[i], *b = a + 1;
         if (b->pos <= a->pos) a->len = 0;
@@ -125,12 +251,13 @@ static int scan_dir(struct reader *r, const char *dir, aa_u32 want, int fixed)
         fs->dir_close(fs->ctx, d);
     }
     r->env->free(r->env->ctx, t, sizeof *t);
+    if (!e) e = adopt(r);
     if (!e && !r->nseg) e = why;
     if (!e) sort(r);
     return e;
 }
 
-/* ---- Blockstrom --------------------------------------------------------- */
+/* ---- block stream -------------------------------------------------------- */
 static void seg_leave(struct reader *r)
 {
     if (r->h) r->fs->close(r->fs->ctx, r->h);
@@ -162,7 +289,7 @@ static int seg_enter(struct reader *r, long i)
     return AA_OK;
 }
 
-/* Ende der Nutzdaten erreicht: Pruefsumme der Datei vergleichen */
+/* end of payload reached: compare the checksum of the file */
 static void seg_end(struct reader *r)
 {
     aa_u8 f[AF_SEGFOOT];
@@ -176,10 +303,10 @@ static void seg_end(struct reader *r)
         s->noted = 1;
         defect(r, AA_N_SEGMENT_CRC, s->path, s->no);
     }
-    r->off = AF_NONE;       /* Dateizeiger steht hinter dem Fuss */
+    r->off = AF_NONE;       /* the file position is behind the footer */
 }
 
-/* An pos gibt es kein Segment. 1: nachgeliefert, sonst Grund in r->err */
+/* No segment at pos. 1: supplied now, else the reason is in r->err */
 static int missing(struct reader *r, aa_u64 pos)
 {
     struct seg *prev = 0, *next = 0;
@@ -196,7 +323,7 @@ static int missing(struct reader *r, aa_u64 pos)
         char *b = r->env->alloc(r->env->ctx, AA_FULLPATH);
         while (b && r->env->ask(r->env->ctx, AA_ASK_SEGMENT, r->dir, want, b, AA_FULLPATH) == AA_YES) {
             aa_u32 had = r->nseg;
-            seg_leave(r);           /* sort() verschiebt die Eintraege */
+            seg_leave(r);           /* sort() moves the entries */
             if (!scan_dir(r, b, want, 1) && r->nseg > had) {
                 r->env->free(r->env->ctx, b, AA_FULLPATH);
                 return 1;
@@ -210,7 +337,7 @@ static int missing(struct reader *r, aa_u64 pos)
     return 0;
 }
 
-/* bis zu n Byte ab pos; weniger nur mit Grund in r->err */
+/* up to n bytes from pos; fewer only with a reason in r->err */
 static long rd_read(struct reader *r, aa_u64 pos, aa_u8 *buf, long n)
 {
     long got = 0;
@@ -242,7 +369,7 @@ static long rd_read(struct reader *r, aa_u64 pos, aa_u8 *buf, long n)
 bad:
         s = &r->segs[i];
         if (!s->noted && !r->quiet) { s->noted = 1; defect(r, AA_N_SEGMENT_READ, s->path, s->no); }
-        if (r->cur < 0) s->len = 0;     /* laesst sich gar nicht oeffnen: wie fehlend */
+        if (r->cur < 0) s->len = 0;     /* cannot be opened at all: treat as missing */
         break;
     }
     return got;
@@ -260,7 +387,7 @@ static int head_ok(struct reader *r, const aa_u8 *h, struct head *b)
            b->stored >= 1 && b->stored <= b->raw && (b->method != AF_STORE || b->stored == b->raw);
 }
 
-/* erster Block eines Segments hinter pos; 0 = keins mehr */
+/* first block of a segment behind pos; 0 = none left */
 static int next_start(struct reader *r, aa_u64 *pos)
 {
     aa_u32 i;
@@ -271,7 +398,7 @@ static int next_start(struct reader *r, aa_u64 *pos)
     return 0;
 }
 
-/* naechsten gueltigen Blockkopf ab *pos suchen: AA_OK, AA_EOF, Abbruch */
+/* find the next valid block header from *pos: AA_OK, AA_EOF, abort */
 static int resync(struct reader *r, aa_u64 *pos)
 {
     struct head b;
@@ -291,7 +418,7 @@ static int resync(struct reader *r, aa_u64 *pos)
             return next_start(r, pos) ? AA_OK : AA_EOF;
         }
         if (r->err == AA_EOF) return AA_EOF;
-        *pos += (aa_u32)m + 512;        /* Lesefehler: naechster Diskettenblock */
+        *pos += (aa_u32)m + 512;        /* read error: next disk block */
     }
 }
 
@@ -341,7 +468,9 @@ int rd_block(struct reader *r)
             c = aa_codec_find(b.method);
             if (!c) {
                 r->damage = 1;
-                defect(r, AA_N_METHOD, 0, b.method);
+                if (r->methnoted >> (b.method & 31) & 1) { if (!r->quiet) r->res->defects++; }
+                else defect(r, AA_N_METHOD, 0, b.method);
+                if (!r->quiet) r->methnoted |= 1u << (b.method & 31);
                 continue;
             }
             if (c->external) {
@@ -355,7 +484,7 @@ int rd_block(struct reader *r)
             defect(r, AA_N_BLOCK, 0, b.num);
             continue;
         }
-        if (b.type >= 128) continue;            /* spaetere Erweiterung */
+        if (b.type >= 128) continue;            /* later extension */
         if (b.type < AF_BLK_DATA || b.type > AF_BLK_END) { r->damage = 1; defect(r, AA_N_BLOCK, 0, b.num); continue; }
         r->type = b.type; r->num = b.num; r->rawlen = b.raw; r->blkpos = p;
         return AA_OK;
@@ -364,8 +493,8 @@ int rd_block(struct reader *r)
 
 void rd_seek(struct reader *r, aa_u64 pos) { r->pos = pos; }
 
-/* Endeblock ueber das letzte vorhandene Segment, ohne Rueckfragen.
- * 1 = gelesen, 0 = keiner da, <0 = Abbruch */
+/* End block, via the last segment present, without questions.
+ * 1 = read, 0 = none, <0 = abort */
 int rd_end(struct reader *r)
 {
     struct seg *s = r->nseg ? &r->segs[r->nseg - 1] : 0;

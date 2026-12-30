@@ -1,6 +1,6 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Ronny Krueger
-; Eichschleifen mit bekannter Taktzahl (siehe calib.c)
+; calibration loops with known cycle counts (see calib.c)
         section code,code
         xdef    _loop_dbra
         xdef    _loop_mulu

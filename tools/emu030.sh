@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ronny Krueger
 #
-# emu030.sh -- wie emu.sh, aber A1200 mit 68030/68020 in WinUAE (Mac-Fassung),
-# zyklengenau und mit 32-Bit-RAM wie auf einer Turbokarte.
+# emu030.sh -- like emu.sh, but A1200 with 68030/68020 in WinUAE (Mac version),
+# cycle exact and with 32 bit RAM as on an accelerator.
 #
-#   tools/emu030.sh ORDNER "BEFEHLSZEILEN" [TIMEOUT]
-# Umgebung: WINUAE, KICK_A1200, CPU=68030, HZ=50000000, EXTRA="zeilen"
+#   tools/emu030.sh FOLDER "COMMANDS" [TIMEOUT]
+# Environment: WINUAE, KICK_A1200, CPU=68030, HZ=50000000, EXTRA="lines"
 set -eu
 dir=$(cd "$1" && pwd) cmds=$2 timeout=${3:-300}
 : "${WINUAE:=/Applications/WinUAE.app/Contents/MacOS/WinUAE}"
 mkdir -p "$dir/S" "$dir/C"; rm -f "$dir/out.txt" "$dir/done.txt"
-{ echo "FailAt 21"; printf '%s\n' "$cmds"; echo 'Echo >DH0:done.txt "fertig"'; } > "$dir/S/Startup-Sequence"
+{ echo "FailAt 21"; printf '%s\n' "$cmds"; echo 'Echo >DH0:done.txt "done"'; } > "$dir/S/Startup-Sequence"
 work=$(mktemp -d)
 cat > "$work/t.uae" <<C
 config_description=AmiArca
@@ -50,8 +50,8 @@ trap 'kill $pid 2>/dev/null || true; [ -z "${KEEPLOG:-}" ] || cp "$work/log" "$K
 n=0
 while [ ! -s "$dir/done.txt" ]; do
     sleep 1; n=$((n+1))
-    kill -0 $pid 2>/dev/null || { echo "Emulator beendet:"; tail -20 "$work/log"; exit 1; }
-    [ $n -lt "$timeout" ] || { echo "Zeitueberschreitung nach $timeout s"; exit 1; }
+    kill -0 $pid 2>/dev/null || { echo "Emulator quit:"; tail -20 "$work/log"; exit 1; }
+    [ $n -lt "$timeout" ] || { echo "timeout after $timeout s"; exit 1; }
 done
 sleep 1
 [ ! -f "$dir/out.txt" ] || cat "$dir/out.txt"

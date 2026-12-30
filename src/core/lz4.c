@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Ronny Krueger
  *
- * lz4.c -- eigener Packer und Entpacker fuer das LZ4-Blockformat
- * (Beschreibung: lz4_Block_format.md des LZ4-Projekts). Nur Byte-Zugriffe,
- * auf allen Plattformen dieselben Ausgabebytes. Bloecke bis 65536 Byte.
- * Die Assembler-Fassungen fuer den Amiga stehen in src/amiga/aa_68k.s.
+ * lz4.c -- own packer and unpacker for the LZ4 block format (described in
+ * lz4_Block_format.md of the LZ4 project). Byte accesses only, the same
+ * output bytes on all platforms. Blocks up to 65536 bytes.
+ * The assembler versions for the Amiga are in src/amiga/aa_68k.s.
  */
 #include "core.h"
 #include "lz4.h"
@@ -16,7 +16,7 @@ typedef aa_u32 u32;
 #define HASHLOG  AA_LZ4_HASHLOG
 #define FASTWORK AA_LZ4_FASTWORK
 
-/* Mischt beide Haelften; eine 16-Bit-Multiplikation genuegt */
+/* mixes both halves; one 16 bit multiplication is enough */
 static u16 hash(const u8 *p)
 {
     u16 hi = (u16)((p[0] << 8) | p[1]), lo = (u16)((p[2] << 8) | p[3]);
@@ -31,8 +31,8 @@ static u8 *putlen(u8 *op, long l)
     return op;
 }
 
-/* Sucht nur an geraden Positionen: kostet rund 2 Prozentpunkte Packrate,
- * erlaubt dem 68000 aber Langwortzugriffe. aa_68k.s macht genau dasselbe. */
+/* Searches even positions only: costs about 2 percentage points of ratio but
+ * allows long word accesses on the 68000. aa_68k.s does exactly the same. */
 long aa_lz4_pack_c(const u8 *src, long n, u8 *dst, long cap, u16 *tab)
 {
     const u8 *ip = src + 2, *anchor = src, *end = src + n;
@@ -116,13 +116,13 @@ long aa_lz4_unpack_c(const u8 *ip, long n, u8 *dst, long cap)
     }
 }
 
-/* ---- gruendliche Stufe: Hashketten, an jeder Position ------------------- */
-#define NIL 0xFFFFu     /* Position 65535 kann nie Anfang einer Folge sein */
+/* ---- thorough level: hash chains, every position ----------------------- */
+#define NIL 0xFFFFu     /* position 65535 can never start a match */
 
 struct best { const u8 *m; long len; };
 
-/* Traegt alle Positionen bis to-1 ein. Der Hash ist derselbe wie in hash(), aber die vier
- * Bytes werden mitgefuehrt; vbcc bettet Funktionen nicht ein. */
+/* Enter all positions up to to-1. Same hash as in hash(), but the four bytes
+ * are carried along; vbcc does not inline functions. */
 static void hc_insert(const u8 *src, u16 *head, u16 *chain, long to)
 {
     const u8 *p = src;
@@ -140,8 +140,8 @@ static void hc_insert(const u8 *src, u16 *head, u16 *chain, long to)
     }
 }
 
-/* Laengste Folge fuer Position i, wenn sie laenger ist als b->len. Position i
- * ist schon eingetragen; chain[i] ist ihr Vorgaenger mit gleichem Hash. */
+/* Longest match for position i if longer than b->len. Position i has been
+ * entered already; chain[i] is its predecessor with the same hash. */
 static int hc_find(const u8 *src, long i, const u8 *mlimit, const u16 *chain, int depth, struct best *b)
 {
     const u8 *ip = src + i;
@@ -151,7 +151,7 @@ static int hc_find(const u8 *src, long i, const u8 *mlimit, const u16 *chain, in
     u8 want = ip[len];
     while (c != NIL) {
         const u8 *m = src + c;
-        /* erst das Byte pruefen, das eine Verbesserung ausmachen wuerde */
+        /* first check the byte that would make it an improvement */
         if (m[len] == want && m[0] == ip[0] && m[1] == ip[1] && m[2] == ip[2] && m[3] == ip[3]) {
             const u8 *p = ip + 4, *q = m + 4;
             while (p < mlimit && *p == *q) { p++; q++; }
@@ -177,7 +177,7 @@ long aa_lz4_pack_hc(const u8 *src, long n, u8 *dst, long cap, u16 *work, int dep
     u8 *op = dst, *oend = dst + cap;
     long i = 0, anchor = 0, last = n - 12, lit;
 
-    /* chain[i] zeigt nur zurueck, darum darf gleich alles eingetragen werden */
+    /* chain[i] only points back, so everything may be entered right away */
     memset(head, 0xFF, (size_t)FASTWORK);
     if (last >= 0) hc_insert(src, head, chain, last + 1);
     while (i <= last) {
@@ -188,7 +188,7 @@ long aa_lz4_pack_hc(const u8 *src, long n, u8 *dst, long cap, u16 *work, int dep
         u16 off;
         b.len = 3;
         if (chain[i] == NIL || !hc_find(src, i, mlimit, chain, depth, &b)) { i++; continue; }
-        /* lohnt es sich, eine Stelle spaeter anzufangen? */
+        /* is it worth starting one position later? */
         while (i < last && i + 1 + b.len + 1 < n - 5) {
             if (!hc_find(src, i + 1, mlimit, chain, depth, &b)) break;
             i++;

@@ -1,18 +1,18 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Ronny Krueger
 ;
-; alz4_68k.s -- LZ4-Block-Packer/-Entpacker und CRC32 fuer den 68000.
-; Nur 68000-Befehle und gerade Wort-/Langwortzugriffe. Der Packer liefert
-; exakt dieselben Bytes wie alz4_pack() in alz4.c.
-; Aufruf: C-Konvention von vbcc (alles auf dem Stack, Ergebnis in d0).
+; alz4_68k.s -- LZ4 block packer/unpacker and CRC32 for the 68000.
+; 68000 instructions and even word/long accesses only. The packer produces
+; exactly the same bytes as alz4_pack() in alz4.c.
+; Calls: C convention of vbcc (everything on the stack, result in d0).
 
         section code,code
         xdef    _alz4_pack_68k
         xdef    _alz4_unpack_68k
         xdef    _crc32_68k
 
-; \2 = \1 kopieren, \3.w = Laenge (< 65536), \4/\5 Hilfsregister.
-; Bei gleicher Paritaet in Langwoertern.
+; copy \1 to \2, \3.w = length (< 65536), \4/\5 scratch registers.
+; Uses long words if both have the same parity.
 COPY    macro
         cmpi.w  #16,\3
         bcs.s   .cb\@
@@ -56,7 +56,7 @@ COPY    macro
 .ce\@
         endm
 
-; Laengenbytes: d6.l nach (a5)+
+; length bytes: d6.l to (a5)+
 PUTLEN  macro
 .pl\@   cmpi.l  #255,d6
         bcs.s   .pe\@
@@ -66,11 +66,11 @@ PUTLEN  macro
 .pe\@   move.b  d6,(a5)+
         endm
 
-; long alz4_pack_68k(const UBYTE *src /*gerade*/, long n, UBYTE *dst,
+; long alz4_pack_68k(const UBYTE *src /*even*/, long n, UBYTE *dst,
 ;                    long cap, UWORD *work)
 _alz4_pack_68k:
         movem.l d2-d7/a2-a6,-(sp)
-        lea     -12(sp),sp              ; 0 Ende, 4 Ende-5, 8 Zielende
+        lea     -12(sp),sp              ; 0 end, 4 end-5, 8 target end
         move.l  60(sp),a3
         move.l  68(sp),a5
         move.l  76(sp),a2
@@ -93,8 +93,8 @@ _alz4_pack_68k:
         move.l  d1,4(sp)
         moveq   #12,d1
         sub.l   d1,d0
-        move.l  d0,a4                   ; letzte Suchposition
-        move.l  a3,a6                   ; Anfang der Literale
+        move.l  d0,a4                   ; last search position
+        move.l  a3,a6                   ; start of the literals
         move.l  a3,a0
         addq.l  #2,a0
         moveq   #2,d4
@@ -128,7 +128,7 @@ _alz4_pack_68k:
 
 .match  lea     (a3,d3.l),a1
         move.w  d4,d1
-        sub.w   d3,d1                   ; Abstand
+        sub.w   d3,d1                   ; offset
         move.l  a0,d2
         addq.l  #4,a0
         addq.l  #4,a1
@@ -151,7 +151,7 @@ _alz4_pack_68k:
         cmpm.b  (a0)+,(a1)+
         beq.s   .fd
         subq.l  #1,a0
-.fd     move.l  a0,d0                   ; Ende der Uebereinstimmung
+.fd     move.l  a0,d0                   ; end of the match
         move.l  d2,a0
         lea     (a3,d3.l),a1
 .back   cmpa.l  a6,a0
@@ -164,9 +164,9 @@ _alz4_pack_68k:
         addq.l  #1,a0
 .bd     move.l  d0,d3
         sub.l   a0,d3
-        subq.l  #4,d3                   ; Laenge - 4
+        subq.l  #4,d3                   ; length - 4
         move.l  a0,d2
-        sub.l   a6,d2                   ; Literale
+        sub.l   a6,d2                   ; literals
         move.l  a5,d4
         add.l   d2,d4
         move.l  d2,d5
@@ -179,7 +179,7 @@ _alz4_pack_68k:
         add.l   d5,d4
         cmp.l   8(sp),d4
         bhi     .fail
-        move.l  a5,a1                   ; Token
+        move.l  a5,a1                   ; token
         addq.l  #1,a5
         moveq   #15,d4
         cmp.l   d4,d2
@@ -349,8 +349,8 @@ _alz4_unpack_68k:
 .ex     movem.l (sp)+,d2-d5/a2-a5
         rts
 
-; ULONG crc32_68k(ULONG crc, const UWORD *p /*gerade*/, long woerter, ULONG *tab)
-; crc und Tabellen sind bytegedreht, zwei Tabellen zu 256 Langwoertern.
+; ULONG crc32_68k(ULONG crc, const UWORD *p /*even*/, long words, ULONG *tab)
+; crc and tables are byte-swapped, two tables of 256 long words.
 CRCW    macro
         swap    d0
         move.w  (a0)+,d1

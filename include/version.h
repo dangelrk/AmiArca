@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Ronny Krueger
  *
- * version.h -- einzige Stelle fuer Name und Versionsnummer. AA_BUILD_DATE
- * (tt.mm.jjjj) kommt vom Makefile.
+ * version.h -- the only place for name and version number. AA_BUILD_DATE
+ * (dd.mm.yyyy) comes from the Makefile.
  */
 #ifndef AA_VERSION_H
 #define AA_VERSION_H

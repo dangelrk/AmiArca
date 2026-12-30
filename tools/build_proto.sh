@@ -1,8 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ronny Krueger
-# Baut den Kompressionsprototyp fuer 68000 und 68020.
-#   VBCC=... ZLIB=/pfad/zlib-1.4 LZ4=/pfad/lz4-1.12.0/lib tools/build_proto.sh
+# Builds the compression prototype for 68000 and 68020.
+#   VBCC=... ZLIB=/path/zlib-1.4 LZ4=/path/lz4-1.12.0/lib tools/build_proto.sh
 set -eu
 cd "$(dirname "$0")/.."
 PATH="$VBCC/bin:$PATH"; export PATH

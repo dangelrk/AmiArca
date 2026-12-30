@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ronny Krueger
-# Messung Phase 1: Gruppierung nach Dateityp, Blockgroesse, solid.
-#   group.py ORDNER   (ORDNER/sysfiles = Testdaten, ORDNER/alz4.dylib =
+# Phase 1 measurement: grouping by file type, block size, solid.
+#   group.py FOLDER   (FOLDER/sysfiles = test data, FOLDER/alz4.dylib =
 #   cc -O2 -shared -fPIC -Iproto -o alz4.dylib proto/alz4.c)
 import ctypes,os,struct,sys,collections
 S=sys.argv[1]
@@ -28,13 +28,13 @@ def typ(p,d):
     return 'z'+e
 c=collections.Counter()
 for p,d in files: c[typ(p,d)]+=len(d)
-print('Typen:',', '.join('%s %.1fMB'%(k,v/1e6) for k,v in c.most_common(12)))
+print('Types:',', '.join('%s %.1fMB'%(k,v/1e6) for k,v in c.most_common(12)))
 def join(fl): return b''.join(b'\xaa\2\0\0\0\0\0\1\0\0\0\x30'+b'\1\0'+struct.pack('>H',len(p))+bytes(8)+b'\0\0\x45\xe7\0\0\4\x38\0\0'+bytes(6)+struct.pack('>I',len(d))+p.encode('latin1')+d+bytes(24) for p,d in fl)
 orders={
- 'Ordner (jetzt)':files,
- 'Typ im Ordner':sorted(files,key=lambda x:(os.path.dirname(x[0]).lower(),typ(*x),x[0].lower())),
- 'Typ global':sorted(files,key=lambda x:(typ(*x),x[0].lower())),
- 'Typ+Name global':sorted(files,key=lambda x:(typ(*x),os.path.basename(x[0]).lower())),
+ 'folder order':files,
+ 'type in folder':sorted(files,key=lambda x:(os.path.dirname(x[0]).lower(),typ(*x),x[0].lower())),
+ 'type overall':sorted(files,key=lambda x:(typ(*x),x[0].lower())),
+ 'type+name overall':sorted(files,key=lambda x:(typ(*x),os.path.basename(x[0]).lower())),
 }
 def fast(b): 
     n=own.alz4_pack(b,len(b),o,len(b)-1,w); return n or len(b)
@@ -50,7 +50,7 @@ def solid(d,bs,h):
     return t
 def blk(d,bs,f): return sum(f(d[i:i+bs]) for i in range(0,len(d),bs))
 T=sum(len(d) for p,d in files)
-print('%-17s'%'Reihenfolge',' eig32 eig64 | lz32 lz64 lz128 lz256 lzSolid | hc32 hc64 hc128 hc256 hcSolid')
+print('%-17s'%'Order',' own32 own64 | lz32 lz64 lz128 lz256 lzSolid | hc32 hc64 hc128 hc256 hcSolid')
 for n,fl in orders.items():
     d=join(fl); k=1024
     v=[blk(d,32*k,fast),blk(d,64*k,fast)]+[blk(d,x*k,lz) for x in(32,64,128,256)]+[solid(d,32*k,0)]+[blk(d,x*k,hc) for x in(32,64,128,256)]+[solid(d,32*k,1)]

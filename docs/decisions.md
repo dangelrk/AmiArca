@@ -1,159 +1,144 @@
-# Entscheidungen
+# Decisions
 
-Datum jeweils 30.12.2026. „Messung“ verweist auf den Anhang.
+All dated 2026-12-30. "Client" is the owner of the project. "Measured" refers to
+the appendix.
 
-| Nr. | Entscheidung | Grund |
+| No. | Decision | Reason |
 |---|---|---|
-| E1 | Eigenes Repository ohne AmiCloudCore | siehe PLAN.md, Abschnitt 2 |
-| E2 | Kickstart ab 2.04 | Vorgabe des Auftraggebers |
-| E3 | Kompression wählbar: keine, LZ4 schnell; LZ4 gründlich, falls die Messung in Phase 2 es rechtfertigt | Vorgabe; ein Format und ein Entpacker für alle Stufen |
-| E4 | Eigener LZ4-Packer statt der LZ4-Quelle | auf dem 68000 zwölfmal so schnell (52,5 statt 4,3 KB/s), einige KB statt 27 KB groß, auf allen Plattformen dieselben Bytes. Preis: 68,3 statt 65,3 % Archivgröße |
-| E5 | **Kein Deflate** in Version 1 (Auftraggeber) | 16- bis 22-mal langsamer beim Packen als LZ4 (Stufe 1), auf dem A500 fast 3 h je 29 MB; spart zlib, rund 70 KB RAM und viel Testaufwand. Nummer 2 bleibt im Format vorgemerkt |
-| E6 | Blockgröße 16/32/64 KB, **Standard 64 KB** | 1,6 Prozentpunkte kleiner als 32 KB (gründlich: 2,7), gleich schnell, kostet 64 KB RAM mehr. LZ4 kann ohnehin nur 64 KB zurückgreifen |
-| E7 | CRC32 über Rohdaten jedes Blocks und über jedes Segment, **keine** CRC32 je Datei | Jeder Durchgang kostet auf dem 68000 Zeit; die Datei-Prüfsumme würde nichts zusätzlich erkennen |
-| E8 | CRC32 in Assembler | 111,5 statt 39,7 KB/s |
-| E9 | Kein Datensatz über Blockgrenzen | jeder heile Block ist für sich auswertbar; „Weitermachen nach Fehlern“ wird einfach |
-| E10 | Archiv-ID auch im Blockkopf | sonst könnte die Suche nach einem Schaden in einem mitgesicherten Archiv landen |
-| E11 | Vorauswahl LZ4 schnell auf allen Rechnern | Messung |
-| E13 | Schnittstelle für weitere Verfahren | Wunsch des Auftraggebers; siehe architecture.md und archive-format.md, Abschnitt 4 |
-| E14 | Keine Gruppierung nach Dateityp | bringt höchstens 0,3 Prozentpunkte; verlangt Sortieren aller Dateien im RAM und zerreißt die Ordnerreihenfolge |
-| E15 | Nicht „solid“ über Blockgrenzen | beim schnellen Packen kein Gewinn gegenüber 64-KB-Blöcken; ein defekter Block würde alle folgenden unlesbar machen |
-| E16 | Externe Packer über XPK, Verfahren 3 | Wunsch des Auftraggebers; ein Anschluss deckt viele Packer ab, auch PowerPacker (`PWPK`). Nur Amiga, nie Vorauswahl. Anbindung in Phase 4 |
-| E17 | Formatversion 1 festgelegt | Auftraggeber, 30.12.2026 |
+| E1 | Repository of its own, without AmiCloudCore | that core brings networking, JSON and floating point and targets the 68020 |
+| E2 | Kickstart 2.04 or newer | client; GadTools and `ReadArgs()` exist from 2.0 on |
+| E3 | Compression can be chosen: store, LZ4 fast, LZ4 thorough | client; one unpacker for both LZ4 levels |
+| E4 | Own LZ4 packer instead of the LZ4 sources | twelve times as fast on the 68000 (52.5 instead of 4.3 KB/s), a few KB instead of 27, same bytes on all platforms. Price: 68.3 instead of 65.3 % archive size |
+| E5 | **No Deflate** (client) | 16 to 22 times slower than LZ4 when packing, almost 3 h per 29 MB on the A500; saves zlib, about 70 KB of RAM and much testing. Number 2 stays reserved in the format |
+| E6 | Block size 16/32/64 KB, **default 64 KB** | 1.6 points smaller than 32 KB (thorough: 2.7), equally fast, costs 64 KB more RAM. LZ4 cannot look back further than 64 KB anyway |
+| E7 | CRC32 over the raw data of each block and over each segment, **none** per file | every pass costs time on the 68000; a checksum per file would find nothing more |
+| E8 | CRC32 in assembler | 111.5 instead of 39.7 KB/s |
+| E9 | No record crosses a block | every intact block can be read on its own; carrying on after errors becomes simple |
+| E10 | Archive ID in the block header too | otherwise the search after damage could end up in an archive saved as a file |
+| E11 | **LZ4 fast is the default** on all machines, thorough is an option, store is possible | client, measured |
+| E12 | No SHA-256 | costs a lot of time on the 68000 and does not protect against tampering without a signature |
+| E13 | Interface for further methods | client; see architecture.md |
+| E14 | No grouping by file type | gains 0.3 points at most; needs all files sorted in RAM and breaks the folder order |
+| E15 | Not "solid" across blocks | no gain over 64 KB blocks with fast packing; one damaged block would make all following ones unreadable |
+| E16 | External packers: XPK (method 3) and powerpacker.library directly (method 4) | client; Amiga only, never the default. Connected in phase 4 |
+| E17 | Format version 1 released | client |
+| E18 | Method and setting in every segment header | client; any part tells how the archive was packed |
+| E19 | Any segment is a starting point; damaged segment headers are recovered | client; a single damaged header would otherwise cost the whole segment, or the whole archive if there is only one |
+| E20 | Paths up to 2048 bytes and 128 levels | ten levels with 107 characters each already exceed 1024. Raised on the day of release, before any archive existed |
+| E21 | Unix permissions as an optional field | executable and read-only files made on a PC survive a PC restore |
+| E22 | Repository in English | client |
+| E23 | No GitHub Actions or paid build services | client; built and tested locally |
 
-## Anhang: Messung Kompression
+## Appendix: compression measurements
 
-**Daten:** 1915 Dateien (28,9 MB) aus einer Kopie einer OS-3.2.3-Systempartition;
-für die Zeitmessung daraus 384 KB, gleichmäßig verteilt. Die Probe
-packt sich fast genauso wie das Ganze (LZ4 68,3 zu 66,3 %, Deflate Stufe 1
-52,0 zu 51,7 %).
+**Data:** 1915 files (28.9 MB) from a copy of an OS 3.2.3 system partition; for
+timing 384 KB of it, spread evenly. The sample packs almost like the whole (LZ4
+68.3 against 66.3 %, Deflate level 1 52.0 against 51.7 %).
 
-**Zeiten:** nur Rechenzeit, ohne Laufwerk. `make proto` baut den Test
-(`proto/bench.c`), 32-KB-Blöcke.
+**Times:** computing time only, without drives. `make proto` builds the test
+(`proto/bench.c`), 32 KB blocks.
 
-### A500, 68000 mit 7 MHz, 512 KB Chip + 512 KB Slow
+### A500, 68000 at 7 MHz, 512 KB chip + 512 KB slow
 
-FS-UAE 3.2.35, Modell A500, OS 3.2.3. **Emulation, keine echte Hardware.**
+FS-UAE 3.2.35, model A500, OS 3.2.3. **Emulation, not real hardware.**
 
-| Verfahren | Größe | Packen KB/s | Entpacken KB/s | Arbeitsspeicher |
+| Method | Size | Pack KB/s | Unpack KB/s | Work memory |
 |---|---|---|---|---|
-| LZ4, Originalquelle | 65,3 % | 4,3 | 38,0 | 16 KB |
-| LZ4, eigene C-Fassung | 68,3 % | 18,2 | 98,9 | 16 KB |
-| **LZ4, eigener Assembler** | **68,3 %** | **52,5** | **135,2** | **16 KB** |
-| **Deflate 1, Fenster 8 KB** | **52,0 %** | **2,9** | **22,8** | **70 KB** |
-| Deflate 1, Fenster 16 KB | 51,6 % | 3,3 | 25,4 | 134 KB |
-| Deflate 3, Fenster 16 KB | 51,0 % | 3,0 | 26,3 | 134 KB |
-| Deflate 6, Fenster 16 KB | 49,4 % | 2,0 | 27,1 | 134 KB |
+| LZ4, original source | 65.3 % | 4.3 | 38.0 | 16 KB |
+| LZ4, own C version | 68.3 % | 18.2 | 98.9 | 16 KB |
+| **LZ4, own assembler** | **68.3 %** | **52.5** | **135.2** | **16 KB** |
+| Deflate 1, 8 KB window | 52.0 % | 2.9 | 22.8 | 70 KB |
+| Deflate 1, 16 KB window | 51.6 % | 3.3 | 25.4 | 134 KB |
+| Deflate 3, 16 KB window | 51.0 % | 3.0 | 26.3 | 134 KB |
+| Deflate 6, 16 KB window | 49.4 % | 2.0 | 27.1 | 134 KB |
 
-CRC32: C 39,7 KB/s, zlib 54,9 KB/s, Assembler 111,5 KB/s.
+CRC32: C 39.7 KB/s, zlib 54.9 KB/s, assembler 111.5 KB/s.
 
-Blockgröße (Assembler-LZ4): 16 KB 69,7 %, 32 KB 68,3 %, 64 KB 68,1 %, jeweils
-rund 52 KB/s.
+Block size (assembler LZ4): 16 KB 69.7 %, 32 KB 68.3 %, 64 KB 68.1 %, about
+52 KB/s each.
 
-### Hochrechnung A500: ganzes Backup
+### Projection for a whole backup on the A500
 
-Aus den Werten oben **berechnet** (Packen + CRC32 über Rohdaten und Segmente).
-Laufwerkszeiten kommen dazu und sind noch nicht gemessen.
+**Calculated** from the values above (packing + CRC32 over raw data and segments).
+Drive times come on top and have not been measured.
 
-| Einstellung | Backup | Prüfen | 28,9-MB-Systempartition |
+| Setting | Backup | Verify | 28.9 MB system partition |
 |---|---|---|---|
-| Keine | 196 MB/h | 196 MB/h | 8 + 8 min |
-| LZ4 | 103 MB/h | 156 MB/h | 16 + 11 min |
+| store | 196 MB/h | 196 MB/h | 8 + 8 min |
+| LZ4 fast | 103 MB/h | 156 MB/h | 16 + 11 min |
 | Deflate 1 | 10 MB/h | 61 MB/h | 2 h 49 min + 27 min |
 | Deflate 6 | 7 MB/h | 70 MB/h | 4 h 1 min + 24 min |
 
-### A1200, emuliert
+### A1200, emulated
 
-Grundausstattung: FS-UAE, 68EC020/14 MHz, nur 2 MB Chip-RAM. Turbokarte: WinUAE
-6.1.0, 68030/50 MHz zyklengenau, 32-Bit-RAM (`tools/emu030.sh`). Beides OS 3.2.3.
+Stock: FS-UAE, 68EC020/14 MHz, only 2 MB chip RAM. Accelerator: WinUAE 6.1.0,
+68030/50 MHz cycle exact, 32 bit RAM (`tools/emu030.sh`). Both OS 3.2.3. KB/s.
 
-| Verfahren | Größe | Packen 020 | Entpacken 020 | Packen 030 | Entpacken 030 |
+| Method | Size | Pack 020 | Unpack 020 | Pack 030 | Unpack 030 |
 |---|---|---|---|---|---|
-| **LZ4, eigener Assembler** | **68,3 %** | **155** | **386** | **878** | **2294** |
-| LZ4, eigene C-Fassung | 68,3 % | 58 | 343 | 341 | 1723 |
-| Deflate 1, Fenster 8 KB | 52,0 % | 7,0 | 79 | 45 | 463 |
-| Deflate 1, Fenster 32 KB | 51,3 % | 8,6 | 94 | 55 | 554 |
-| Deflate 6, Fenster 32 KB | 48,7 % | 5,3 | 101 | 35 | 597 |
+| **LZ4, own assembler** | **68.3 %** | **155** | **386** | **878** | **2294** |
+| LZ4, own C version | 68.3 % | 58 | 343 | 341 | 1723 |
+| Deflate 1, 8 KB window | 52.0 % | 7.0 | 79 | 45 | 463 |
+| Deflate 1, 32 KB window | 51.3 % | 8.6 | 94 | 55 | 554 |
+| Deflate 6, 32 KB window | 48.7 % | 5.3 | 101 | 35 | 597 |
 
-Angaben in KB/s. CRC32 in Assembler: 371 (020) und 2064 KB/s (030).
+CRC32 in assembler: 371 (020) and 2064 KB/s (030).
 
-Hochrechnung für 28,9 MB, Backup + Prüfen, ohne Laufwerk:
+Projection for 28.9 MB, backup + verify, without drives:
 
-| Einstellung | A1200 Grundausstattung | A1200 68030/50 |
+| Setting | Stock A1200 | A1200 68030/50 |
 |---|---|---|
-| Keine | 5 min | 1 min |
-| **LZ4** | **9 min** | **1,5 min** |
-| Deflate 1, Fenster 32 KB | 64 min | 10 min |
-| Deflate 6, Fenster 32 KB | 97 min | 15 min |
+| store | 5 min | 1 min |
+| **LZ4 fast** | **9 min** | **1.5 min** |
+| Deflate 1, 32 KB window | 64 min | 10 min |
+| Deflate 6, 32 KB window | 97 min | 15 min |
 
-**Genauigkeit** (`proto/calib.c`, Schleifen mit bekannter Taktzahl): Der
-emulierte 68030 braucht 4,1 statt 6 Takte für `dbra` und knapp 24 statt 28 für
-`mulu.w`, ist also bis zu 1,5-mal zu schnell. Der emulierte 68EC020 ist bei `dbra`
-eher zu langsam (8,3 statt 6), bei `mulu.w` richtig. Die Verhältnisse zwischen
-den Verfahren sind belastbar, die Zeiten nur ungefähr. Messung auf echter
-Hardware steht aus.
+**Accuracy** (`proto/calib.c`, loops with known cycle counts): the emulated 68030
+needs 4.1 instead of 6 cycles for `dbra` and just under 24 instead of 28 for
+`mulu.w`, so it is up to 1.5 times too fast. The emulated 68EC020 is rather too slow
+for `dbra` (8.3 instead of 6) and correct for `mulu.w`. The ratios between the
+methods are reliable, the times only approximate. No measurement on real hardware
+yet.
 
-### Gründlicheres LZ4
+### LZ4 thorough
 
-Größe aller 28,9 MB mit dem offiziellen LZ4-HC (Mac), gleiches Blockformat,
-gleicher Entpacker:
+Own packer in C (`aa_lz4_pack_hc`), 64 KB blocks, all positions are chained before
+packing. Size over all 28.9 MB on the Mac; speed in the emulator with
+`proto/bench_hc.c` and a sample of 384 KB (A500: 128 KB).
 
-| Stufe | 32-KB-Blöcke | 64-KB-Blöcke |
-|---|---|---|
-| eigener schneller Packer | 66,3 % | 64,4 % |
-| HC 2 | 61,4 % | 59,1 % |
-| HC 3 | 59,4 % | 56,7 % |
-| HC 9 | 59,1 % | 56,2 % |
-
-Zum Vergleich Deflate 1 mit 32 KB: 51,7 %. Mehr als Stufe 3 lohnt nicht. Die
-Geschwindigkeit auf dem Amiga ist noch nicht gemessen.
-
-### Freier Speicher
-
-A500 mit 1 MB, OS 3.2.3, ohne Workbench: 938 KB frei nach dem Start, davon
-größter Block 514 KB. Mit geladenem Testprogramm (77 KB, enthält alle
-Verfahren) und 32 KB Stack bleiben 815 KB. Alle gemessenen Einstellungen liefen
-dort. Das Speicherbudget ist damit auf der Bootdiskette unkritisch; mit
-laufender Workbench ist es noch zu messen.
-
-### Prüfung des eigenen LZ4-Codes
-
-`proto/test_alz4.c`: auf dem Mac 500.540 Fälle mit AddressSanitizer und
-UBSan, darunter Randgrößen, Austausch mit der offiziellen Bibliothek 1.12.0 in
-beide Richtungen und defekte Daten; auf dem emulierten 68000 2.064 Fälle, C gegen
-Assembler. Keine Fehler.
-
-### Gruppierung, Blockgröße und „solid“
-
-Alle 28,9 MB, auf dem Mac gerechnet, samt geschätzter Satzköpfe (daher leicht andere
-Werte als oben). Größe in Prozent des Originals. „Solid“: 32-KB-Blöcke, die auf
-die vorigen 64 KB zurückgreifen dürfen.
-
-| Reihenfolge | eigener 32 KB | eigener 64 KB | LZ4 64 KB | LZ4 256 KB | LZ4 solid | HC3 32 KB | HC3 64 KB | HC3 256 KB | HC3 solid |
-|---|---|---|---|---|---|---|---|---|---|
-| Ordner | 66,9 | **65,3** | 62,6 | 63,3 | 62,7 | 59,6 | **56,9** | 53,8 | 52,8 |
-| Typ innerhalb des Ordners | 66,8 | 65,1 | 62,4 | 63,2 | 62,6 | 59,5 | 56,8 | 53,8 | 52,8 |
-| Typ über alles | 66,8 | 65,0 | 62,4 | 63,1 | 62,5 | 59,5 | 56,8 | 53,7 | 52,7 |
-| Typ und Name über alles | 66,7 | 65,3 | 62,5 | 63,1 | 62,6 | 59,4 | 57,1 | 54,3 | 53,4 |
-
-76 % der Daten sind ausführbare Dateien; schon in Ordnerreihenfolge liegt daher
-meist Gleiches neben Gleichem.
-
-### LZ4 gründlich
-
-Eigener Packer in C (`aa_lz4_pack_hc`), 64-KB-Blöcke, vor dem Packen werden alle
-Positionen verkettet. Größe über alle 28,9 MB auf dem Mac; Tempo im Emulator
-mit `proto/bench_hc.c` und einer Stichprobe von 384 KB (A500: 128 KB).
-
-| Suchtiefe | Größe | 68030/50 | A1200 (68EC020/14) | A500 |
+| Search depth | Size | 68030/50 | A1200 (68EC020/14) | A500 |
 |---|---|---|---|---|
-| schnelle Stufe (Assembler) | 64,5 % | 853 KB/s | 154 KB/s | 64 KB/s |
-| 1 | 61,4 % | 131 KB/s | 21 KB/s | 5 KB/s |
-| 4 | 58,0 % | 117 KB/s | 19 KB/s | 5 KB/s |
-| **8 (eingestellt)** | **57,3 %** | **108 KB/s** | **17 KB/s** | **4 KB/s** |
-| 16 | 56,9 % | 101 KB/s | – | – |
+| fast level (assembler) | 64.5 % | 853 KB/s | 154 KB/s | 64 KB/s |
+| 1 | 61.4 % | 131 KB/s | 21 KB/s | 5 KB/s |
+| 4 | 58.0 % | 117 KB/s | 19 KB/s | 5 KB/s |
+| **8 (used)** | **57.3 %** | **108 KB/s** | **17 KB/s** | **4 KB/s** |
+| 16 | 56.9 % | 101 KB/s | - | - |
 
-Zusätzlicher Speicher beim Packen: 128 KB. Entpacken ist gleich schnell. Reines
-Packen von 28,9 MB: 030/50 etwa 4,4 Minuten statt 0,6, einfacher A1200 etwa
-28 Minuten statt 3, A500 etwa 2 Stunden statt 7 Minuten. Assembler ist dabei nicht
-ausgereizt.
+Additional memory for packing: 128 KB. Unpacking is equally fast. Packing 28.9 MB:
+68030/50 about 4.4 minutes instead of 0.6, stock A1200 about 28 instead of 3, A500
+about 2 hours instead of 7 minutes. Assembler has not been tried for this level.
+
+For comparison, the official LZ4-HC on the Mac with 64 KB blocks: level 2 59.1 %,
+level 3 56.7 %, level 9 56.2 %.
+
+### Free memory
+
+A500 with 1 MB, OS 3.2.3, without Workbench: 938 KB free after booting, largest
+block 514 KB. With the test program loaded (77 KB, all methods) and 32 KB of stack,
+815 KB remain. Not measured with Workbench running.
+
+### Grouping, block size and "solid"
+
+All 28.9 MB, calculated on the Mac, including estimated record headers (hence
+slightly different values). Size in percent of the original. "Solid": 32 KB blocks
+that may refer to the previous 64 KB.
+
+| Order | own 32 KB | own 64 KB | LZ4 64 KB | LZ4 256 KB | LZ4 solid | HC3 32 KB | HC3 64 KB | HC3 256 KB | HC3 solid |
+|---|---|---|---|---|---|---|---|---|---|
+| folder | 66.9 | **65.3** | 62.6 | 63.3 | 62.7 | 59.6 | **56.9** | 53.8 | 52.8 |
+| type within folder | 66.8 | 65.1 | 62.4 | 63.2 | 62.6 | 59.5 | 56.8 | 53.8 | 52.8 |
+| type overall | 66.8 | 65.0 | 62.4 | 63.1 | 62.5 | 59.5 | 56.8 | 53.7 | 52.7 |
+| type and name overall | 66.7 | 65.3 | 62.5 | 63.1 | 62.6 | 59.4 | 57.1 | 54.3 | 53.4 |
+
+76 % of the data are executables; in folder order, similar files are mostly next to
+each other already.

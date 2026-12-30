@@ -1,0 +1,590 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Ronny Krueger
+ *
+ * main.c -- command line programs for macOS, Linux and Windows:
+ *   amiarca           list, verify, extract, create
+ *   amiarca-extract   the same without create (AA_EXTRACT_ONLY)
+ */
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "hostfs.h"
+#include "version.h"
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+#include <io.h>
+#define isatty _isatty
+#define fileno _fileno
+#else
+#include <unistd.h>
+#endif
+
+#ifdef AA_EXTRACT_ONLY
+#define PROG "amiarca-extract"
+#else
+#define PROG "amiarca"
+#endif
+
+enum { RC_OK = 0, RC_WARN = 5, RC_ERROR = 10, RC_FAIL = 20 };
+
+static struct aa_fs fs;
+static struct hostfs hfs;
+static volatile sig_atomic_t stop;
+static int quiet, tty, asking = 1, progress_on;
+static int over_all = -1;                       /* answer for all further files */
+static FILE *report;
+static time_t shown;
+static int utf8names = 1;                       /* 0: path is surely ISO-8859-1 */
+
+static void on_signal(int s) { (void)s; stop = 1; }
+
+/* ---- output ----------------------------------------------------------------- */
+/* Archive names come from strangers: nothing may reach the terminal that it
+ * could take for a command. */
+static void name_text(char *out, size_t cap, const char *in)
+{
+    char *u = malloc(2 * strlen(in) + 1);
+    size_t o = 0;
+    const unsigned char *p;
+    if (!u) { *out = 0; return; }
+    if (utf8names && utf8_valid(in)) strcpy(u, in); else latin1_utf8(u, in);
+    for (p = (unsigned char *)u; *p && o + 5 < cap; p++) {
+        if (*p < 32 || *p == 127) out[o++] = '?';
+        else if (*p == 0xC2 && p[1] < 0xA0) { out[o++] = '?'; p++; }
+        else out[o++] = (char)*p;
+    }
+    out[o] = 0;
+    free(u);
+}
+
+static void clear_progress(void)
+{
+    if (progress_on) { fputs("\r\033[K", stderr); progress_on = 0; }
+}
+
+static void say(const char *what, const char *path)
+{
+    char b[2 * AA_FULLPATH + 8];
+    name_text(b, sizeof b, path);
+    clear_progress();
+    fprintf(stderr, "%s: %s\n", what, b);
+    if (report) fprintf(report, "%s: %s\n", what, b);
+}
+
+static void note(void *c, int code, const char *path, aa_u32 num)
+{
+    char b[80];
+    const char *t = 0;
+    (void)c;
+    switch (code) {
+    case AA_N_UNREADABLE:     t = "not readable"; break;
+    case AA_N_READERR:        t = "read error, saved incomplete"; break;
+    case AA_N_CHANGED:        t = "changed while being read"; break;
+    case AA_N_BADNAME:        t = "name not allowed, skipped"; break;
+    case AA_N_SKIPPED_LINK:   t = "link to a folder, skipped"; break;
+    case AA_N_SKIPPED_TARGET: t = "target folder, skipped"; break;
+    case AA_N_SKIPPED_OTHER:  t = "neither file nor folder, skipped"; break;
+    case AA_N_FOREIGN:        return;
+    case AA_N_DAMAGED:        t = "DAMAGED, not restored"; break;
+    case AA_N_KEPT:           t = "DAMAGED, readable parts kept as"; break;
+    case AA_N_LOST:           t = "MISSING"; break;
+    case AA_N_INCOMPLETE_SRC: t = "was not readable during backup"; break;
+    case AA_N_EXISTS:         t = "exists, skipped"; break;
+    case AA_N_LEFTOVER:       t = "old version could not be deleted"; break;
+    case AA_N_CREATE:         t = "could not be created"; break;
+    case AA_N_META:           t = "date or comment not restored"; break;
+    case AA_N_LINK_SKIPPED:   t = "soft link not created"; break;
+    case AA_N_REJECTED:       t = "invalid entry rejected"; break;
+    case AA_N_SEGMENT_CRC:    sprintf(b, "segment %lu is damaged", (unsigned long)num); t = b; break;
+    case AA_N_SEGMENT_READ:   sprintf(b, "segment %lu: read error", (unsigned long)num); t = b; break;
+    case AA_N_SEGMENT_HEAD:   sprintf(b, "segment %lu: header damaged, contents still used", (unsigned long)num); t = b; break;
+    case AA_N_SEGMENT_DUPLICATE: sprintf(b, "segment %lu exists twice, ignored", (unsigned long)num); t = b; break;
+    case AA_N_SEGMENT_MISSING: sprintf(b, "segment %lu is missing", (unsigned long)num); path = 0; t = b; break;
+    case AA_N_BLOCK:
+        if (num == AF_NONE) t = "damaged block"; else { sprintf(b, "block %lu is damaged", (unsigned long)num); t = b; }
+        path = 0; break;
+    case AA_N_METHOD:
+        sprintf(b, "compression method %lu is not available in this program", (unsigned long)num); path = 0; t = b; break;
+    case AA_N_NOCATALOG:      t = "catalog missing: the list of missing files may be incomplete"; path = 0; break;
+    case AA_N_NOEND:          t = "end of the archive is missing"; path = 0; break;
+    }
+    if (!t) return;
+    if (path) say(t, path);
+    else {
+        clear_progress();
+        fprintf(stderr, "%s\n", t);
+        if (report) fprintf(report, "%s\n", t);
+    }
+}
+
+static void renamed(const char *from, const char *to)
+{
+    char b[2 * AA_FULLPATH + 8];
+    say("name changed for this system", from);
+    name_text(b, sizeof b, to);
+    fprintf(stderr, "    -> %s\n", b);
+    if (report) fprintf(report, "    -> %s\n", b);
+}
+
+static int poll(void *c, const struct aa_progress *p)
+{
+    time_t n;
+    (void)c;
+    if (stop) return 1;
+    if (quiet || !tty || (n = time(0)) == shown) return 0;
+    shown = n;
+    fprintf(stderr, "\r\033[K%lu entries, %llu KB, segment %lu", (unsigned long)p->entries, p->bytes / 1024, (unsigned long)p->segment);
+    fflush(stderr);
+    progress_on = 1;
+    return 0;
+}
+
+static int read_line(char *b, size_t cap)
+{
+    if (!fgets(b, (int)cap, stdin)) return 0;
+    b[strcspn(b, "\r\n")] = 0;
+    return 1;
+}
+
+static int ask(void *c, int what, const char *path, aa_u32 num, char *buf, long cap)
+{
+    char b[2 * AA_FULLPATH];
+    (void)c;
+    if (what == AA_ASK_OVERWRITE) {
+        if (over_all >= 0) return over_all;
+        if (!asking) return AA_NO;
+        for (;;) {
+            clear_progress();
+            name_text(b, sizeof b, path);
+            fprintf(stderr, "%s exists. Replace? [y]es, [n]o, [a]ll, [s]kip all: ", b);
+            if (!read_line(b, sizeof b)) return over_all = AA_NO;
+            switch (*b) {
+            case 'y': case 'Y': return AA_YES;
+            case 'n': case 'N': return AA_NO;
+            case 'a': case 'A': return over_all = AA_YES;
+            case 's': case 'S': return over_all = AA_NO;
+            }
+        }
+    }
+    if (!asking) return AA_NO;
+    clear_progress();
+    fprintf(stderr, "Segment %lu is missing. Folder where it is (Enter = continue without it): ", (unsigned long)num);
+    if (!read_line(b, sizeof b) || !*b || strlen(b) >= (size_t)cap) return AA_NO;
+    strcpy(buf, b);
+    return AA_YES;
+}
+
+static void *mem(void *c, long n) { (void)c; return malloc((size_t)n); }
+static void unmem(void *c, void *p, long n) { (void)c; (void)n; free(p); }
+static void now(void *c, struct aa_date *d)
+{
+    time_t t = time(0);
+    struct tm *l = localtime(&t);
+    static const int before[12] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
+    int y;
+    (void)c;
+    memset(d, 0, sizeof *d);
+    if (!l) return;
+    y = l->tm_year + 1900;
+    d->days = (aa_u32)((y - 1978) * 365 + (y - 1977) / 4 + before[l->tm_mon] + l->tm_mday - 1 +
+                       (l->tm_mon > 1 && y % 4 == 0));       /* until 2099 */
+    d->mins = (aa_u32)(l->tm_hour * 60 + l->tm_min);
+    d->ticks = (aa_u32)(l->tm_sec % 60 * 50);
+}
+static aa_u64 random_id(void *c)
+{
+    aa_u64 r = 0;
+#ifndef _WIN32
+    FILE *f = fopen("/dev/urandom", "rb");
+    if (f) { if (fread(&r, sizeof r, 1, f) != 1) r = 0; fclose(f); }
+#else
+    LARGE_INTEGER q;
+    QueryPerformanceCounter(&q);
+    r = ((aa_u64)GetCurrentProcessId() << 32) ^ (aa_u64)q.QuadPart * 0x9E3779B97F4A7C15ull;
+#endif
+    (void)c;
+    return r ^ ((aa_u64)time(0) << 24) ^ (aa_u64)(size_t)&r;
+}
+static struct aa_env env = { 0, mem, unmem, poll, note, ask, now, random_id };
+
+static const char *errtext(int e)
+{
+    switch (e) {
+    case AA_E_MEMORY: return "not enough memory";
+    case AA_E_READ: return "read error";
+    case AA_E_WRITE: return "write error";
+    case AA_E_FULL: return "target is full";
+    case AA_E_ABORT: return "aborted";
+    case AA_E_NOTFOUND: return "file or folder not found";
+    case AA_E_EXISTS: return "the target folder already holds an archive or leftovers of one";
+    case AA_E_VERSION: return "archive needs a newer version of this program";
+    case AA_E_NOARCHIVE: return "no AmiArca archive found";
+    case AA_E_AMBIGUOUS: return "several archives in this folder; name one of the segment files instead";
+    case AA_E_PARAM: return "invalid settings (is the target the source folder itself?)";
+    case AA_E_PATH: return "path too long or not allowed";
+    case AA_E_LIMIT: return "too many entries or segments; choose a larger segment size";
+    case AA_E_UNSUPPORTED: return "archive uses features this program does not know";
+    }
+    return "unknown error";
+}
+static int failed(int e)
+{
+    clear_progress();
+    fprintf(stderr, PROG ": %s\n", errtext(e));
+    return RC_FAIL;
+}
+
+/* ---- commands ----------------------------------------------------------------- */
+static int usage(int rc)
+{
+    fputs(AA_NAME " " AA_VERSION " (" AA_DATE ")\n\n"
+"ARCHIVE is the folder with the segment files or any one of these files.\n\n"
+"  " PROG " list ARCHIVE\n"
+"  " PROG " verify ARCHIVE\n"
+"  " PROG " extract ARCHIVE TARGET [PATH ...]\n"
+#ifndef AA_EXTRACT_ONLY
+"  " PROG " create SOURCE TARGET\n"
+#endif
+"\nReading:\n"
+"  --overwrite          replace existing files (default: ask, or skip if no terminal)\n"
+"  --skip               never replace existing files\n"
+"  --keep-damaged       keep readable parts of damaged files as NAME.damaged\n"
+"  --metadata FILE      write Amiga protection bits, dates and comments to FILE\n"
+"  --windows-names      replace names Windows cannot store (always on under Windows)\n"
+"  --report FILE        also write all messages to FILE\n"
+#ifndef AA_EXTRACT_ONLY
+"\nCreating:\n"
+"  --fast               LZ4, fast (default)\n"
+"  --thorough           LZ4, smaller but slower\n"
+"  --store              no compression\n"
+"  --segment-size SIZE  bytes, or with k, m; or dd (Amiga 880 KB), 720, 1440 (PC disks);\n"
+"                       default 100m\n"
+"  --block-size KB      16, 32 or 64 (default)\n"
+"  --exclude PATTERN    leave out, syntax as in .gitignore; may be repeated\n"
+"  --config FILE        exclusion file instead of amiarca.cfg in SOURCE\n"
+"  --include-config     also save amiarca.cfg\n"
+"  --short-names        segments named ARCA0001.ACA (8.3)\n"
+"  --no-verify          do not read the archive back afterwards\n"
+#endif
+"\nGeneral:  --no-ask  --quiet  --version  --help\n"
+"Exit codes: 0 ok, 5 warnings, 10 damaged or incomplete, 20 failed\n", rc ? stderr : stdout);
+    return rc;
+}
+
+/* any part of the archive will do */
+static int locate(const char *arg, char *dir, size_t cap, aa_u64 *id)
+{
+    *id = 0;
+    if (strlen(arg) >= cap) return AA_E_PATH;
+    if (host_isdir(arg)) { strcpy(dir, arg); return AA_OK; }
+    host_dirname(dir, arg, cap);
+    return aa_identify(&fs, arg, id);
+}
+
+static void header(const struct aa_result *r)
+{
+    char t[40];
+    aa_compression_text(t, r->methods, r->detail);
+    printf("Archive %08lX%08lX, %lu segment%s, compression: %s\n", (unsigned long)(r->id >> 32),
+           (unsigned long)(r->id & 0xFFFFFFFFu), (unsigned long)r->segments, r->segments == 1 ? "" : "s", t);
+}
+
+static void show(void *c, const struct aa_listed *e)
+{
+    static const char bit[] = "hsparwed";
+    char p[9], b[2 * AF_PATHMAX + 8], size[24];
+    aa_u32 n = e->info.date.days + 722084u, y, m, d;    /* days since 1.1.0001 */
+    int i;
+    (void)c;
+    for (i = 0; i < 8; i++) p[i] = ((e->info.prot >> (7 - i)) & 1) == (i < 4) ? bit[i] : '-';
+    p[8] = 0;
+    y = m = d = 0;
+    if (e->info.date.days <= 100000u) {
+        /* civil date from day number, years starting in March */
+        aa_u32 z = n + 306, era = z / 146097, doe = z % 146097;
+        aa_u32 yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        m = (5 * doy + 2) / 153; d = doy - (153 * m + 2) / 5 + 1; m = m < 10 ? m + 3 : m - 9;
+        y = yoe + era * 400 + (m <= 2);
+    }
+    if (e->info.kind == AF_KIND_FILE) sprintf(size, "%llu", e->info.size);
+    else strcpy(size, e->info.kind == AF_KIND_DIR ? "(folder)" : "(link)");
+    utf8names = e->info.enc == AF_ENC_UTF8;
+    name_text(b, sizeof b, e->path);
+    utf8names = 1;
+    printf("%12s %s %04lu-%02lu-%02lu %02lu:%02lu  %s%s\n", size, p, (unsigned long)y, (unsigned long)m, (unsigned long)d,
+           (unsigned long)(e->info.date.mins / 60 % 24), (unsigned long)(e->info.date.mins % 60), b,
+           e->status ? e->status == AF_ST_CHANGED ? "  [changed during backup]" : "  [incomplete]" : "");
+}
+
+static int cmd_list(const char *arg)
+{
+    char dir[AA_FULLPATH];
+    aa_u64 id;
+    struct aa_result r;
+    int e = locate(arg, dir, sizeof dir, &id);
+    if (!e) e = aa_list(&fs, &env, dir, id, show, 0, &r);
+    if (e) return failed(e);
+    clear_progress();
+    printf("%lu files, %lu folders, %lu links, %llu bytes\n", (unsigned long)r.files, (unsigned long)r.dirs,
+           (unsigned long)r.links, r.bytes);
+    header(&r);
+    return r.has_end && !r.defects ? RC_OK : RC_ERROR;
+}
+
+/* The command line is UTF-8, names from the Amiga are ISO-8859-1: select both. */
+static char *selection(const char *s, int latin1)
+{
+    char *u = malloc(strlen(s) + 1), *o = u;
+    if (!u) return 0;
+    if (!latin1) strcpy(u, s);
+    else {
+        for (; *s; s++) {
+            unsigned char c = (unsigned char)*s;
+            if (c < 128) *o++ = *s;
+            else if ((c == 0xC2 || c == 0xC3) && ((unsigned char)s[1] & 0xC0) == 0x80) *o++ = (char)(c << 6 | (*++s & 63));
+            else { free(u); return 0; }
+        }
+        *o = 0;
+    }
+    o = u + strlen(u);
+    while (o > u + 1 && o[-1] == '/') *--o = 0;
+    return u;
+}
+
+static int cmd_extract(const char *arg, struct aa_extract_opt *o)
+{
+    char dir[AA_FULLPATH];
+    struct aa_result r;
+    int e = locate(arg, dir, sizeof dir, &o->id);
+    o->src = dir;
+    if (!e && o->dst) { e = host_mkdirs(o->dst); hfs.rootlen = strlen(o->dst); }
+    if (!e) e = aa_extract(&fs, &env, o, &r);
+    if (e) return failed(e);
+    clear_progress();
+    header(&r);
+    printf("%lu files, %lu folders, %llu bytes %s\n", (unsigned long)r.files, (unsigned long)r.dirs, r.bytes,
+           o->dst ? "restored" : "intact");
+    if (r.skipped) printf("%lu skipped\n", (unsigned long)r.skipped);
+    if (r.failed) printf("%lu could not be created\n", (unsigned long)r.failed);
+    if (r.damaged) printf("%lu DAMAGED\n", (unsigned long)r.damaged);
+    if (r.lost) printf("%lu MISSING\n", (unsigned long)r.lost);
+    if (o->nselect && !r.files && !r.dirs && !r.links && !r.skipped && !r.failed && !r.damaged && !r.lost) {
+        fprintf(stderr, PROG ": no entry matches the given paths\n");
+        return RC_ERROR;
+    }
+    if (!AA_CLEAN(&r)) {
+        printf("The archive is damaged or incomplete, or something could not be written.\n");
+        return RC_ERROR;
+    }
+    if (!o->dst) printf("Archive is intact.\n");
+    return r.warnings || r.skipped ? RC_WARN : RC_OK;
+}
+
+#ifndef AA_EXTRACT_ONLY
+static struct aa_ignore rules;
+static unsigned long strange;                   /* names the Amiga cannot show */
+static const char *source;
+static int (*real_join)(void *, char *, long, const char *, const char *, int);
+
+static size_t characters(const char *s)
+{
+    size_t n = 0;
+    for (; *s; s++) if (((unsigned char)*s & 0xC0) != 0x80) n++;
+    return n;
+}
+
+/* the core builds the source path of exactly those entries that it saves */
+static int checking_join(void *c, char *out, long cap, const char *base, const char *rel, int enc)
+{
+    const char *n = strrchr(rel, '/');
+    n = n ? n + 1 : rel;
+    if (base == source && (utf8_not_latin1(n) || characters(n) > 107) && strange++ < 20)
+        say("name does not fit the Amiga", rel);
+    return real_join(c, out, cap, base, rel, enc);
+}
+
+/* rules may be written in UTF-8 or, on the Amiga, in ISO-8859-1 */
+static int add_rule(const char *s)
+{
+    char *u = malloc(2 * strlen(s) + 1);
+    int e;
+    if (!u) return AA_E_MEMORY;
+    if (utf8_valid(s)) strcpy(u, s); else latin1_utf8(u, s);
+    e = aa_ignore_line(&rules, &env, u, (long)strlen(u));
+    free(u);
+    return e;
+}
+static int load_rules(const char *path)
+{
+    char b[AF_PATHMAX + 8];
+    FILE *f = host_fopen(path, "rb");
+    int e = AA_OK;
+    if (!f) return AA_E_NOTFOUND;
+    while (!e && fgets(b, sizeof b, f)) e = strlen(b) == sizeof b - 1 ? AA_E_LIMIT : add_rule(b);
+    fclose(f);
+    if (!e && !quiet) { fprintf(stderr, "Exclusion rules from "); fprintf(stderr, "%s\n", path); }
+    return e;
+}
+
+static aa_u32 parse_size(const char *s)
+{
+    char *end;
+    unsigned long long v;
+    if (!strcmp(s, "dd")) return 840000;
+    if (!strcmp(s, "720")) return 720000;
+    if (!strcmp(s, "1440")) return 1440000;
+    if (*s < '0' || *s > '9') return 0;
+    v = strtoull(s, &end, 10);
+    if (v > 0x7FFFFFFFu) return 0;
+    if (*end == 'k' || *end == 'K') { v *= 1024; end++; }
+    else if (*end == 'm' || *end == 'M') { v *= 1024 * 1024; end++; }
+    return *end || v < (unsigned long)AF_SEGMIN || v > (unsigned long)AF_SEGMAX ? 0 : (aa_u32)v;
+}
+
+static int cmd_create(struct aa_backup_opt *o, const char *config)
+{
+    char p[AA_FULLPATH];
+    struct aa_result r;
+    int e;
+    if (!host_isdir(o->src)) return failed(AA_E_NOTFOUND);
+    if (config) e = load_rules(config);
+    else {
+        e = fs.join(fs.ctx, p, sizeof p, o->src, "amiarca.cfg", AF_ENC_UTF8);
+        if (!e && (e = load_rules(p)) == AA_E_NOTFOUND) e = AA_OK;
+    }
+    if (!e) e = host_mkdirs(o->dst);
+    if (e) return failed(e);
+    o->ignore = &rules;
+    source = o->src;
+    real_join = fs.join;
+    fs.join = checking_join;
+    e = aa_backup(&fs, &env, o, &r);
+    aa_ignore_free(&rules, &env);
+    clear_progress();
+    if (e) {
+        if (r.has_end) fprintf(stderr, PROG ": the archive was written but could not be verified\n");
+        return failed(e);
+    }
+    header(&r);
+    printf("%lu files, %lu folders, %lu links, %llu bytes, packed %llu\n", (unsigned long)r.files, (unsigned long)r.dirs,
+           (unsigned long)r.links, r.bytes, r.packed);
+    printf(r.verified ? "Archive verified.\n" : "Archive not verified.\n");
+    if (strange) printf("%lu name%s cannot be restored unchanged on the Amiga\n", strange, strange == 1 ? "" : "s");
+    if (r.warnings) printf("%lu entries not or not completely saved\n", (unsigned long)r.warnings);
+    return r.warnings || strange ? RC_WARN : RC_OK;
+}
+#endif
+
+static int run(int ac, char **av)
+{
+    struct aa_extract_opt x;
+    const char *cmd, *metaname = 0, *repname = 0, **pos;
+    int i, n = 0, rc = RC_FAIL, plain = 0;
+#ifndef AA_EXTRACT_ONLY
+    struct aa_backup_opt b;
+    const char *config = 0;
+    int e;
+    memset(&b, 0, sizeof b);
+    b.segsize = 100 * 1024 * 1024; b.blocksize = 65536; b.codec = AF_LZ4;
+#endif
+    memset(&x, 0, sizeof x);
+    hostfs_init(&fs, &hfs);
+    hfs.renamed = renamed;
+    tty = isatty(fileno(stderr)) && isatty(fileno(stdin));
+    if (!tty) asking = 0;
+    if (!(pos = malloc(((size_t)ac + 1) * sizeof *pos))) return RC_FAIL;
+#define OPT(s) (!plain && !strcmp(a, s))
+#define ARG(s) (OPT(s) && (i + 1 < ac || (fprintf(stderr, PROG ": %s needs a value\n", s), exit(RC_FAIL), 0)))
+    for (i = 1; i < ac; i++) {
+        const char *a = av[i];
+        if (plain || a[0] != '-' || !a[1]) pos[n++] = a;
+        else if (OPT("--")) plain = 1;
+        else if (OPT("--help") || OPT("-h")) { free(pos); return usage(0); }
+        else if (OPT("--version")) { puts(PROG " " AA_VERSION " (" AA_DATE ")"); free(pos); return 0; }
+        else if (OPT("--quiet") || OPT("-q")) quiet = 1;
+        else if (OPT("--no-ask")) asking = 0;
+        else if (OPT("--overwrite")) x.overwrite = AA_OVER_REPLACE;
+        else if (OPT("--skip")) x.overwrite = AA_OVER_SKIP;
+        else if (OPT("--keep-damaged")) x.keep_damaged = 1;
+        else if (OPT("--windows-names")) hfs.windows_names = 1;
+        else if (ARG("--metadata")) metaname = av[++i];
+        else if (ARG("--report")) repname = av[++i];
+#ifndef AA_EXTRACT_ONLY
+        else if (OPT("--fast")) { b.codec = AF_LZ4; b.level = 0; }
+        else if (OPT("--thorough")) { b.codec = AF_LZ4; b.level = 1; }
+        else if (OPT("--store")) b.codec = AF_STORE;
+        else if (ARG("--segment-size")) {
+            if (!(b.segsize = parse_size(av[++i]))) { fprintf(stderr, PROG ": invalid segment size\n"); goto end; }
+        } else if (ARG("--block-size")) {
+            b.blocksize = (aa_u32)atoi(av[++i]) * 1024;
+            if (b.blocksize != 16384 && b.blocksize != 32768 && b.blocksize != 65536) {
+                fprintf(stderr, PROG ": block size must be 16, 32 or 64\n"); goto end;
+            }
+        } else if (ARG("--exclude")) { if ((e = add_rule(av[++i])) != AA_OK) { rc = failed(e); goto end; } }
+        else if (ARG("--config")) config = av[++i];
+        else if (OPT("--include-config")) b.save_config = 1;
+        else if (OPT("--short-names")) b.name83 = 1;
+        else if (OPT("--no-verify")) b.no_verify = 1;
+#endif
+        else { fprintf(stderr, PROG ": unknown option %s\n", a); goto end; }
+    }
+    if (n < 2) { rc = usage(RC_FAIL); goto end; }
+    cmd = pos[0];
+    if (repname && !(report = host_fopen(repname, "wb"))) { fprintf(stderr, PROG ": cannot write the report\n"); goto end; }
+    signal(SIGINT, on_signal);
+    signal(SIGTERM, on_signal);
+    if (!strcmp(cmd, "list") && n == 2) rc = cmd_list(pos[1]);
+    else if (!strcmp(cmd, "verify") && n == 2) rc = cmd_extract(pos[1], &x);
+    else if (!strcmp(cmd, "extract") && n >= 3) {
+        x.dst = pos[2];
+        if (n > 3) {
+            char **q = calloc((size_t)(n - 3) * 2, sizeof *q);
+            if (!q) goto end;
+            for (i = 3; i < n; i++) {
+                if ((q[x.nselect] = selection(pos[i], 0)) != 0) x.nselect++;
+                if (!utf8_not_latin1(pos[i]) && (q[x.nselect] = selection(pos[i], 1)) != 0) x.nselect++;
+            }
+            x.select = (const char *const *)q;
+        }
+        if (metaname) {
+            if (!(hfs.meta = host_fopen(metaname, "wb"))) { fprintf(stderr, PROG ": cannot write the metadata file\n"); goto end; }
+            fputs("# path\tprotection\tdays minutes ticks\tuid:gid\tcomment\n", hfs.meta);
+        }
+        rc = cmd_extract(pos[1], &x);
+        if (hfs.meta && fclose(hfs.meta)) { fprintf(stderr, PROG ": metadata file incomplete\n"); rc = RC_FAIL; }
+    }
+#ifndef AA_EXTRACT_ONLY
+    else if (!strcmp(cmd, "create") && n == 3) { b.src = pos[1]; b.dst = pos[2]; rc = cmd_create(&b, config); }
+#endif
+    else rc = usage(RC_FAIL);
+end:
+#ifndef AA_EXTRACT_ONLY
+    aa_ignore_free(&rules, &env);
+#endif
+    for (i = 0; i < x.nselect; i++) free((void *)x.select[i]);
+    free((void *)x.select);
+    if (report && fclose(report)) rc = RC_FAIL;
+    if (fflush(stdout)) rc = RC_FAIL;
+    hostfs_free(&hfs);
+    free(pos);
+    return rc;
+}
+
+int main(int ac, char **av)
+{
+#ifdef _WIN32
+    /* the program works in UTF-8 throughout */
+    int i;
+    wchar_t **w = CommandLineToArgvW(GetCommandLineW(), &ac);
+    if (!w || !(av = calloc((size_t)ac + 1, sizeof *av))) return RC_FAIL;
+    for (i = 0; i < ac; i++) {
+        int n = WideCharToMultiByte(CP_UTF8, 0, w[i], -1, 0, 0, 0, 0);
+        if (!(av[i] = malloc((size_t)n))) return RC_FAIL;
+        WideCharToMultiByte(CP_UTF8, 0, w[i], -1, av[i], n, 0, 0);
+    }
+    SetConsoleOutputCP(CP_UTF8);
+#endif
+    return run(ac, av);
+}

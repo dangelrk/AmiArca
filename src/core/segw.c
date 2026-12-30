@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Ronny Krueger
  *
- * segw.c -- verteilt den Blockstrom auf Segmentdateien. Springt nie zurueck.
+ * segw.c -- distributes the block stream over segment files. Never seeks back.
  */
 #include "core.h"
 
@@ -61,6 +61,7 @@ static int seg_open(struct segw *w)
     put32(h + 44, w->blocksize);
     put32(h + 48, w->segsize);
     put32(h + 52, w->methods);
+    put32(h + 56, w->detail);
     put32(h + 60, aa_crc32(0, h, 60));
     return out(w, h, AF_SEGHEAD);
 }
@@ -89,7 +90,7 @@ int segw_reserve(struct segw *w, aa_u32 n)
     return w->h ? AA_OK : seg_open(w);
 }
 
-/* ganzer Block samt Kopf */
+/* whole block with header */
 int segw_block(struct segw *w, const aa_u8 *p, aa_u32 n, int isend)
 {
     aa_u32 cap = w->segsize - AF_SEGHEAD - AF_SEGFOOT, k;

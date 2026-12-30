@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Ronny Krueger
  *
- * crc32.c -- CRC32 wie ZIP/gzip/PNG. Auf dem Amiga rechnet crc32_68k()
- * (aa_68k.s) wortweise mit bytegedrehtem Zwischenwert.
+ * crc32.c -- CRC32 as in ZIP/gzip/PNG. On the Amiga crc32_68k() (aa_68k.s)
+ * works on words, with the intermediate value byte-swapped.
  */
 #include "core.h"
 
@@ -43,7 +43,7 @@ aa_u32 aa_crc32(aa_u32 crc, const void *q, long n)
     if (n >= 2) {
         long w = n >> 1;
         crc = swab(crc);
-        while (w) {             /* der Schleifenzaehler hat 16 Bit */
+        while (w) {             /* the loop counter has 16 bits */
             long k = w > 32768 ? 32768 : w;
             crc = crc32_68k(crc, p, k, tab2);
             p += k * 2; w -= k;

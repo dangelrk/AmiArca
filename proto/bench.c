@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Ronny Krueger
  *
- * bench.c -- Kompressionsprototyp Phase 1 (Host und Amiga).
- *   bench DATEI BLOCK_KB [VERFAHREN ...]
- * Misst je Verfahren nur die Rechenzeit fuer Packen, Entpacken (samt
- * Vergleich ausserhalb der Zeitmessung) und den angeforderten Speicher.
+ * bench.c -- compression prototype of phase 1 (host and Amiga).
+ *   bench FILE BLOCK_KB [METHOD ...]
+ * Measures only the computing time for packing and unpacking (the
+ * comparison is not timed) and the memory requested.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,7 +82,7 @@ static void crc2init(void)
         tab2[i] = bsw((crctab[i] >> 8) ^ crctab[crctab[i] & 255]);
     }
 }
-static unsigned long acrc(const unsigned char *p, long n)   /* n gerade */
+static unsigned long acrc(const unsigned char *p, long n)   /* n even */
 { return bsw(crc32_68k(0xFFFFFFFFUL, p, n / 2, tab2)) ^ 0xFFFFFFFFUL; }
 #endif
 
@@ -105,11 +105,11 @@ int main(int ac, char **av)
     crc2init();
 #endif
 #ifdef AMIGA
-    printf("frei vor Puffern: %ld\n", (long)AvailMem(MEMF_ANY));
+    printf("free before buffers: %ld\n", (long)AvailMem(MEMF_ANY));
 #endif
     a = malloc(bs); c = malloc(bs + bs / 200 + 64); d = malloc(bs);
-    if (!a || !c || !d) { printf("zu wenig Speicher\n"); return 20; }
-    printf("%-9s %3s %9s %6s %9s %9s %7s\n", "Verfahren", "KB", "Bytes", "%", "pack KB/s", "unp. KB/s", "RAM");
+    if (!a || !c || !d) { printf("not enough memory\n"); return 20; }
+    printf("%-9s %3s %9s %6s %9s %9s %7s\n", "Method", "KB", "Bytes", "%", "pack KB/s", "unp. KB/s", "RAM");
     for (m = 0; m < (int)(sizeof M / sizeof *M); m++) {
         const struct meth *q = &M[m];
         unsigned long tp = 0, tu = 0, t; long in = 0, out = 0, n, r; FILE *f; int bad = 0;
@@ -119,7 +119,7 @@ int main(int ac, char **av)
         mem_peak = 0; work = 0;
         if (q->kind == 3 || q->kind == 7) { mem_peak = ALZ4_WORKSIZE; work = malloc(mem_peak); }
         if (q->kind == 4) { mem_peak = LZ4_sizeofState(); work = malloc(mem_peak); }
-        if (mem_peak && !work) { printf("%s: kein Speicher\n", q->name); fclose(f); continue; }
+        if (mem_peak && !work) { printf("%s: no memory\n", q->name); fclose(f); continue; }
         while ((n = (long)fread(a, 1, bs, f)) > 0) {
             volatile unsigned long x; z_stream z; long cap = n - 1;
             memset(&z, 0, sizeof z); z.zalloc = za; z.zfree = zf;
@@ -132,7 +132,7 @@ int main(int ac, char **av)
             case 3: r = alz4_pack(a, n, c, cap, work); break;
             case 4: r = LZ4_compress_fast_extState(work, (char *)a, (char *)c, (int)n, (int)cap, 1); break;
 #ifdef AMIGA
-            case 6: x = acrc(a, n); tp += t_now() - t; if (x != mycrc(a, n)) { printf("acrc FALSCH\n"); bad = 1; } t = t_now(); break;
+            case 6: x = acrc(a, n); tp += t_now() - t; if (x != mycrc(a, n)) { printf("acrc WRONG\n"); bad = 1; } t = t_now(); break;
             case 7: r = alz4_pack_68k(a, n, c, cap, work); break;
 #endif
             case 5:
@@ -144,7 +144,7 @@ int main(int ac, char **av)
             tp += t_now() - t;
             (void)x;
 #ifdef AMIGA
-            if (q->kind == 7) {     /* bytegleich mit der C-Fassung? */
+            if (q->kind == 7) {     /* same bytes as the C version? */
                 unsigned short *w2 = malloc(ALZ4_WORKSIZE); long r2;
                 if (w2) {
                     r2 = alz4_pack(a, n, d, cap, w2); free(w2);
@@ -172,13 +172,13 @@ int main(int ac, char **av)
                     }
                 }
                 tu += t_now() - t;
-                if (k != n || memcmp(a, d, n)) { printf("%s: ENTPACKEN FALSCH\n", q->name); bad = 1; break; }
+                if (k != n || memcmp(a, d, n)) { printf("%s: UNPACKING WRONG\n", q->name); bad = 1; break; }
             }
         }
         fclose(f); free(work);
-        if (bad) { printf("%s: Fehler\n", q->name); continue; }
+        if (bad) { printf("%s: failed\n", q->name); continue; }
         total = in / 1024;
-        /* KB/s mit einer Nachkommastelle, ohne Fliesskomma */
+        /* KB/s with one decimal, without floating point */
         {
             unsigned long p10 = tp ? (unsigned long)(((unsigned long long)total * 10 * hz) / tp) : 0;
             unsigned long u10 = tu ? (unsigned long)(((unsigned long long)total * 10 * hz) / tu) : 0;

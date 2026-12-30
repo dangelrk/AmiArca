@@ -1,28 +1,38 @@
 # AmiArca
 
-*AmiArca is a small, file-based backup program for AmigaOS (68000, 1 MB RAM)
-with a documented, platform-independent archive format and an extractor for
-Windows, macOS and Linux. The documentation is in German.*
+A small, file-based backup program for AmigaOS (68000, 1 MB RAM) with a
+documented, platform-independent archive format, and command line tools for
+Windows, macOS and Linux.
 
-> **Status:** Phase 2 (portabler Archivkern mit Tests). Es gibt noch kein
-> benutzbares Programm. `make help` zeigt die Build- und Testziele.
+> **Status:** the archive core and the PC tools work (phase 3). The Amiga
+> program does not exist yet (phase 4).
 
-AmiArca sichert eine Amiga-Partition oder ein beliebiges Verzeichnis in ein
-komprimiertes Archiv aus Segmentdateien (`.arca`) und stellt es wieder her,
-mit Protection-Bits, Dateikommentaren und Datumsangaben. Die Archive lassen
-sich auch auf dem PC prüfen und auspacken.
+AmiArca saves an Amiga partition or any folder into an archive made of segment
+files (`.arca`) and restores it, including protection bits, file comments and
+dates. Damaged archives are read as far as possible: a broken disk only costs
+the files that are on it, and any segment is a valid starting point.
 
-| Dokument | Inhalt |
+```sh
+make host
+bin/host/amiarca create --segment-size dd MyFolder Backup
+bin/host/amiarca list Backup
+bin/host/amiarca extract Backup/backup_0003.arca Restored
+```
+
+`amiarca --help` lists all options. `amiarca-extract` is the same program
+without `create`.
+
+| Document | Contents |
 |---|---|
-| [AmiArca_Claude_Code_Anweisung.md](AmiArca_Claude_Code_Anweisung.md) | Entwicklungsauftrag (Anforderungen) |
-| [docs/PLAN.md](docs/PLAN.md) | Entwicklungsplan: Architektur, Formatentwurf, Phasen, offene Punkte |
-| [docs/archive-format.md](docs/archive-format.md) | Archivformat, Version 1 |
-| [docs/architecture.md](docs/architecture.md) | Aufbau des Programms |
-| [docs/decisions.md](docs/decisions.md) | Entscheidungen und Messwerte |
+| [docs/archive-format.md](docs/archive-format.md) | archive format, version 1 |
+| [docs/architecture.md](docs/architecture.md) | structure of the program, rules for the Amiga part |
+| [docs/building.md](docs/building.md) | building and testing |
+| [docs/PLAN.md](docs/PLAN.md) | development plan |
+| [docs/decisions.md](docs/decisions.md) | decisions and measurements |
+| [AmiArca_Claude_Code_Anweisung.md](AmiArca_Claude_Code_Anweisung.md) | original requirements (German) |
 
-## Lizenz
+## License
 
-Copyright (C) 2026 Ronny Krueger, lizenziert unter der GNU General Public
-License, Version 3 oder (nach Wahl) jeder späteren Version
-(`GPL-3.0-or-later`), siehe [LICENSE](LICENSE). Das Programm wird ohne jede
-Gewährleistung bereitgestellt.
+Copyright (C) 2026 Ronny Krueger, licensed under the GNU General Public License,
+version 3 or (at your option) any later version (`GPL-3.0-or-later`), see
+[LICENSE](LICENSE). This program comes without any warranty.

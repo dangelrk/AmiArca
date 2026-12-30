@@ -1,249 +1,262 @@
-# AmiArca-Archivformat
+# AmiArca archive format
 
-**Formatversion 1**, festgelegt am 30.12.2026. Änderungen, die ein Leser dieser
-Version nicht versteht, brauchen eine neue Versionsnummer (Abschnitt 12).
+**Format version 1**, released on 2026-12-30. Changes that a reader of this
+version would not understand need a new version number (section 12).
 
-## 1. Grundregeln
+## 1. Basic rules
 
-- Alle Zahlen sind vorzeichenlos und **Big-Endian**: `u8`, `u16`, `u32`, `u64`.
-  Es gibt keine Füllbytes außer den genannten.
-- Reservierte Felder schreibt man als 0; Leser ignorieren sie.
-- **CRC32** ist die von ZIP, gzip und PNG: Polynom `0xEDB88320` (gespiegelt),
-  Startwert und Schluss-XOR `0xFFFFFFFF`. Prüfwert für `"123456789"`:
+- All numbers are unsigned and **big endian**: `u8`, `u16`, `u32`, `u64`. There
+  are no padding bytes except where stated.
+- Reserved fields are written as 0; readers ignore them.
+- **CRC32** is the one of ZIP, gzip and PNG: polynomial `0xEDB88320` (reflected),
+  start value and final XOR `0xFFFFFFFF`. Check value for `"123456789"`:
   `0xCBF43926`.
-- „Position“ meint immer ein Byte im **Blockstrom**, ab 0.
-- Zahlen in den Tabellen sind dezimal, sofern nicht `0x` davorsteht.
+- "Position" always means a byte in the **block stream**, starting at 0.
+- Numbers in the tables are decimal unless they start with `0x`.
 
-## 2. Aufbau
+## 2. Structure
 
 ```text
-Datensätze (Ordner, Datei, Inhalt ...)
-  -> Blöcke: 1..Blockgröße Byte roh, einzeln gepackt
-    -> Blockstrom: Datenblöcke, Katalogblöcke, Endeblock hintereinander
-      -> Segmente: Kopf + Stück des Blockstroms + Fuß
+records (folder, file, content ...)
+  -> blocks: 1..block size bytes raw, packed one by one
+    -> block stream: data blocks, catalog blocks, end block in a row
+      -> segments: header + piece of the block stream + footer
 ```
 
-1. Ein **Block** darf über Segmentgrenzen laufen, der Endeblock nicht.
-2. Ein **Datensatz** läuft nie über eine Blockgrenze. Passt er nicht mehr, wird
-   der Block vorzeitig abgeschlossen; große Dateien werden auf viele
-   Inhaltssätze verteilt. Jeder Block beginnt also mit einem Datensatz, und
-   jeder unbeschädigte Block lässt sich ohne seine Nachbarn auswerten.
+1. A **block** may cross segment limits, the end block may not.
+2. A **record** never crosses a block limit. If it does not fit, the block is
+   closed early; large files are spread over many content records. So every block
+   begins with a record, and every intact block can be read without its
+   neighbours.
+3. No segment is needed to read another one. A reader can start with any of them.
 
 ## 3. Segment
 
-Datei aus Kopf (64 Byte), Nutzdaten und Fuß (16 Byte). Die gesamte Datei
-einschließlich Kopf und Fuß ist nie größer als die eingestellte Segmentgröße.
+A file made of header (64 bytes), payload and footer (16 bytes). The whole file
+including header and footer is never larger than the chosen segment size.
 
-### Kopf
+### Header
 
-| Ab | Typ | Feld |
+| At | Type | Field |
 |---|---|---|
-| 0 | 8 Byte | Kennung `AmiArca` und `0x1A` |
-| 8 | u16 | Formatversion = 1 |
-| 10 | u16 | Kopflänge = 64 |
-| 12 | u32 | kritische Merkmale; unbekanntes Bit: Archiv ablehnen |
-| 16 | u32 | optionale Merkmale; unbekanntes Bit: ignorieren |
-| 20 | u64 | Archiv-ID, in allen Segmenten gleich, nicht 0 |
-| 28 | u32 | Segmentnummer, ab 1 |
-| 32 | u64 | Position des ersten Nutzdatenbytes |
-| 40 | u32 | Abstand vom Beginn der Nutzdaten zum ersten Blockkopf, der in diesem Segment beginnt. `0xFFFFFFFF` oder ein Wert ab der Nutzdatenlänge = keiner |
-| 44 | u32 | Blockgröße: 16384, 32768 oder 65536 |
-| 48 | u32 | eingestellte Segmentgröße |
-| 52 | u32 | benutzte Verfahren: Bit n = Verfahren n kann vorkommen |
-| 56 | u32 | reserviert |
-| 60 | u32 | CRC32 über Byte 0–59 |
+| 0 | 8 bytes | magic `AmiArca` and `0x1A` |
+| 8 | u16 | format version = 1 |
+| 10 | u16 | header length = 64 |
+| 12 | u32 | critical features; unknown bit: reject the archive |
+| 16 | u32 | optional features; unknown bit: ignore |
+| 20 | u64 | archive ID, the same in all segments, not 0 |
+| 28 | u32 | segment number, from 1 |
+| 32 | u64 | position of the first payload byte |
+| 40 | u32 | distance from the start of the payload to the first block header that begins in this segment. `0xFFFFFFFF` or a value not below the payload length = none |
+| 44 | u32 | block size: 16384, 32768 or 65536 |
+| 48 | u32 | chosen segment size |
+| 52 | u32 | methods in use: bit n = method n may occur |
+| 56 | u32 | setting of the method, see below |
+| 60 | u32 | CRC32 of bytes 0-59 |
 
-### Fuß (die letzten 16 Byte der Datei)
+**Compression in the header:** the fields at 52 and 56 tell in every segment how
+the archive was packed. The setting is the level for method 1 (0 fast, 1
+thorough) and method 4 (efficiency), and four ASCII characters for method 3 (XPK
+module, such as `NUKE`). If no method above 0 is in use, it is 0. The setting is
+for display only; a reader does not need it for unpacking.
 
-| Ab | Typ | Feld |
+### Footer (the last 16 bytes of the file)
+
+| At | Type | Field |
 |---|---|---|
-| 0 | 4 Byte | Kennung `AAsf` |
-| 4 | u32 | Länge der Nutzdaten |
-| 8 | u32 | Bit 0: letztes Segment; übrige Bits 0 |
-| 12 | u32 | CRC32 über die ganze Datei ohne diese letzten 4 Byte |
+| 0 | 4 bytes | magic `AAsf` |
+| 4 | u32 | length of the payload |
+| 8 | u32 | bit 0: last segment; other bits 0 |
+| 12 | u32 | CRC32 of the whole file without these last 4 bytes |
 
-Dateigröße = 64 + Nutzdaten + 16. Segmente dürfen kürzer sein als die
-eingestellte Größe. Maßgeblich für die Lage ist allein die Position im Kopf;
-bei lückenlosen Segmenten gilt: Position + Nutzdatenlänge = Position des
-nächsten.
+File size = 64 + payload + 16. Segments may be shorter than the chosen size. Only
+the position in the header decides where a segment belongs; without gaps,
+position + payload length = position of the next one.
 
-**Dateinamen** haben für das Lesen keine Bedeutung. Üblich sind
-`backup_0001.arca` und auf Wunsch `ARCA0001.ACA`; ab 10000 wächst die Nummer
-auf fünf Stellen (nicht bei 8.3-Namen, dort ist bei 9999 Schluss).
+**File names** have no meaning for reading. Usual are `backup_0001.arca` and, on
+request, `ARCA0001.ACA`; from 10000 on the number grows to five digits (not for
+8.3 names, which end at 9999).
 
 ## 4. Block
 
-Kopf (32 Byte), dann die gespeicherten Daten.
+Header (32 bytes), then the stored data.
 
-| Ab | Typ | Feld |
+| At | Type | Field |
 |---|---|---|
-| 0 | 4 Byte | Kennung `AAbk` |
-| 4 | u8 | Art: 1 Daten, 2 Katalog, 3 Ende; unbekannt ab 128: überspringen, sonst ablehnen |
-| 5 | u8 | Verfahren: 0 keines, 1 LZ4, 3 XPK; 2 vorgemerkt (Deflate), übrige bis 31 frei |
-| 6 | u16 | Merkmale = 0; sonst ablehnen |
-| 8 | u32 | laufende Nummer über alle Blöcke, ab 0 |
-| 12 | u32 | Rohlänge, 1 bis Blockgröße |
-| 16 | u32 | gespeicherte Länge, 1 bis Rohlänge |
-| 20 | u32 | untere 32 Bit der Archiv-ID |
-| 24 | u32 | CRC32 der **Rohdaten** |
-| 28 | u32 | CRC32 über Byte 0–27 |
+| 0 | 4 bytes | magic `AAbk` |
+| 4 | u8 | kind: 1 data, 2 catalog, 3 end; unknown from 128: skip, else reject |
+| 5 | u8 | method, see below |
+| 6 | u16 | features = 0; else reject |
+| 8 | u32 | running number over all blocks, from 0 |
+| 12 | u32 | raw length, 1 to block size |
+| 16 | u32 | stored length, 1 to raw length |
+| 20 | u32 | low 32 bits of the archive ID |
+| 24 | u32 | CRC32 of the **raw data** |
+| 28 | u32 | CRC32 of bytes 0-27 |
 
-Die Archiv-ID im Blockkopf verhindert, dass die Suche nach einem Schaden in den
-Blöcken eines *mitgesicherten* AmiArca-Archivs landet.
+The archive ID in the block header keeps the search after damage from ending up in
+the blocks of an AmiArca archive that was itself *saved* as a file.
 
-- **Verfahren 0:** gespeicherte Länge = Rohlänge.
-- **Verfahren 1:** ein einzelner Block im LZ4-Blockformat, ohne LZ4-Rahmen und
-  ohne Bezug auf frühere Blöcke.
-- **Verfahren 3 (nur Amiga):** `u32` CRC32 über alle folgenden gespeicherten Bytes,
-  dann ein vollständiger XPK-Datenstrom (`XPKF`), wie ihn `xpkmaster.library` für
-  diesen einen Block liefert. Er nennt das benutzte XPK-Modul selbst (zum Beispiel
-  `NUKE`, `SQSH` oder `PWPK` für PowerPacker). Die CRC32 **muss** vor dem Entpacken
-  stimmen, weil XPK-Module defekte Daten nicht zuverlässig abfangen. Zum Entpacken
-  sind `xpkmaster.library` und dasselbe Modul nötig.
-- Wird ein Block durch Packen nicht kleiner, **muss** Verfahren 0 benutzt
-  werden. In einem Archiv dürfen alle Verfahren gemischt vorkommen.
-- Beim Entpacken muss genau die Rohlänge herauskommen und die CRC32 stimmen.
-- **Jeder Leser muss die Verfahren 0 und 1 und alle Blockgrößen beherrschen.**
+| Method | Meaning | Readable on |
+|---|---|---|
+| 0 | stored, stored length = raw length | everywhere |
+| 1 | one block in LZ4 block format, without LZ4 frame and without reference to earlier blocks | everywhere |
+| 2 | reserved (Deflate) | - |
+| 3 | XPK | Amiga with `xpkmaster.library` and the same module |
+| 4 | PowerPacker | Amiga with `powerpacker.library` |
+| 5-31 | free | - |
 
-**Weitere Verfahren** können später eine Nummer bekommen, ohne dass sich das
-übrige Format ändert. Ein Leser, der eines nicht kennt, sagt das schon beim
-Öffnen (Segmentkopf, Feld „benutzte Verfahren“), behandelt die betroffenen Blöcke
-wie defekte und entpackt alles andere. Für jedes neue Verfahren gilt: Blöcke
-bleiben unabhängig voneinander, die Rohlänge bleibt höchstens 64 KB, und der
-Speicherbedarf beim Entpacken wird hier angegeben.
+- **Methods 3 and 4** store a `u32` CRC32 of all following stored bytes first. It
+  **must** be checked before unpacking, because these packers do not reliably
+  survive damaged data.
+  - Method 3: then a complete XPK stream (`XPKF`) for this one block. It names
+    the module itself.
+  - Method 4: then a complete PowerPacker file (`PP20`), not encrypted.
+- If packing does not make a block smaller, method 0 **must** be used. All methods
+  may occur mixed in one archive.
+- Unpacking must give exactly the raw length, and the CRC32 must match.
+- **Every reader must support methods 0 and 1 and all block sizes.**
 
-## 5. Datensätze in Datenblöcken
+**Further methods** can get a number later without changing the rest of the
+format. A reader that does not know one can tell from the segment header, treats
+the blocks concerned like damaged ones and unpacks everything else. For every new
+method: blocks stay independent of each other, the raw length stays at most
+64 KB, and the memory needed for unpacking is stated here.
 
-Jeder Satz hat einen Kopf von 12 Byte:
+## 5. Records in data blocks
 
-| Ab | Typ | Feld |
+Every record has a header of 12 bytes:
+
+| At | Type | Field |
 |---|---|---|
 | 0 | u8 | `0xAA` |
-| 1 | u8 | Satzart; unbekannt ab 128: überspringen, sonst ablehnen |
-| 2 | u16 | reserviert |
-| 4 | u32 | Eintragsnummer: 0 für Archivangaben, sonst ab 1 fortlaufend |
-| 8 | u32 | Länge des Satzinhalts ohne diesen Kopf |
+| 1 | u8 | kind of record; unknown from 128: skip, else reject |
+| 2 | u16 | reserved |
+| 4 | u32 | entry number: 0 for archive information, else counting from 1 |
+| 8 | u32 | length of the record without this header |
 
-### Satzart 1: Archivangaben
+### Record 1: archive information
 
-Erster Satz des Archivs, genau einmal. Inhalt: Zusatzfelder (siehe unten), alle
-freiwillig: Programmname und -version, Quellpfad (nur zur Information) und Datum.
+First record of the archive, exactly once. Contents: extra fields (see below), all
+optional: program name and version, source path (information only) and date.
 
-### Satzart 2: Eintrag
+### Record 2: entry
 
-| Ab | Typ | Feld |
+| At | Type | Field |
 |---|---|---|
-| 0 | u8 | 1 Datei, 2 Ordner, 3 Softlink |
-| 1 | u8 | Kodierung des Pfads: 0 Amiga-Bytes, 1 UTF-8 (NFC) |
-| 2 | u16 | Länge des Pfads |
-| 4 | u32 | Protection-Bits wie `fib_Protection` |
-| 8 | u32 | Datum: Tage seit 1.1.1978 |
-| 12 | u32 | Minuten seit Mitternacht |
-| 16 | u32 | Ticks (1/50 s) in der Minute |
-| 20 | u64 | erwartete Größe; Ordner und Links 0 |
-| 28 | Bytes | Pfad, danach Zusatzfelder bis zum Satzende |
+| 0 | u8 | 1 file, 2 folder, 3 soft link |
+| 1 | u8 | encoding of the path: 0 Amiga bytes, 1 UTF-8 (NFC) |
+| 2 | u16 | length of the path |
+| 4 | u32 | protection bits as in `fib_Protection`, unchanged |
+| 8 | u32 | date: days since 1978-01-01 |
+| 12 | u32 | minutes since midnight |
+| 16 | u32 | ticks (1/50 s) within the minute |
+| 20 | u64 | expected size; 0 for folders and links |
+| 28 | bytes | path, then extra fields up to the end of the record |
 
-Das Datum ist Ortszeit ohne Zeitzone, wie auf dem Amiga üblich. „Amiga-Bytes“
-sind die unveränderten Bytes des Dateisystems; angezeigt werden sie als
-ISO-8859-1.
+In the protection bits, a set bit 0-3 (`d`, `e`, `w`, `r`) means *forbidden*, a set
+bit 4-7 (`a`, `p`, `s`, `h`) means *set*.
 
-Einträge stehen in Tiefensuche: zuerst der Ordner, dann alles darin, ohne
-fremde Einträge dazwischen. Der Quellordner selbst wird nicht gespeichert. Leere
-Ordner sind gewöhnliche Ordner ohne Inhalt. Nach einem Ordner oder Softlink
-folgt kein Inhalts- oder Abschlusssatz.
+The date is local time without a time zone, as usual on the Amiga. "Amiga bytes"
+are the unchanged bytes of the file system; they are displayed as ISO-8859-1.
 
-### Satzart 3: Inhalt
+Entries come depth first: the folder, then everything in it, with no other
+entries in between. The source folder itself is not stored. Empty folders are
+normal folders without contents. No content or end record follows a folder or a
+soft link.
 
-| Ab | Typ | Feld |
+### Record 3: content
+
+| At | Type | Field |
 |---|---|---|
-| 0 | u64 | Stelle in der Datei |
-| 8 | Bytes | 1 oder mehr Datenbytes |
+| 0 | u64 | offset in the file |
+| 8 | bytes | 1 or more bytes of data |
 
-Die Sätze einer Datei folgen lückenlos und aufsteigend aufeinander. Fehlt
-durch Beschädigung einer, zeigt die Stelle des nächsten die Lücke.
+The records of a file follow each other in ascending order without gaps. If one is
+missing because of damage, the offset of the next one shows the gap.
 
-### Satzart 4: Abschluss einer Datei
+### Record 4: end of a file
 
-Auch bei leeren Dateien vorhanden.
+Present for empty files too.
 
-| Ab | Typ | Feld |
+| At | Type | Field |
 |---|---|---|
-| 0 | u64 | tatsächlich gespeicherte Größe |
-| 8 | u32 | Zustand: 0 in Ordnung, 1 während des Lesens geändert, 2 Lesefehler (unvollständig), 3 nicht lesbar (kein Inhalt) |
+| 0 | u64 | size actually stored |
+| 8 | u32 | status: 0 fine, 1 changed while being read, 2 read error (incomplete), 3 not readable (no contents) |
 
-Eine Datei ist nur dann vollständig, wenn Eintrag, alle Inhaltssätze ohne Lücke
-und der Abschluss mit passender Größe vorliegen. Eine eigene Datei-Prüfsumme gibt
-es nicht, weil jedes Byte schon durch die CRC32 der Rohdaten geschützt ist.
+A file is complete only if the entry, all content records without a gap and the
+end record with the matching size are present. There is no checksum per file,
+because every byte is already covered by the CRC32 of the raw data.
 
-### Zusatzfelder
+### Extra fields
 
-`u16` Kennung, `u16` Länge, Daten. Ist Bit 15 der Kennung gesetzt und das Feld
-unbekannt, wird es übersprungen, sonst wird der Eintrag als nicht lesbar
-gemeldet.
+`u16` ID, `u16` length, data. If bit 15 of the ID is set and the field is unknown,
+it is skipped; otherwise the entry is reported as not readable.
 
-| Kennung | Inhalt |
+| ID | Contents |
 |---|---|
-| 0x0001 | Zielpfad eines Softlinks (Pflicht bei Art 3) |
-| 0x8001 | Kommentar, Amiga-Bytes ohne Nullbyte |
-| 0x8002 | Besitzer: u16 UID, u16 GID |
-| 0x8010 | Programmname und -version, ASCII |
-| 0x8011 | Quellpfad, Amiga-Bytes oder UTF-8 |
-| 0x8012 | Beginn des Backups: drei u32 wie im Eintrag |
+| 0x0001 | target path of a soft link (required for kind 3) |
+| 0x8001 | comment, Amiga bytes without a zero byte |
+| 0x8002 | owner: u16 UID, u16 GID |
+| 0x8003 | Unix permissions: u16, lower 9 bits only; from PCs only |
+| 0x8010 | program name and version, ASCII |
+| 0x8011 | source path, Amiga bytes or UTF-8 |
+| 0x8012 | start of the backup: three u32 as in the entry |
 
-## 6. Katalogblöcke
+## 6. Catalog blocks
 
-Folgen auf die Datenblöcke. Sie enthalten je Eintrag einen Satz der Art 16 in
-derselben Reihenfolge und mit derselben Eintragsnummer.
+They follow the data blocks. For every entry they hold one record of kind 16, in
+the same order and with the same entry number.
 
-| Ab | Typ | Feld |
+| At | Type | Field |
 |---|---|---|
-| 0 | u64 | Position des Kopfs des Blocks, in dem der Eintrag beginnt |
-| 8 | u32 | Abstand des Eintragssatzes in den Rohdaten |
-| 12 | u32 | Zustand wie im Abschluss; Ordner und Links 0 |
-| 16 | u64 | gespeicherte Größe |
-| 24 | u32 | Protection-Bits |
-| 28 | 3 × u32 | Datum |
-| 40 | u8 | Art |
-| 41 | u8 | Kodierung |
-| 42 | u16 | Länge des Pfads |
-| 44 | Bytes | Pfad |
+| 0 | u64 | position of the header of the block in which the entry begins |
+| 8 | u32 | offset of the entry record in the raw data |
+| 12 | u32 | status as in the end record; 0 for folders and links |
+| 16 | u64 | stored size |
+| 24 | u32 | protection bits |
+| 28 | 3 x u32 | date |
+| 40 | u8 | kind |
+| 41 | u8 | encoding |
+| 42 | u16 | length of the path |
+| 44 | bytes | path |
 
-Der Katalog dient dem Auflisten, dem Einzel-Restore und dem Benennen verlorener
-Dateien. Bei Widersprüchen gelten die Datenblöcke.
+The catalog serves for listing, for restoring single files and for naming lost
+files. If it contradicts the data blocks, the data blocks count.
 
-## 7. Endeblock
+## 7. End block
 
-Letzter Block, Art 3, Verfahren 0, Rohlänge 64. Er liegt vollständig in einem
-Segment, direkt vor dessen Fuß. Reicht der Platz nicht (96 Byte), wird das
-Segment kürzer abgeschlossen und ein neues begonnen.
+Last block, kind 3, method 0, raw length 64. It lies completely in one segment,
+directly before its footer. If there is not enough room (96 bytes), the segment is
+closed early and a new one begun.
 
-| Ab | Typ | Feld |
+| At | Type | Field |
 |---|---|---|
-| 0 | u64 | Position des ersten Katalogblocks |
-| 8 | u64 | Länge aller Katalogblöcke mit Köpfen |
-| 16 | u32 | Anzahl Katalogblöcke |
-| 20 | u32 | Anzahl Datenblöcke |
-| 24 | u32 | Anzahl Einträge |
-| 28 | u32 | Anzahl Segmente |
-| 32 | u64 | Gesamtlänge des Blockstroms einschließlich Endeblock |
-| 40 | u64 | Summe der gespeicherten Dateigrößen |
-| 48 | u32 | Anzahl Einträge mit Zustand ungleich 0 |
-| 52 | 3 × u32 | Ende des Backups (Datum) |
+| 0 | u64 | position of the first catalog block |
+| 8 | u64 | length of all catalog blocks with headers |
+| 16 | u32 | number of catalog blocks |
+| 20 | u32 | number of data blocks |
+| 24 | u32 | number of entries |
+| 28 | u32 | number of segments |
+| 32 | u64 | total length of the block stream including the end block |
+| 40 | u64 | sum of the stored file sizes |
+| 48 | u32 | number of entries that were not or not completely saved |
+| 52 | 3 x u32 | end of the backup (date) |
 
-Der Leser findet ihn über den Fuß: Kennzeichen „letztes Segment“, dann 96 Byte
-vor dem Fuß.
+The reader finds it through the footer: flag "last segment", then 96 bytes before
+the footer.
 
 ## 8. `backup.info`
 
-ASCII-Textdatei neben den Segmenten, Zeilenende `0x0A`. Sie entsteht erst nach
-erfolgreicher Prüfung des fertigen Archivs. Zum Lesen des Archivs ist sie nicht
-nötig.
+ASCII text file next to the segments, line end `0x0A`. It is created only after the
+finished archive has been verified. It is not needed for reading the archive.
 
 ```text
 AmiArca-Info 1
 id=0123456789ABCDEF
 program=AmiArca 0.1
 date=2026-12-30 18:00:00
+compression=lz4 fast
 entries=1915
 errors=0
 segments=2
@@ -252,86 +265,91 @@ segment=2 311204 5E6F7081 backup_0002.arca
 crc=90ABCDEF
 ```
 
-Je Segment: Nummer, Dateigröße, CRC32 aus dem Fuß, Name. `crc` ist die CRC32
-aller vorangehenden Bytes der Datei. Unbekannte Zeilen werden ignoriert.
+For each segment: number, file size, CRC32 from the footer, name. `crc` is the
+CRC32 of all preceding bytes of the file. Unknown lines are ignored.
 
-| Befund | Bedeutung |
+| Finding | Meaning |
 |---|---|
-| kein Endeblock | unvollständig, Vorhandenes ist trotzdem entpackbar |
-| Endeblock, keine passende `backup.info` | vollständig geschrieben, Prüfung nicht belegt |
-| `backup.info` mit gleicher ID | vollständig und nach dem Schreiben geprüft |
+| no end block | incomplete, but what is there can be unpacked |
+| end block, no matching `backup.info` | completely written, no proof of verification |
+| `backup.info` with the same ID | complete and verified after writing |
 
-## 9. Grenzwerte
+## 9. Limits
 
-Leser prüfen sie, **bevor** sie Speicher anfordern oder einer Länge folgen.
+Readers check them **before** they request memory or follow a length.
 
-| Größe | Höchstwert |
+| Item | Maximum |
 |---|---|
-| Rohlänge eines Blocks | Blockgröße des Archivs, nie über 65536 |
-| Satz außer Inhalt, mit Kopf | 4096 |
-| Pfad | 1024 Byte |
-| Pfadteil | 255 Byte (Amiga: 107) |
-| Tiefe | 64 Ebenen |
-| Kommentar | 255 Byte (Amiga: 79) |
-| Zielpfad eines Links | 1024 Byte |
-| Segmentgröße | 1024 bis 2147483647 |
-| Segmente | 65535 |
-| Einträge | 4294967294 |
+| raw length of a block | block size of the archive, never above 65536 |
+| record except content, with header | 4096 |
+| path | 2048 bytes |
+| part of a path | 255 bytes (Amiga: 107) |
+| depth | 128 levels |
+| comment | 255 bytes (Amiga: 79) |
+| target path of a link | 1024 bytes |
+| segment size | 1024 to 2147483647 |
+| segments | 65535 |
+| entries | 4294967294 |
 
-Was auf dem Zielsystem nicht darstellbar ist (Namenslänge, Dateigröße), meldet
-das Programm; es kürzt nie stillschweigend.
+If the target system cannot store something (length of a name, file size), the
+program says so; it never cuts anything off silently.
 
-## 10. Pfade und Sicherheit
+## 10. Paths and security
 
-Pfade sind relativ, Trenner ist `/`, ohne `/` am Ende. Ein Leser **muss**
-Einträge ablehnen, deren Pfad
+Paths are relative, the separator is `/`, with no `/` at the end. A reader **must**
+reject entries whose path
 
-- leer ist, mit `/` beginnt oder endet oder `//` enthält,
-- einen Teil `.` oder `..` hat,
-- ein Nullbyte, `:` oder ein Steuerzeichen (0–31, 127) enthält,
-- unterhalb eines Softlinks oder einer Datei desselben Archivs liegt.
+- is empty, begins or ends with `/` or contains `//`,
+- has a part `.` or `..`,
+- contains a zero byte, `:` or a control character (0-31, 127).
 
-Unter AmigaDOS bedeuten `/` am Anfang und `//` „übergeordneter Ordner“, `:`
-trennt Laufwerke ab. Auf Windows werden zusätzlich `\` und die dort unzulässigen
-Zeichen und Namen ersetzt, unter Unix nichts weiter. Softlinks legt der Leser
-zuletzt an, auf dem PC gar nicht. Vor dem Schreiben prüft er, dass auch im Ziel
-kein Link auf dem Weg liegt.
+Before writing, a reader checks that no link and no file is in the way in the
+target, so nothing can be written through a link. It creates soft links last, and
+not at all on PCs.
 
-Prüfsummen schützen vor Defekten, nicht vor absichtlicher Veränderung.
+Under AmigaDOS a leading `/` and `//` mean "parent folder", and `:` separates
+volumes. On Windows `\` and the characters and names forbidden there are replaced
+as well.
 
-## 11. Lesen beschädigter Archive
+Checksums protect against defects, not against deliberate changes.
 
-1. Segmente am Kopf erkennen, nach Archiv-ID und Nummer ordnen. Fremde und
-   doppelte melden.
-2. Den Blockstrom der Reihe nach lesen. Stimmt die CRC32 eines Blockkopfs,
-   ist auch seine Länge vertrauenswürdig: Bei defekten **Daten** geht es
-   direkt hinter dem Block weiter.
-3. Bei defektem **Blockkopf** oder fehlendem Segment: ab der nächsten bekannten
-   Stelle Byte für Byte nach der Kennung `AAbk` suchen. Ein Treffer gilt nur mit
-   richtiger Kopf-CRC32 und Archiv-ID. Der Abstand im Segmentkopf nennt
-   den ersten Blockanfang eines Segments direkt.
-4. Im nächsten heilen Block beginnt sofort ein Satz. Inhaltssätze einer Datei,
-   deren Eintrag verloren ging, werden über Eintragsnummer und Katalog
-   zugeordnet, sonst verworfen und gezählt.
-5. Lücken in den Eintragsnummern zeigen, wie viele Einträge fehlen; ihre Namen
-   stehen im Katalog.
+## 11. Reading damaged archives
 
-Ein defekter Block kostet somit nur die Dateien, die ganz oder teilweise in
-ihm liegen; ein fehlendes Segment die, deren Blöcke es berührt.
+1. Recognize segments by their header, sort them by archive ID and number. Report
+   foreign and duplicate ones. Any segment of the archive will do as a start.
+2. If the header of a segment is damaged but its footer is fine, its place can be
+   recovered: for the last segment from the end block (total length minus
+   payload length), for any other one if it fills the gap between its neighbours
+   exactly. Its blocks are checked on their own anyway.
+3. Read the block stream in order. If the CRC32 of a block header is correct, its
+   length can be trusted too: after damaged **data**, continue right behind the
+   block.
+4. After a damaged **block header** or a missing segment, search byte by byte for
+   the magic `AAbk` from the next known position. A hit counts only with the
+   correct header CRC32 and archive ID. The distance in the segment header names
+   the first block of a segment directly.
+5. In the next intact block a record begins at once. Content records of a file
+   whose entry was lost are assigned through entry number and catalog, otherwise
+   dropped.
+6. Entries of the catalog that did not appear are missing and are reported by
+   name.
 
-## 12. Versionen
+A damaged block therefore costs only the files that lie wholly or partly in it; a
+missing segment costs those whose blocks it touches.
 
-- Ein Leser lehnt unbekannte Formatversionen und unbekannte kritische Merkmale
-  mit klarer Meldung ab.
-- Erweiterungen, die alte Leser gefahrlos übergehen können, bekommen Kennungen
-  im optionalen Bereich und keine neue Version.
-- Jede Änderung mit neuer Version braucht neue Golden-Archive; die alten
-  bleiben in den Tests.
+## 12. Versions
 
-## 13. Beispiel
+- A reader rejects unknown format versions and unknown critical features with a
+  clear message.
+- Extensions that old readers can safely ignore get IDs in the optional range and
+  no new version.
+- Every change with a new version needs new golden archives; the old ones stay in
+  the tests.
 
-Ein leerer Ordner `Leer` und die Datei `Hallo` (13 Byte, Kommentar `Gruß`),
-unkomprimiert, Blockgröße 65536, Datum 30.12.2026 18:00. Erzeugt mit
+## 13. Example
+
+An empty folder `Empty` and the file `Hello` (13 bytes, comment `Grüße`),
+uncompressed, block size 65536, date 2026-12-30 18:00. Made with
 `python3 tools/arca_spec.py example`.
 
 ```text
@@ -339,48 +357,48 @@ unkomprimiert, Blockgröße 65536, Datum 30.12.2026 18:00. Erzeugt mit
 0010  00 00 00 00 01 23 45 67 89 AB CD EF 00 00 00 01  .....#Eg........
 0020  00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00  ................
 0030  00 0C D1 40 00 00 00 01 00 00 00 00 04 EE 0C D0  ...@............
-0040  41 41 62 6B 01 00 00 00 00 00 00 00 00 00 00 A6  AAbk............
-0050  00 00 00 A6 89 AB CD EF B3 C8 BF E9 ED 85 B4 84  ................
+0040  41 41 62 6B 01 00 00 00 00 00 00 00 00 00 00 A8  AAbk............
+0050  00 00 00 A8 89 AB CD EF 9E F1 F6 F9 9A 4F 2E 72  .............O.r
 0060  AA 01 00 00 00 00 00 00 00 00 00 00 AA 02 00 00  ................
-0070  00 00 00 01 00 00 00 20 02 00 00 04 00 00 00 00  ....... ........
+0070  00 00 00 01 00 00 00 21 02 00 00 05 00 00 00 00  .......!........
 0080  00 00 45 E7 00 00 04 38 00 00 00 00 00 00 00 00  ..E....8........
-0090  00 00 00 00 4C 65 65 72 AA 02 00 00 00 00 00 02  ....Leer........
-00A0  00 00 00 29 01 00 00 05 00 00 00 00 00 00 45 E7  ...)..........E.
-00B0  00 00 04 38 00 00 00 00 00 00 00 00 00 00 00 0D  ...8............
-00C0  48 61 6C 6C 6F 80 01 00 04 47 72 75 DF AA 03 00  Hallo....Gru....
-00D0  00 00 00 00 02 00 00 00 15 00 00 00 00 00 00 00  ................
-00E0  00 48 61 6C 6C 6F 20 41 6D 69 67 61 21 0A AA 04  .Hallo Amiga!...
-00F0  00 00 00 00 00 02 00 00 00 0C 00 00 00 00 00 00  ................
-0100  00 0D 00 00 00 00 41 41 62 6B 02 00 00 00 00 00  ......AAbk......
-0110  00 01 00 00 00 79 00 00 00 79 89 AB CD EF E3 E9  .....y...y......
-0120  DF 37 81 07 28 55 AA 10 00 00 00 00 00 01 00 00  .7..(U..........
-0130  00 30 00 00 00 00 00 00 00 00 00 00 00 0C 00 00  .0..............
+0090  00 00 00 00 45 6D 70 74 79 AA 02 00 00 00 00 00  ....Empty.......
+00A0  02 00 00 00 2A 01 00 00 05 00 00 00 00 00 00 45  ....*..........E
+00B0  E7 00 00 04 38 00 00 00 00 00 00 00 00 00 00 00  ....8...........
+00C0  0D 48 65 6C 6C 6F 80 01 00 05 47 72 FC DF 65 AA  .Hello....Gr..e.
+00D0  03 00 00 00 00 00 02 00 00 00 15 00 00 00 00 00  ................
+00E0  00 00 00 48 65 6C 6C 6F 20 41 6D 69 67 61 21 0A  ...Hello Amiga!.
+00F0  AA 04 00 00 00 00 00 02 00 00 00 0C 00 00 00 00  ................
+0100  00 00 00 0D 00 00 00 00 41 41 62 6B 02 00 00 00  ........AAbk....
+0110  00 00 00 01 00 00 00 7A 00 00 00 7A 89 AB CD EF  .......z...z....
+0120  ED F7 C5 DC 74 D2 40 3C AA 10 00 00 00 00 00 01  ....t.@<........
+0130  00 00 00 31 00 00 00 00 00 00 00 00 00 00 00 0C  ...1............
 0140  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  ................
-0150  45 E7 00 00 04 38 00 00 00 00 02 00 00 04 4C 65  E....8........Le
-0160  65 72 AA 10 00 00 00 00 00 02 00 00 00 31 00 00  er...........1..
-0170  00 00 00 00 00 00 00 00 00 38 00 00 00 00 00 00  .........8......
-0180  00 00 00 00 00 0D 00 00 00 00 00 00 45 E7 00 00  ............E...
-0190  04 38 00 00 00 00 01 00 00 05 48 61 6C 6C 6F 41  .8........HalloA
-01A0  41 62 6B 03 00 00 00 00 00 00 02 00 00 00 40 00  Abk...........@.
-01B0  00 00 40 89 AB CD EF 28 D5 C9 93 10 D8 20 6D 00  ..@....(..... m.
-01C0  00 00 00 00 00 00 C6 00 00 00 00 00 00 00 99 00  ................
-01D0  00 00 01 00 00 00 01 00 00 00 02 00 00 00 01 00  ................
-01E0  00 00 00 00 00 01 BF 00 00 00 00 00 00 00 0D 00  ................
-01F0  00 00 00 00 00 45 E7 00 00 04 38 00 00 00 00 41  .....E....8....A
-0200  41 73 66 00 00 01 BF 00 00 00 01 AB D1 1A 09     Asf............
+0150  00 00 45 E7 00 00 04 38 00 00 00 00 02 00 00 05  ..E....8........
+0160  45 6D 70 74 79 AA 10 00 00 00 00 00 02 00 00 00  Empty...........
+0170  31 00 00 00 00 00 00 00 00 00 00 00 39 00 00 00  1...........9...
+0180  00 00 00 00 00 00 00 00 0D 00 00 00 00 00 00 45  ...............E
+0190  E7 00 00 04 38 00 00 00 00 01 00 00 05 48 65 6C  ....8........Hel
+01A0  6C 6F 41 41 62 6B 03 00 00 00 00 00 00 02 00 00  loAAbk..........
+01B0  00 40 00 00 00 40 89 AB CD EF D5 CD 7B 96 D0 78  .@...@......{..x
+01C0  24 6A 00 00 00 00 00 00 00 C8 00 00 00 00 00 00  $j..............
+01D0  00 9A 00 00 00 01 00 00 00 01 00 00 00 02 00 00  ................
+01E0  00 01 00 00 00 00 00 00 01 C2 00 00 00 00 00 00  ................
+01F0  00 0D 00 00 00 00 00 00 45 E7 00 00 04 38 00 00  ........E....8..
+0200  00 00 41 41 73 66 00 00 01 C2 00 00 00 01 C5 EB  ..AAsf..........
+0210  8D 78                                            .x
 ```
 
-| Ab | Inhalt |
+| At | Contents |
 |---|---|
-| 0000 | Segmentkopf: ID `0123456789ABCDEF`, Segment 1, Position 0, erster Block bei 0 |
-| 0040 | Blockkopf: Daten, Verfahren 0, Block 0, 166 Byte |
-| 0060 | Satz 1 (Archivangaben, leer), dann Eintrag 1 `Leer` und Eintrag 2 `Hallo` |
-| 00CD | Satz 3: Inhalt ab Stelle 0; danach Satz 4: Größe 13, Zustand 0 |
-| 0106 | Blockkopf: Katalog, Block 1, 121 Byte, zwei Katalogsätze |
-| 019F | Endeblock |
-| 01FF | Segmentfuß: 447 Byte Nutzdaten, letztes Segment |
+| 0000 | segment header: ID `0123456789ABCDEF`, segment 1, position 0, first block at 0 |
+| 0040 | block header: data, method 0, block 0, 168 bytes |
+| 0060 | record 1 (archive information, empty), then entry 1 `Empty` and entry 2 `Hello` |
+| 00CF | record 3: content from offset 0; then record 4: size 13, status 0 |
+| 0108 | block header: catalog, block 1, 122 bytes, two catalog records |
+| 01A2 | end block |
+| 0202 | segment footer: 450 bytes of payload, last segment |
 
-`tools/arca_spec.py` ist eine ausführbare Fassung dieser Spezifikation.
-`python3 tools/arca_spec.py selftest` prüft Rundläufe mit allen Blockgrößen und
-vielen Segmentgrößen sowie fehlende, vertauschte und beschädigte Segmente. LZ4
-liest es auch aus Blöcken des offiziellen Packers (getrennt geprüft).
+`tools/arca_spec.py` is an executable version of this specification.
+`python3 tools/arca_spec.py selftest` checks round trips with all block sizes and
+many segment sizes, and missing, swapped and damaged segments.

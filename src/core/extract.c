@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Ronny Krueger
  *
- * extract.c -- Pruefen, Entpacken, Auflisten. Schaeden beenden den Ablauf
- * nicht; am Ende ist jeder betroffene Eintrag einmal gemeldet.
+ * extract.c -- verify, extract, list. Damage does not end the job; in the end
+ * every affected entry has been reported once.
  */
 #include "core.h"
 #include "version.h"
@@ -10,7 +10,7 @@
 #define BITS_DEFAULT 65536u
 #define BITS_MAX     8388608u
 
-struct dirmeta { aa_u16 len; aa_u32 prot; struct aa_date date; aa_u8 enc; };
+struct dirmeta { aa_u16 len, mode; aa_u32 prot; struct aa_date date; aa_u8 enc, has_mode; };
 
 struct xj {
     struct aa_fs *fs;
@@ -18,14 +18,14 @@ struct xj {
     const struct aa_extract_opt *o;
     struct aa_result *res;
     struct reader r;
-    aa_u8 *bits;                /* erledigte (auch schon gemeldete) Eintraege */
-    aa_u32 nbits;               /* Vielfaches von 8 */
+    aa_u8 *bits;                /* entries that are done (or already reported) */
+    aa_u32 nbits;               /* multiple of 8 */
     int  bitsfull;
     int  hasend;
-    aa_u32 first, last;         /* nur diese Eintragsnummern bearbeiten */
-    /* laufende Datei */
+    aa_u32 first, last;         /* only handle these entry numbers */
+    /* current file */
     int  active, skip, bad;
-    aa_u32 num, seen;           /* seen: Blocknummer des letzten Satzes */
+    aa_u32 num, seen;           /* seen: block number of the last record */
     void *out;
     aa_u64 expect;
     int  replace;
@@ -33,9 +33,9 @@ struct xj {
     int  depth;
     struct dirmeta dirs[AF_DEPTHMAX + 1];
     char dirpath[AF_PATHMAX + 1];
-    char parent[AF_PATHMAX + 1];        /* zuletzt geprueftes Verzeichnis */
+    char parent[AF_PATHMAX + 1];        /* folder checked last */
     int  parentok;
-    struct entry e, c;                  /* aktueller Eintrag, Katalogeintrag */
+    struct entry e, c;                  /* current entry, catalog entry */
     struct aa_info tmpinfo, keepinfo;
     char full[AA_FULLPATH], tmp[AA_FULLPATH], old[AA_FULLPATH], alt[AF_PATHMAX + 16];
     aa_u8 zero[512];
@@ -53,7 +53,7 @@ static void note(struct xj *x, int code, const char *path, aa_u32 num)
 
 static void done(struct xj *x, aa_u32 n)
 {
-    /* ohne Endeblock ist die Zahl der Eintraege anfangs unbekannt */
+    /* without an end block the number of entries is unknown at first */
     while (n >= x->nbits && x->nbits < BITS_MAX && !x->bitsfull) {
         aa_u8 *b = x->env->alloc(x->env->ctx, (long)(x->nbits / 4 + 1));
         if (!b) { x->bitsfull = 1; break; }
@@ -85,8 +85,8 @@ static int target(struct xj *x, char *out, const char *rel, int enc)
     return x->fs->join(x->fs->ctx, out, AA_FULLPATH, x->o->dst, rel, enc);
 }
 
-/* freier Name fuer eine Zwischendatei im Ordner von rel. Vorhandenes wird nie
- * angetastet, auch kein Rest eines frueheren Abbruchs. */
+/* Free name for a temporary file in the folder of rel. Existing files are
+ * never touched, not even leftovers of an earlier abort. */
 static int beside(struct xj *x, char *out, const char *rel, int enc)
 {
     char name[] = "amiarca.t00";
@@ -107,8 +107,8 @@ static int beside(struct xj *x, char *out, const char *rel, int enc)
     return AA_E_EXISTS;
 }
 
-/* Ordner von rel pruefen und bei Bedarf anlegen. Liegt ein Link oder eine
- * Datei auf dem Weg, wird nichts geschrieben. Benutzt x->old und x->alt. */
+/* Check the folder of rel and create it if needed. If a link or a file is in
+ * the way, nothing is written. Uses x->old and x->alt. */
 static int need_parent(struct xj *x, const char *rel, int enc)
 {
     const char *s = strrchr(rel, '/');
@@ -138,7 +138,7 @@ static int setmeta(struct xj *x, const char *full, const struct aa_info *in, int
     return AA_OK;
 }
 
-/* ---- Ordnerstapel: Datum und Schutz erst nach dem Inhalt ----------------- */
+/* ---- folder stack: date and protection only after the contents ---------- */
 static void dirs_leave(struct xj *x, const char *path)
 {
     while (x->depth) {
@@ -147,13 +147,14 @@ static void dirs_leave(struct xj *x, const char *path)
         if (path && !strncmp(path, x->dirpath, d->len) && path[d->len] == '/') return;
         memset(&x->tmpinfo, 0, sizeof x->tmpinfo);
         x->tmpinfo.kind = AF_KIND_DIR; x->tmpinfo.prot = d->prot; x->tmpinfo.date = d->date;
+        x->tmpinfo.has_mode = d->has_mode; x->tmpinfo.mode = d->mode;
         if (!target(x, x->old, x->dirpath, d->enc))
             setmeta(x, x->old, &x->tmpinfo, AA_SET_DATE | AA_SET_PROT, x->dirpath);
         x->depth--;
     }
 }
 
-/* ---- laufende Datei ------------------------------------------------------- */
+/* ---- current file -------------------------------------------------------- */
 static int put(struct xj *x, const void *p, long n)
 {
     long k = x->fs->write(x->fs->ctx, x->out, p, n);
@@ -163,7 +164,7 @@ static int put(struct xj *x, const void *p, long n)
 static int fill(struct xj *x, aa_u64 to)
 {
     int e;
-    /* mehr als die fehlenden Bloecke hergeben, kann nicht verloren sein */
+    /* more than the missing blocks can hold cannot have been lost */
     if (to - x->expect > (aa_u64)(x->r.num - x->seen + 1) * x->r.blocksize) return AA_OK;
     while (x->expect < to) {
         long n = to - x->expect > sizeof x->zero ? (long)sizeof x->zero : (long)(to - x->expect);
@@ -177,7 +178,7 @@ static int file_close(struct xj *x)
 {
     struct aa_fs *fs = x->fs;
     struct entry *e = &x->e;
-    int r = AA_OK, k;
+    int r = AA_OK, k, prot = 0;
     x->active = 0;
     done(x, x->num);
     if (x->skip) return AA_OK;
@@ -192,9 +193,9 @@ static int file_close(struct xj *x)
             long n = (long)strlen(e->path);
             for (k = 0; k < 10; k++) {
                 memcpy(x->alt, e->path, (size_t)n);
-                strcpy(x->alt + n, ".defekt");
-                if (k) { x->alt[n + 7] = (char)('0' + k); x->alt[n + 8] = 0; }
-                if (n + 8 > AF_PATHMAX || target(x, x->full, x->alt, e->info.enc)) break;
+                strcpy(x->alt + n, ".damaged");
+                if (k) { x->alt[n + 8] = (char)('0' + k); x->alt[n + 9] = 0; }
+                if (n + 9 > AF_PATHMAX || target(x, x->full, x->alt, e->info.enc)) break;
                 if (fs->info(fs->ctx, x->full, &x->tmpinfo) == AA_OK) continue;
                 if (fs->rename(fs->ctx, x->tmp, x->full)) break;
                 setmeta(x, x->full, &e->info, AA_SET_COMMENT | AA_SET_DATE, e->path);
@@ -202,29 +203,35 @@ static int file_close(struct xj *x)
                 return AA_OK;
             }
         }
-        if (x->o->dst) fs->remove(fs->ctx, x->tmp);
+        if (x->o->dst && x->o->keep_damaged && !beside(x, x->full, e->path, e->info.enc) &&
+            !fs->rename(fs->ctx, x->tmp, x->full)) note(x, AA_N_KEPT, x->alt, 0);  /* name too long for the suffix */
+        else if (x->o->dst) fs->remove(fs->ctx, x->tmp);
         note(x, AA_N_DAMAGED, e->path, 0);
         return AA_OK;
     }
     if (x->o->dst) {
         if (x->replace) {
-            /* vorhandene Datei erst aufgeben, wenn die neue steht */
+            /* give up the existing file only when the new one is complete */
             if ((r = beside(x, x->old, e->path, e->info.enc)) == AA_OK) {
+                prot = !fs->info(fs->ctx, x->full, &x->keepinfo);
                 memset(&x->tmpinfo, 0, sizeof x->tmpinfo);
                 x->tmpinfo.kind = AF_KIND_FILE;
-                fs->set_info(fs->ctx, x->full, &x->tmpinfo, AA_SET_PROT);
-                r = fs->rename(fs->ctx, x->full, x->old);
+                /* still protected: it could not be deleted later */
+                r = fs->set_info(fs->ctx, x->full, &x->tmpinfo, AA_SET_PROT);
+                if (!r) r = fs->rename(fs->ctx, x->full, x->old);
             }
         }
         if (!r && (r = fs->rename(fs->ctx, x->tmp, x->full)) != AA_OK && x->replace)
             fs->rename(fs->ctx, x->old, x->full);
         if (r) {
+            /* the old file stays as it was, protection included */
+            if (prot) fs->set_info(fs->ctx, x->full, &x->keepinfo, AA_SET_PROT);
             fs->remove(fs->ctx, x->tmp);
             x->res->failed++;
             note(x, AA_N_CREATE, e->path, 0);
             return AA_OK;
         }
-        if (x->replace) fs->remove(fs->ctx, x->old);
+        if (x->replace && fs->remove(fs->ctx, x->old)) note(x, AA_N_LEFTOVER, x->alt, 0);
         setmeta(x, x->full, &e->info, AA_SET_COMMENT | AA_SET_DATE | AA_SET_PROT, e->path);
     }
     x->res->files++;
@@ -232,7 +239,7 @@ static int file_close(struct xj *x)
     return AA_OK;
 }
 
-/* Ziel fuer x->e oeffnen; bei Problemen wird die Datei uebersprungen */
+/* open the target for x->e; if that fails the file is skipped */
 static int file_open(struct xj *x)
 {
     struct aa_fs *fs = x->fs;
@@ -308,7 +315,7 @@ static int do_entry(struct xj *x, const struct rec *rc)
         if (x->depth <= AF_DEPTHMAX) {
             struct dirmeta *d = &x->dirs[x->depth++];
             d->len = (aa_u16)strlen(e->path); d->prot = e->info.prot; d->date = e->info.date;
-            d->enc = e->info.enc;
+            d->enc = e->info.enc; d->has_mode = e->info.has_mode; d->mode = e->info.mode;
             strcpy(x->dirpath, e->path);
         }
     }
@@ -316,8 +323,8 @@ static int do_entry(struct xj *x, const struct rec *rc)
     return AA_OK;
 }
 
-/* Eintrag num im Katalog suchen (nur nach Schaeden, darum langsam erlaubt).
- * Laesst den Leser auf dem Block stehen, der vorher geladen war. */
+/* Find entry num in the catalog (only after damage, so it may be slow).
+ * Leaves the reader on the block that was loaded before. */
 static int lookup(struct xj *x, aa_u32 num, int *found)
 {
     struct reader *r = &x->r;
@@ -350,10 +357,10 @@ static int do_data(struct xj *x, const struct rec *rc)
     if (!x->active || x->num != rc->num) {
         int found = 0;
         if (x->active && (e = (x->bad = 1, file_close(x))) != AA_OK) return e;
-        /* der Eintrag selbst ging verloren */
+        /* the entry itself was lost */
         x->num = rc->num;
         if (isdone(x, rc->num) || !x->o->dst || !x->o->keep_damaged) return AA_OK;
-        /* danach liegt derselbe Block wieder in r.raw */
+        /* the same block is back in r.raw afterwards */
         if ((e = lookup(x, rc->num, &found)) != AA_OK) return e;
         if (!found || x->c.info.kind != AF_KIND_FILE || !selected(x, &x->c)) return AA_OK;
         x->e = x->c;
@@ -365,7 +372,7 @@ static int do_data(struct xj *x, const struct rec *rc)
     if (x->skip) { x->seen = x->r.num; return AA_OK; }
     if (at != x->expect) {
         x->bad = 1;
-        if (at < x->expect) return AA_OK;       /* kann nur gefaelscht sein */
+        if (at < x->expect) return AA_OK;       /* can only be forged */
         if (x->o->dst && x->o->keep_damaged && (e = fill(x, at)) != AA_OK) return e;
         if (at != x->expect && x->o->keep_damaged) return AA_OK;
     }
@@ -393,7 +400,7 @@ static int do_end(struct xj *x, const struct rec *rc)
         if (x->o->dst && x->o->keep_damaged && size > x->expect && (e = fill(x, size)) != AA_OK) return e;
     }
     if (!x->bad && x->o->dst && (st == AF_ST_READERR || st == AF_ST_UNREADABLE)) {
-        /* das Archiv ist heil, aber schon das Backup hatte nur einen Teil */
+        /* the archive is fine, but the backup only had a part of the file */
         note(x, AA_N_INCOMPLETE_SRC, x->e.path, st);
         x->res->warnings++;
         if (st == AF_ST_UNREADABLE || !x->o->keep_damaged) {
@@ -404,13 +411,13 @@ static int do_end(struct xj *x, const struct rec *rc)
         }
         x->bad = 1;
         e = file_close(x);
-        x->res->damaged--;          /* kein Schaden am Archiv */
+        x->res->damaged--;          /* not damage of the archive */
         return e;
     }
     return file_close(x);
 }
 
-/* Saetze eines Datenblocks ab off; 1 = hinter x->last angekommen */
+/* records of a data block from off; 1 = got past x->last */
 static int data_block(struct xj *x, aa_u32 off)
 {
     struct rec rc;
@@ -425,15 +432,15 @@ static int data_block(struct xj *x, aa_u32 off)
         else if (rc.kind == AF_REC_FILEEND) e = do_end(x, &rc);
         if (e) return e;
     }
-    if (k < 0) {        /* CRC stimmt, Aufbau nicht: kein ehrliches Archiv */
+    if (k < 0) {        /* CRC correct, structure not: not an honest archive */
         x->res->defects++;
         note(x, AA_N_BLOCK, 0, x->r.num);
     }
     return AA_OK;
 }
 
-/* Datum des Ordners von rel merken bzw. wiederherstellen, wenn darin nach
- * dirs_leave() noch etwas angelegt wird */
+/* Remember or restore the date of the folder of rel when something is still
+ * created in it after dirs_leave() */
 static void parent_date(struct xj *x, const char *rel, int enc, struct aa_info *keep, int restore)
 {
     const char *s = strrchr(rel, '/');
@@ -446,8 +453,8 @@ static void parent_date(struct xj *x, const char *rel, int enc, struct aa_info *
     else if (x->fs->info(x->fs->ctx, x->old, keep)) keep->kind = 0;
 }
 
-/* x->c steht im Katalog, kam aber nicht vor. Ordner lassen sich trotzdem
- * herstellen, nur Kommentar und Besitzer fehlen dann. */
+/* x->c is in the catalog but never appeared. Folders can be created anyway,
+ * only comment and owner are missing then. */
 static int lost(struct xj *x)
 {
     struct entry *c = &x->c;
@@ -502,7 +509,7 @@ static int cat_block(struct xj *x)
     return AA_OK;
 }
 
-/* ganzes Archiv der Reihe nach */
+/* whole archive in order */
 static int run_all(struct xj *x)
 {
     struct reader *r = &x->r;
@@ -517,7 +524,7 @@ static int run_all(struct xj *x)
             if (r->type == AF_BLK_CATALOG) { if (!e) e = cat_block(x); }
             else {
                 ended = 1;
-                if (!x->hasend) {               /* Segment nachgereicht */
+                if (!x->hasend) {               /* segment supplied later */
                     int k = rd_end(r);
                     if (k < 0) return k;
                     x->hasend = k;
@@ -538,7 +545,7 @@ static int run_all(struct xj *x)
     return AA_OK;
 }
 
-/* Auswahl ueber den Katalog: zusammenhaengende Treffer in einem Rutsch */
+/* selection by catalog: adjacent hits in one go */
 static int run_selected(struct xj *x)
 {
     struct reader *r = &x->r;
@@ -553,7 +560,7 @@ static int run_selected(struct xj *x)
         k = rec_next(r->raw, r->rawlen, &off, &rc);
         if (k <= 0) { off = 0; e = rd_block(r); continue; }
         if (!rec_catalog(&rc, &x->c) || !selected(x, &x->c)) continue;
-        /* Anfang einer Strecke merken, Ende suchen */
+        /* remember the start of a run, find its end */
         scb = r->blkpos; scoff = coff;
         want = x->c.blkpos; woff = x->c.off;
         x->first = x->last = rc.num;
@@ -566,8 +573,8 @@ static int run_selected(struct xj *x)
                 if (e || r->type != AF_BLK_CATALOG) break;
                 continue;
             }
-            /* absteigende Nummern gibt es nur in gefaelschten Katalogen; ohne
-             * die Pruefung liefe die Schleife unten nie weiter */
+            /* descending numbers exist only in forged catalogs; without this check
+             * the loop below would never advance */
             if (rc.num <= x->last || !rec_catalog(&rc, &x->c) || !selected(x, &x->c)) break;
             x->last = rc.num;
         }
@@ -579,7 +586,7 @@ static int run_selected(struct xj *x)
         if (e < 0) return e;
         if (x->active) { x->bad |= !x->skip; if ((e = file_close(x)) != AA_OK) return e; }
         dirs_leave(x, 0);
-        /* zurueck in den Katalog: was fehlt, beim Namen nennen */
+        /* back to the catalog: name what is missing */
         rd_seek(r, scb);
         off = scoff;
         e = rd_block(r);
@@ -625,22 +632,28 @@ static int make_links(struct xj *x)
             rec_next(r->raw, r->rawlen, &o, &rc) > 0 && rc.kind == AF_REC_ENTRY && rec_entry(&rc, &x->e) &&
             x->e.info.kind == AF_KIND_LINK) {
             seen++;
-            x->parentok = 0;            /* koennte inzwischen ein Link sein */
+            x->parentok = 0;            /* may have become a link meanwhile */
             if (!need_parent(x, x->e.path, x->e.info.enc) && !target(x, x->full, x->e.path, x->e.info.enc)) {
                 if (fs->info(fs->ctx, x->full, &x->tmpinfo) == AA_OK) {
                     x->res->skipped++; note(x, AA_N_EXISTS, x->e.path, 0); k = 1;
                 } else {
                     parent_date(x, x->e.path, x->e.info.enc, &x->keepinfo, 0);
-                    if (!fs->makelink(fs->ctx, x->full, x->e.link)) { x->res->links++; k = 1; }
+                    k = fs->makelink(fs->ctx, x->full, x->e.link);
+                    if (k == AA_E_UNSUPPORTED) {        /* not a fault of the archive */
+                        x->res->skipped++;
+                        note(x, AA_N_LINK_SKIPPED, x->e.path, 1);
+                        k = 1;
+                    } else if (!k) { x->res->links++; k = 1; }
+                    else k = 0;
                     parent_date(x, x->e.path, x->e.info.enc, &x->keepinfo, 1);
                 }
             }
             if (!k) { x->res->failed++; note(x, AA_N_LINK_SKIPPED, x->e.path, 1); }
-        }                       /* sonst: Verlust ist schon gemeldet */
+        }                       /* else: the loss has been reported already */
         rd_seek(r, cb);
         e = rd_block(r);
     }
-    if (e >= 0 && seen < x->nlinks) {   /* Segment inzwischen nicht mehr da */
+    if (e >= 0 && seen < x->nlinks) {   /* segment no longer there */
         x->res->failed += x->nlinks - seen;
         note(x, AA_N_LINK_SKIPPED, 0, x->nlinks - seen);
     }
@@ -700,7 +713,7 @@ static void segline(void *ctx, const struct seg *s, aa_u32 size, aa_u32 crc)
 
 static void datestr(char *p, const struct aa_date *d)
 {
-    /* Tage seit 1.1.1978 in Jahr/Monat/Tag */
+    /* days since 1.1.1978 to year/month/day */
     static const aa_u8 ml[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
     aa_u32 n = d->days, y = 1978, m = 0, leap, k;
     if (n > 100000) n = 0;
@@ -729,6 +742,9 @@ static int info_begin(struct xj *x)
     line(x, "program=" AA_NAME " " AA_VERSION "\ndate=");
     x->env->now(x->env->ctx, &d);
     datestr(b, &d); line(x, b); line(x, "\n");
+    line(x, "compression=");
+    aa_compression_text(b, x->res->methods, x->res->detail);
+    line(x, b); line(x, "\n");
     number(x, "entries=", x->r.end.entries);
     number(x, "errors=", x->r.end.bad);
     number(x, "segments=", x->r.end.segments);
@@ -754,7 +770,7 @@ static int info_finish(struct xj *x, int ok)
     return e;
 }
 
-/* passt eine vorhandene backup.info zu diesem Archiv? */
+/* does an existing backup.info match this archive? */
 static int info_check(struct xj *x)
 {
     char ln[64], id[24], *p;
@@ -781,7 +797,7 @@ static int info_check(struct xj *x)
     return magic && idok && crcok;
 }
 
-/* ---- Einstieg --------------------------------------------------------------- */
+/* ---- entry points -------------------------------------------------------- */
 int aa_extract(struct aa_fs *fs, struct aa_env *env, const struct aa_extract_opt *o,
                struct aa_result *res)
 {

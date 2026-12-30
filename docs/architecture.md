@@ -1,117 +1,171 @@
-# Architektur
+# Architecture
 
-Stand Phase 2 (Kern fertig, Programme noch nicht). Ergänzt [PLAN.md](PLAN.md), Abschnitt 5.
+State: phase 3 (core and PC tools finished, Amiga program not yet). See also
+[PLAN.md](PLAN.md).
 
-## Schichten
+## Layers
 
 ```text
-CLI Amiga   GUI Amiga   CLI PC
+CLI Amiga   GUI Amiga   CLI PC             src/amiga/, src/host/main.c
       \        |        /
- Abläufe      backup.c   extract.c (Prüfen, Entpacken, Auflisten)
- Datensätze   record.c   path.c (Pfadprüfung, Ausschlussregeln)
- Blöcke       reader.c   codec.c, lz4.c, crc32.c
- Segmente     segw.c     reader.c
+ jobs         backup.c   extract.c (verify, extract, list)
+ records      record.c   path.c (path checks, exclusion rules)
+ blocks       reader.c   codec.c, lz4.c, crc32.c
+ segments     segw.c     reader.c
       /                 \
- Dateisystem Amiga    Dateisystem PC       src/amiga/, src/host/
+ file system Amiga    file system PC       src/amiga/, src/host/hostfs.c
 ```
 
-Der Kern ruft kein Betriebssystem direkt auf. Alles läuft über zwei Tabellen
-von Funktionen:
+The core (`src/core/`) never calls the operating system. Everything goes through
+two tables of functions (`include/amiarca.h`):
 
-- **Dateisystem:** Ordner öffnen/lesen, Datei öffnen/lesen/schreiben/schließen,
-  umbenennen, löschen, Ordner anlegen, Metadaten setzen, Link lesen/anlegen.
-- **Umgebung:** Speicher anfordern/freigeben, Fortschritt melden, Abbruch
-  abfragen, Rückfrage stellen, Datum, Zufallsquelle für die Archiv-ID.
+- **`aa_fs`:** open and read folders, open/read/write/close files, rename,
+  delete, create folders, set metadata, read and create links.
+- **`aa_env`:** memory, progress, abort, notes, questions, date, random number
+  for the archive ID.
 
-Öffentliche Schnittstelle: `include/amiarca.h`; Zahlen des Formats:
-`include/archive_format.h`. Die Tests (`tests/memfs.h`) hängen dort Attrappen ein, die an jeder Stelle Fehler auslösen.
+The tests (`tests/memfs.h`) plug in a file system in memory that can fail at any
+call.
 
-## Speicher
+## Memory and stack
 
-Ein Backup fordert zu Beginn alles an, was es braucht, und danach nichts mehr:
-Rohblock, gepackter Block, Arbeitsspeicher des Verfahrens, Pfadpuffer, Stapel
-für Ordner (höchstens 64 Ebenen), kleine Dateipuffer. Damit kann Speichermangel
-mitten im Backup nicht auftreten. Dateien werden direkt in den Rohblock
-gelesen, ohne Umkopieren.
+A backup requests everything it needs at the start and nothing later. While
+reading, about 100 bytes per segment and one bit per entry are added. If memory
+runs out in the middle, the job ends with an error.
 
-Beim Lesen kommen je Segment rund 100 Byte dazu und ein Bit je Eintrag. Reicht
-der Speicher mittendrin nicht, bricht der Ablauf mit Fehler ab. Gemessen in den Tests:
-höchstens 291 KB (64-KB-Blöcke, LZ4 gründlich); schnell sind es rund 128 KB weniger.
+Measured in the tests with 64 KB blocks: at most 296 KB (LZ4 thorough); the fast
+level needs 128 KB less.
 
-Der Kern benutzt wenig Stack, keine Rekursion und keine Fließkommazahlen. Das
-Amiga-Programm schaltet beim Start mit `StackSwap()` auf einen eigenen Stack.
+**Stack:** no recursion, no large local variables; all buffers for paths and
+names are on the heap. Measured on the emulated 68000 including the test file
+system: 1752 bytes for a backup, 684 for a restore. `test_core` fails if it
+becomes more than 2000. The Amiga default of 4096 bytes is not enough together
+with dos.library and Intuition, and the user cannot be expected to set it: the
+Amiga program switches to its own stack of 16 KB with `StackSwap()` before
+anything else runs.
 
-## Schreiben
+## Writing
 
-1. Quelle in Tiefensuche durchlaufen, Regeln anwenden, Sätze in den Rohblock
-   legen. Voller Rohblock: CRC32, packen, an die Segmente geben.
-2. Je Eintrag einen Katalogsatz in eine temporäre Datei im Ziel schreiben.
-3. Katalog als Blöcke anhängen, Endeblock, letztes Segment schließen.
-4. Alles von vorn lesen und prüfen.
-5. `backup.info` unter temporärem Namen schreiben, umbenennen.
+1. Walk the source depth first, apply the rules, put records into the raw block.
+   Block full: CRC32, pack, hand over to the segments.
+2. One catalog record per entry goes to a temporary file in the target.
+3. Append the catalog as blocks, then the end block; close the last segment.
+4. Read everything back and check it.
+5. Write `backup.info` under a temporary name and rename it.
 
-Beim Schreiben wird nie zurückgesprungen.
+Writing never seeks back.
 
-## Lesen
+## Reading
 
-Der Leser liefert Block für Block entweder geprüfte Rohdaten oder „Schaden von
-Position a bis b“. Darüber liegende Schichten entscheiden, welche Dateien das
-betrifft. Prüfen, Entpacken und Auflisten benutzen denselben Weg.
+Any segment can be the starting point: the program determines the archive ID
+from the given file and collects the other segments from its folder. No segment
+is needed to read another one. If the header of a segment is destroyed, its
+place is recovered from the end block or from the gap it fills exactly.
 
-Ordner-Metadaten werden gesetzt, wenn die Tiefensuche den Ordner verlässt;
-dafür genügt der Ordnerstapel. Softlinks legt ein zweiter Durchgang über den
-Katalog an. Liegt jedes Segment auf einer eigenen Diskette, sind Links nach dem
-Wechsel nicht mehr erreichbar und werden als fehlend gemeldet; Abhilfe ist, die
-Segmente vorher in einen Ordner zu kopieren.
+The reader delivers checked blocks and skips damage. Verify, extract and list
+use the same path. Temporary files get a free name (`amiarca.t00` to `t99`) next
+to the target and are renamed only when the file is complete. Existing files
+with such a name are not touched.
 
-Zwischendateien bekommen einen freien Namen (`amiarca.t00` bis `t99`) neben dem
-Ziel und werden erst nach vollständiger Prüfung umbenannt. Vorhandene Dateien dieses
-Namens rührt der Kern nicht an.
+Folder metadata is set when the walk leaves the folder. If only the record of a
+folder is lost, the folder is created from the catalog, with date and protection.
 
-Geht nur der Datensatz eines Ordners verloren, wird der Ordner samt Datum und
-Schutzbits aus dem Katalog hergestellt; Kommentar und Besitzer fehlen dann.
+Soft links are created last, in a second pass over the catalog. If every segment
+is on a disk of its own, links can no longer be reached after changing disks and
+are reported as missing; copying the segments into one folder first avoids this.
 
-## Bedienung während der Arbeit
+## Compression methods
 
-Ein Prozess. Der Kern meldet sich nach jedem Lese-, Pack- und Schreibschritt.
-LZ4 braucht für einen 64-KB-Block auf 7 MHz etwa 1,2 s; so lange reagiert das
-Fenster höchstens verzögert.
-
-## Kompressionsverfahren
-
-Ein Verfahren ist ein Eintrag in einer Tabelle; der übrige Kern kennt nur diese
-Schnittstelle:
+A method is one `struct aa_codec`; the rest of the core knows nothing else:
 
 ```c
-long pack  (quelle, laenge, ziel, platz, arbeitsspeicher, stufe, param);
-long unpack(quelle, laenge, ziel, platz, arbeitsspeicher);
+long pack  (src, length, dst, room, work, level, param);
+long unpack(src, length, dst, room, work);
 ```
 
-dazu Nummer, Name, Zahl der Stufen und Speicherbedarf (`struct aa_codec` in
-`include/amiarca.h`).
+plus number, name, names of the levels and memory needs.
 
-Neues Verfahren: eine Quelldatei, ein Tabelleneintrag, eine Nummer in
-`archive-format.md`. Der Speicher wird vom Ablauf angefordert, nie vom
-Verfahren selbst. Stufen desselben Verfahrens (LZ4 schnell/gründlich) sind
-`level`, keine eigene Nummer. Das Programm
-bleibt eine einzelne Datei.
+- **Built in:** store (no method) and LZ4 with the levels *fast* (default) and
+  *thorough*.
+- **External:** the main program registers further methods at start with
+  `aa_codec_register()`. Up to four at the same time. The core puts a CRC32 in
+  front of their data and checks it before `unpack` is called, because old
+  packers do not reliably survive damaged input.
 
-**Externe Packer (XPK, PowerPacker):** Das Amiga-Programm öffnet beim Start
-`xpkmaster.library`, falls vorhanden, und meldet sie mit `aa_codec_register()` als
-Verfahren 3 an. PowerPacker läuft als XPK-Modul `PWPK` mit, eine eigene Anbindung ist
-unnötig. Dieses Modul gehört nicht zum normalen XPK-Paket, sondern ist einzeln zu
-installieren (Aminet: `util/pack/xpkPWPK10`). Fehlt XPK, ist das Programm voll
-benutzbar; Blöcke mit Verfahren 3 gelten dann als nicht lesbar. Folgen, die GUI
-und CLI bei der Auswahl nennen:
+Planned external methods, each with a number of its own in the format and
+independent of the other:
 
-- Solche Archive sind auf PC und Mac **nicht** entpackbar.
-- Auf der Bootdiskette müssen `xpkmaster.library` und das Modul mit drauf sein.
-- Speicherbedarf und Tempo hängen vom Modul ab; auf 1 MB kann es eng werden.
+| Number | Library | Setting | Remark |
+|---|---|---|---|
+| 3 | `xpkmaster.library` | module, such as `NUKE` or `SQSH` | any installed XPK module |
+| 4 | `powerpacker.library` | efficiency | direct, without XPK; data is a normal `PP20` file, so a PC unpacker can be added later |
 
-LZ4 bleibt deshalb die Vorauswahl.
+A missing library is no error: the method is just not offered. Consequences that
+GUI and CLI state when such a method is chosen: the archive cannot be unpacked
+on a PC (for now), and the boot disk needs the library too.
+
+Method and setting are stored in the header of **every** segment, and the method
+again in every block. `list`, `verify` and `backup.info` show them.
+
+## Rules for the Amiga file system layer (phase 4)
+
+A missing or misnamed file is the worst outcome. Nothing is ever cut off
+silently.
+
+**Long paths.** The archive allows 2048 bytes and 128 levels. dos.library passes
+names to the file system as BCPL strings of at most 255 characters, so a complete
+path must not simply be handed to `Lock()` or `Open()`. The layer walks to the
+folder in pieces with locks and `CurrentDir()`, keeps the last lock, and only
+uses the bare name for the actual call. Test: 18 levels with 107 characters each.
+
+**Long names.** How long a name may be depends on the file system: 30 characters
+on classic OFS/FFS, 107 on long name FFS, PFS3 and SFS. Classic FFS cuts longer
+names off without an error.
+
+- Before a restore starts, the catalog is compared with the limit of the target.
+  The limit is measured with a test file, not guessed from the file system.
+- If names do not fit, the user decides before anything is written: cancel, or
+  restore under shortened unique names with a list of old and new names.
+- After creating a file or folder the layer reads back the name. If it differs,
+  the object is deleted and an error is returned.
+- A backup warns if names are longer than 30 characters, because they do not fit
+  every target.
+
+**Protection bits.** All 32 bits are saved and restored unchanged, including
+script (`s`), pure (`p`), archive (`a`), hold (`h`) and the group/other bits. For
+`r`, `w`, `e`, `d` a *set* bit means *forbidden*.
+
+- Order after closing a file: comment, owner, date, protection last. Otherwise a
+  write-protected file would refuse its comment and date.
+- Replacing a file: clear its protection first; if that fails or the
+  replacement fails, the old file stays with its old bits (tested in the core).
+- Files with a forbidden `r` cannot be opened. They are never skipped quietly.
+  The default is to report them; an option allows the program to lift the bit for
+  the moment of reading and to put it back, the archive keeping the original bits.
+- The `a` bit is set as saved, so other backup programs keep working.
+
+## File system layer for PCs
+
+Paths are UTF-8 inside the program; names from the Amiga are converted from
+ISO-8859-1. Decomposed accents from macOS are joined.
+
+- **Permissions:** archives made on a PC also store the Unix permissions, so
+  executable and read-only files survive. The Amiga ignores this field. A file
+  that is read-only on the PC gets the Amiga bits "not writeable, not
+  deletable". The other way round, "not writeable" becomes read-only.
+- **Names:** on Windows, or with `--windows-names`, forbidden characters and
+  names are replaced. A changed name gets a checksum of the original, so
+  different names stay different. Every change is reported.
+- **Names for the Amiga:** `create` warns about characters outside ISO-8859-1 and
+  names longer than 107 characters.
+- **Links** are never created on a PC.
+- Two archive names that are the same file on the PC (`Readme`, `README`): the
+  second one is reported, not written over the first.
+- `--metadata` writes protection, date, owner and comment to a text file. A
+  folder with a comment has two lines there.
 
 ## Assembler
 
-Nur drei Funktionen: LZ4 packen, LZ4 entpacken, CRC32. Jede hat eine C-Fassung
-mit identischem Ergebnis, die auf dem PC benutzt wird und in den Tests als
-Vergleich dient.
+Only three functions: LZ4 pack, LZ4 unpack, CRC32 (`src/amiga/aa_68k.s`). Each has
+a C version with identical results that is used on the PC and compared in the
+tests.

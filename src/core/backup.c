@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Ronny Krueger
  *
- * backup.c -- Quelle durchlaufen, Archiv schreiben, pruefen.
- * Aller Speicher wird zu Beginn angefordert.
+ * backup.c -- walk the source, write the archive, verify it.
+ * All memory is requested at the start.
  */
 #include "core.h"
 #include "version.h"
 
-#define CATBUF 4096     /* mindestens ein ganzer Satz */
+#define CATBUF 4096     /* at least one whole record */
 #define TMPNAME "backup.tmp"
 
 struct job {
@@ -17,12 +17,12 @@ struct job {
     struct aa_result *res;
     const struct aa_codec *codec;
     struct aa_progress prog;
-    aa_u32 bs, used;            /* used: belegt im Rohblock */
+    aa_u32 bs, used;            /* used: bytes used in the raw block */
     aa_u8 *rawmem, *pkmem, *raw;        /* raw = rawmem + AF_BLKHEAD */
     void *work;
     long rawsize, worksize;
     aa_u32 nblk, ndata;
-    void *cat;                  /* temporaere Katalogdatei */
+    void *cat;                  /* temporary catalog file */
     int catmade;
     aa_u32 catused, num;
     struct segw w;
@@ -33,7 +33,7 @@ struct job {
     char name[260];
     char rel[AF_PATHMAX + 2];
     char full[AA_FULLPATH], catpath[AA_FULLPATH];
-    char link[AF_PATHMAX + 1];
+    char link[AF_LINKMAX + 1];
     aa_u8 catbuf[CATBUF];
 };
 
@@ -49,7 +49,7 @@ static int poll(struct job *j)
     return j->env->poll && j->env->poll(j->env->ctx, &j->prog) ? AA_E_ABORT : AA_OK;
 }
 
-/* Rohblock packen und wegschreiben */
+/* pack the raw block and write it */
 static int flush(struct job *j, int type)
 {
     aa_u8 *b = j->rawmem;
@@ -80,7 +80,7 @@ static int flush(struct job *j, int type)
     return segw_block(&j->w, b, AF_BLKHEAD + stored, type == AF_BLK_END);
 }
 
-/* Platz fuer einen Satz schaffen; danach steht seine Lage fest */
+/* make room for a record; its position is final afterwards */
 static int room(struct job *j, aa_u32 body, int type)
 {
     if (j->used + AF_RECHEAD + body > j->bs) return flush(j, type);
@@ -128,7 +128,7 @@ static int catalog(struct job *j, aa_u64 blkpos, aa_u32 off, aa_u32 status, aa_u
     return AA_OK;
 }
 
-/* Inhalt einer Datei; Fehler der Quelle landen in *status */
+/* contents of a file; errors of the source end up in *status */
 static int content(struct job *j, aa_u64 *size, aa_u32 *status)
 {
     struct aa_fs *fs = j->fs;
@@ -141,7 +141,7 @@ static int content(struct job *j, aa_u64 *size, aa_u32 *status)
         aa_u32 left;
         long n;
         aa_u8 *p;
-        /* kleine Reste am Blockende lohnen keinen eigenen Satz */
+        /* a small rest at the end of a block is not worth a record */
         if (j->used && j->bs - j->used < AF_RECHEAD + AF_DATAFIX + 256)
             if ((e = flush(j, AF_BLK_DATA)) != AA_OK) break;
         left = j->bs - j->used - AF_RECHEAD - AF_DATAFIX;
@@ -177,7 +177,7 @@ static int entry(struct job *j)
     int e;
     if (in->kind == AF_KIND_LINK) {
         long k = j->fs->readlink(j->fs->ctx, j->full, j->link, sizeof j->link);
-        if (k <= 0 || k > AF_PATHMAX) {
+        if (k <= 0 || k > AF_LINKMAX) {
             note(j, AA_N_UNREADABLE, j->rel, 0); j->res->warnings++;
             return AA_OK;
         }
@@ -186,6 +186,7 @@ static int entry(struct job *j)
     }
     if (in->comment_len) n += 4 + in->comment_len;
     if (in->has_owner) n += 8;
+    if (in->has_mode) n += 6;
     if (j->num == AF_NONE - 1) return AA_E_LIMIT;
     if ((e = room(j, n, AF_BLK_DATA)) != AA_OK) return e;
     j->num++;
@@ -201,6 +202,7 @@ static int entry(struct job *j)
     if (ll) b = tlv(b, AF_TLV_LINK, j->link, ll);
     if (in->comment_len) b = tlv(b, AF_TLV_COMMENT, in->comment, in->comment_len);
     if (in->has_owner) { aa_u8 o[4]; put16(o, in->uid); put16(o + 2, in->gid); b = tlv(b, AF_TLV_OWNER, o, 4); }
+    if (in->has_mode) { aa_u8 o[2]; put16(o, in->mode); b = tlv(b, AF_TLV_MODE, o, 2); }
     j->used += AF_RECHEAD + n;
     if (in->kind == AF_KIND_DIR) j->res->dirs++;
     else if (in->kind == AF_KIND_LINK) j->res->links++;
@@ -285,7 +287,7 @@ static int walk(struct job *j)
     return AA_OK;
 }
 
-/* Katalog aus der temporaeren Datei anhaengen, Endeblock schreiben */
+/* append the catalog from the temporary file, write the end block */
 static int finish(struct job *j)
 {
     struct aa_fs *fs = j->fs;
@@ -312,12 +314,12 @@ static int finish(struct job *j)
                 fill += (aa_u32)n;
             }
             if (!fill) break;
-            /* nur ganze Saetze in den Block */
+            /* only whole records in a block */
             while (fill - off >= AF_RECHEAD && get32(j->raw + off + 8) <= fill - off - AF_RECHEAD)
                 off += AF_RECHEAD + get32(j->raw + off + 8);
             if (!off) return AA_E_READ;
             keep = fill - off;
-            /* flush() laesst die Rohdaten unveraendert */
+            /* flush() leaves the raw data unchanged */
             j->used = off;
             if ((e = flush(j, AF_BLK_CATALOG)) != AA_OK || (e = poll(j)) != AA_OK) return e;
             memmove(j->raw, j->raw + off, keep);
@@ -346,13 +348,13 @@ static int finish(struct job *j)
     return segw_close(&j->w, 1);
 }
 
-static int infosatz(struct job *j)
+static int inforecord(struct job *j)
 {
     static const char prog[] = AA_NAME " " AA_VERSION;
     aa_u8 d[12], *p;
     struct aa_date t;
     aa_u32 sl = (aa_u32)strlen(j->o->src), n;
-    if (sl > AF_PATHMAX) sl = AF_PATHMAX;
+    if (sl > AF_LINKMAX) sl = AF_LINKMAX;
     j->env->now(j->env->ctx, &t);
     put32(d, t.days); put32(d + 4, t.mins); put32(d + 8, t.ticks);
     n = 4 + (aa_u32)sizeof prog - 1 + 4 + sl + 4 + 12;
@@ -364,7 +366,7 @@ static int infosatz(struct job *j)
     return AA_OK;
 }
 
-/* nach einem Fehler: nichts Halbes liegen lassen */
+/* after an error: leave nothing half finished behind */
 static void cleanup(struct job *j, int failed)
 {
     struct aa_fs *fs = j->fs;
@@ -392,7 +394,7 @@ int aa_backup(struct aa_fs *fs, struct aa_env *env, const struct aa_backup_opt *
     memset(res, 0, sizeof *res);
     if ((o->blocksize != 16384 && o->blocksize != 32768 && o->blocksize != 65536) ||
         o->segsize < AF_SEGMIN || o->segsize > (aa_u32)AF_SEGMAX ||
-        (o->codec && !aa_codec_find(o->codec))) return AA_E_PARAM;
+        (o->codec && !aa_codec_find(o->codec)) || o->level < 0 || o->level > 255) return AA_E_PARAM;
     if (!(j = env->alloc(env->ctx, sizeof *j))) return AA_E_MEMORY;
     memset(j, 0, sizeof *j);
     j->fs = fs; j->env = env; j->o = o; j->res = res;
@@ -412,18 +414,25 @@ int aa_backup(struct aa_fs *fs, struct aa_env *env, const struct aa_backup_opt *
         j->w.fs = fs; j->w.dst = o->dst; j->w.name83 = o->name83;
         j->w.segsize = o->segsize; j->w.blocksize = j->bs;
         j->w.methods = 1u | (o->codec ? 1u << o->codec : 0);
+        if (j->codec && o->codec_param && *o->codec_param) {
+            aa_u8 d[4] = { ' ', ' ', ' ', ' ' };
+            int i;
+            for (i = 0; i < 4 && o->codec_param[i]; i++) d[i] = (aa_u8)o->codec_param[i];
+            j->w.detail = get32(d);
+        } else if (j->codec) j->w.detail = (aa_u32)o->level;
+        res->methods = j->w.methods; res->detail = j->w.detail;
         j->w.id = id;
         e = fs->join(fs->ctx, j->catpath, AA_FULLPATH, o->dst, "backup.info", AF_ENC_AMIGA);
         if (!e && fs->info(fs->ctx, j->catpath, &di) == AA_OK) e = AA_E_EXISTS;
     }
     if (!e) e = fs->join(fs->ctx, j->catpath, AA_FULLPATH, o->dst, TMPNAME, AF_ENC_AMIGA);
     if (!e) {
-        /* Rest eines Abbruchs: nicht ungefragt loeschen */
+        /* left over from an abort: do not delete without asking */
         e = fs->info(fs->ctx, j->catpath, &di) == AA_OK ? AA_E_EXISTS :
             fs->open(fs->ctx, j->catpath, 1, &j->cat);
         if (e) j->cat = 0; else j->catmade = 1;
     }
-    if (!e) e = infosatz(j);
+    if (!e) e = inforecord(j);
     if (!e) e = walk(j);
     if (!e) e = finish(j);
     cleanup(j, e != AA_OK);

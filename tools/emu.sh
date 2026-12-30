@@ -2,17 +2,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ronny Krueger
 #
-# emu.sh -- startet ein Amiga-Programm unbeaufsichtigt in FS-UAE.
+# emu.sh -- runs an Amiga program unattended in FS-UAE.
 #
-#   tools/emu.sh MASCHINE ORDNER "BEFEHLSZEILEN" [TIMEOUT]
+#   tools/emu.sh MACHINE FOLDER "COMMANDS" [TIMEOUT]
 #
-# MASCHINE  a500   68000/7 MHz zyklengenau, 512 KB Chip + 512 KB Slow
-#           a1200  Grundausstattung: 68EC020/14 MHz, 2 MB Chip-RAM
-#           (68030 mit Turbokarte: tools/emu030.sh)
-# ORDNER    wird als Bootlaufwerk DH0: eingehaengt (S/Startup-Sequence wird
-#           geschrieben). Ausgaben landen in ORDNER/out.txt.
-# Umgebung: FSUAE, KICK_68000, KICK_A1200 (setzt das Makefile aus local.mk),
-#           WARP=0 fuer Echtzeit.
+# MACHINE   a500   68000/7 MHz cycle exact, 512 KB chip + 512 KB slow
+#           a1200  stock: 68EC020/14 MHz, 2 MB chip RAM
+#           (68030 accelerator: tools/emu030.sh)
+# FOLDER    is mounted as boot drive DH0: (S/Startup-Sequence is
+#           written). Output ends up in FOLDER/out.txt.
+# Environment: FSUAE, KICK_68000, KICK_A1200 (set by the Makefile, local.mk),
+#           WARP=0 for real time.
 set -eu
 machine=$1 dir=$(cd "$2" && pwd) cmds=$3 timeout=${4:-300}
 
@@ -21,7 +21,7 @@ rm -f "$dir/out.txt" "$dir/done.txt"
 {
     echo "FailAt 21"
     printf '%s\n' "$cmds"
-    echo 'Echo >DH0:done.txt "fertig"'
+    echo 'Echo >DH0:done.txt "done"'
 } > "$dir/S/Startup-Sequence"
 
 case $machine in
@@ -30,7 +30,7 @@ slow_memory = 512
 fast_memory = 0" ;;
 a1200) model=A1200; kick=$KICK_A1200; mem="chip_memory = 2048
 fast_memory = 0" ;;
-*) echo "unbekannte Maschine: $machine" >&2; exit 2 ;;
+*) echo "unknown machine: $machine" >&2; exit 2 ;;
 esac
 
 work=$(mktemp -d)
@@ -56,9 +56,9 @@ trap 'kill $pid 2>/dev/null || true; rm -rf "$work"' EXIT INT TERM
 n=0
 while [ ! -s "$dir/done.txt" ]; do
     sleep 1; n=$((n+1))
-    kill -0 $pid 2>/dev/null || { echo "Emulator beendet:"; tail -20 "$work/log"; exit 1; }
+    kill -0 $pid 2>/dev/null || { echo "Emulator quit:"; tail -20 "$work/log"; exit 1; }
     if [ $n -ge "$timeout" ]; then
-        echo "Zeitueberschreitung nach $timeout s"; [ -z "${KEEPLOG:-}" ] || cp "$work/log" "$KEEPLOG"; exit 1
+        echo "timeout after $timeout s"; [ -z "${KEEPLOG:-}" ] || cp "$work/log" "$KEEPLOG"; exit 1
     fi
 done
 sleep 1

@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Ronny Krueger
  *
- * path.c -- Pruefung und Vergleich von Archivpfaden, Ausschlussregeln.
+ * path.c -- checking and comparing archive paths, exclusion rules.
  */
 #include "core.h"
 
-/* docs/archive-format.md, Abschnitte 9 und 10 */
+/* docs/archive-format.md, sections 9 and 10 */
 int aa_path_ok(const char *p, long len)
 {
     long i, start = 0;
@@ -44,7 +44,7 @@ int aa_path_under(const char *p, const char *sel, int enc)
     return !*sel && (!*p || *p == '/');
 }
 
-/* ---- Ausschlussregeln (Syntax: docs/PLAN.md, amiarca.cfg) --------------- */
+/* ---- exclusion rules (syntax: docs/PLAN.md, amiarca.cfg) ---------------- */
 void aa_ignore_init(struct aa_ignore *ig) { ig->first = ig->last = 0; }
 
 int aa_ignore_line(struct aa_ignore *ig, struct aa_env *env, const char *s, long n)
@@ -60,7 +60,7 @@ int aa_ignore_line(struct aa_ignore *ig, struct aa_env *env, const char *s, long
     if (n > 0 && *s == '/') { anch = 1; s++; n--; }
     if (!n) return AA_OK;
     if (n > AF_PATHMAX) return AA_E_LIMIT;
-    for (i = 0; i < n; i++) if (s[i] == '/') anch = 1;      /* wie bei Git */
+    for (i = 0; i < n; i++) if (s[i] == '/') anch = 1;      /* as in Git */
     r = env->alloc(env->ctx, (long)sizeof *r + n);
     if (!r) return AA_E_MEMORY;
     r->next = 0; r->negate = (aa_u8)neg; r->dironly = (aa_u8)dir; r->anchored = (aa_u8)anch;
@@ -91,15 +91,15 @@ int aa_ignore_load(struct aa_ignore *ig, struct aa_env *env, struct aa_fs *fs, c
         if (n == 0) { e = aa_ignore_line(ig, env, b + start, fill - start); break; }
         fill -= start;
         memmove(b, b + start, (size_t)fill);
-        if (fill == BUF) e = AA_E_LIMIT;                    /* Zeile zu lang */
+        if (fill == BUF) e = AA_E_LIMIT;                    /* line too long */
     }
     env->free(env->ctx, b, BUF);
     fs->close(fs->ctx, h);
     return e;
 }
 
-/* '*' beliebig viele, '?' ein Zeichen, beide ohne '/'; '\' schuetzt.
- * Ohne Rekursion: nur der letzte Stern muss sich merken, wo er stand. */
+/* '*' any number, '?' one character, both without '/'; '\' escapes.
+ * No recursion: only the last star has to remember where it was. */
 static int glob(const char *p, const char *s, int enc)
 {
     const char *star = 0, *ss = 0;
@@ -112,7 +112,7 @@ static int glob(const char *p, const char *s, int enc)
                 p = q + 1; s++; continue;
             }
         } else if (!*p) return 1;
-        /* zurueck zum letzten Stern; er darf keinen '/' schlucken */
+        /* back to the last star; it must not swallow a '/' */
         if (!star || !*ss || *ss == '/') return 0;
         s = ++ss; p = star;
     }
@@ -126,7 +126,7 @@ int aa_ignore_match(const struct aa_ignore *ig, const char *path, int isdir, int
     if (!ig) return 0;
     for (q = path; *q; q++) if (*q == '/') base = q + 1;
     for (r = ig->first; r; r = r->next) {
-        if (r->negate == !hit) continue;        /* wuerde nichts aendern */
+        if (r->negate == !hit) continue;        /* would not change anything */
         if (r->dironly && !isdir) continue;
         if (glob(r->pat, r->anchored ? path : base, enc)) hit = !r->negate;
     }
