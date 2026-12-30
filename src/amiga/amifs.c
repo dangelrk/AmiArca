@@ -51,6 +51,19 @@ void amifs_leave(struct amifs *c)
     c->dir[0] = 0;
 }
 
+/* FFS cuts names when looking them up, too: a name of 39 characters finds the
+ * object that has its first 30 as a name. Hard links may report the name of
+ * their target, so only a real beginning counts. */
+static int cut(const struct FileInfoBlock *f, const char *name)
+{
+    const char *n = (const char *)f->fib_FileName;
+    long k = (long)strlen(n), i;
+    if (k < 30 || (long)strlen(name) <= k) return 0;
+    for (i = 0; i < k; i++)
+        if (aa_fold((unsigned char)n[i], AF_ENC_AMIGA) != aa_fold((unsigned char)name[i], AF_ENC_AMIGA)) return 0;
+    return 1;
+}
+
 static int go(struct amifs *c, const char *path, const char **leaf)
 {
     const char *s = path + strlen(path);
@@ -80,6 +93,10 @@ static int go(struct amifs *c, const char *path, const char **leaf)
         memcpy(b, path + pos, (size_t)k); b[k] = 0;
         l = Lock((STRPTR)b, SHARED_LOCK);
         if (!l) { int e = err(IoErr(), E_READING); amifs_leave(c); return e; }
+        if (k > 30 && b[k - 1] != ':') {
+            int e = !Examine(l, c->fib) ? AA_E_READ : cut(c->fib, b) ? AA_E_PATH : AA_OK;
+            if (e) { UnLock(l); amifs_leave(c); return e; }
+        }
         if (c->cur) { CurrentDir(l); UnLock(c->cur); }
         else c->home = CurrentDir(l);
         c->cur = l;
@@ -133,8 +150,9 @@ static void convert(const struct FileInfoBlock *f, struct aa_info *in)
     }
 }
 
-/* examine leaf in the current folder; result in c->fib */
-static int look(struct amifs *c, const char *leaf)
+/* examine what the file system finds under leaf in the current folder; result in
+ * c->fib. The name may be a shorter one: see look() */
+static int look_any(struct amifs *c, const char *leaf)
 {
     LONG io;
     BPTR l = rawlock(c, leaf, &io);
@@ -148,6 +166,12 @@ static int look(struct amifs *c, const char *leaf)
     if (!Examine(l, c->fib)) e = err(IoErr(), E_READING);
     UnLock(l);
     return e;
+}
+
+static int look(struct amifs *c, const char *leaf)
+{
+    int e = look_any(c, leaf);
+    return e ? e : cut(c->fib, leaf) ? AA_E_NOTFOUND : AA_OK;
 }
 
 /* does the object in c->fib have this name? Case does not matter to AmigaDOS */
@@ -174,8 +198,9 @@ int amifs_name(const char *s, int n, int enc, int limit, char *out, int *changed
     }
     *changed = 0;
     if (!odd && (!limit || o <= limit)) return o;
-    /* Unique: checksum of the original. An icon keeps belonging to its object,
-     * so ".info" does not count, and every short name leaves room for it. */
+    /* Unique: checksum of the original. An icon keeps belonging to a shortened
+     * object, so ".info" does not count, and every short name leaves room for it.
+     * If only the name with ".info" is too long, the object keeps its name. */
     *changed = 1;
     if (!limit) limit = AMI_NAMEMAX;
     stem = o; ext = o;
@@ -282,7 +307,7 @@ static int f_dir_open(void *v, const char *path, void **h)
     if (!(d = AllocMem(sizeof *d, MEMF_ANY | MEMF_CLEAR))) return AA_E_MEMORY;
     if (!(d->fib = AllocDosObject(DOS_FIB, 0))) e = AA_E_MEMORY;
     else if (!(d->lock = Lock((STRPTR)leaf, SHARED_LOCK)) || !Examine(d->lock, d->fib)) e = err(IoErr(), E_READING);
-    else if (d->fib->fib_DirEntryType < 0) e = AA_E_NOTFOUND;
+    else if (d->fib->fib_DirEntryType < 0 || cut(d->fib, leaf)) e = AA_E_NOTFOUND;
     if (e) { f_dir_close(v, d); return e; }
     *h = d;
     return AA_OK;
@@ -352,7 +377,8 @@ static int f_open(void *v, const char *path, int create, void **h)
     if (create) {
         x->fh = Open((STRPTR)leaf, MODE_NEWFILE);
         io = x->fh ? 0 : IoErr();
-        if (x->fh && !look(c, leaf) && !samename(c, leaf)) {    /* cut off by the file system */
+        /* cut off by the file system? A lock is not possible while it is open */
+        if (x->fh && ExamineFH(x->fh, c->fib) && !samename(c, leaf)) {
             Close(x->fh); x->fh = 0;
             DeleteFile((STRPTR)leaf);
             io = ERROR_INVALID_COMPONENT_NAME;
@@ -429,7 +455,7 @@ static int f_rename(void *v, const char *from, const char *to)
     if ((e = go(c, to, &b)) != AA_OK) return e;
     if (a - from != b - to || memcmp(from, to, (size_t)(a - from))) return AA_E_PARAM;   /* same folder only */
     if (!Rename((STRPTR)a, (STRPTR)b)) return err(IoErr(), E_CREATING);
-    if ((e = look(c, b)) != AA_OK || !samename(c, b)) {         /* cut off by the file system */
+    if ((e = look_any(c, b)) != AA_OK || !samename(c, b)) {         /* cut off by the file system */
         Rename((STRPTR)b, (STRPTR)a);
         return e ? e : AA_E_PATH;
     }
@@ -443,6 +469,7 @@ static int f_remove(void *v, const char *path)
     struct amifs *c = v;
     const char *leaf;
     int e = go(c, path, &leaf);
+    if (!e && strlen(leaf) > 30) e = look(c, leaf);
     if (e) return e;
     return DeleteFile((STRPTR)leaf) ? AA_OK : err(IoErr(), E_CREATING);
 }
@@ -504,6 +531,29 @@ static int f_makelink(void *v, const char *path, const char *target)
     const char *leaf;
     int e = go(c, path, &leaf);
     if (e) return e;
+    if (c->utf8) {                      /* from a PC: "../x" is "/x" here */
+        char *o = c->mapto;
+        long k = 0;
+        c->mapped = 0;
+        if (*target == '/') return AA_E_UNSUPPORTED;
+        while (*target) {
+            int n = 0, ch = 0;
+            while (target[n] && target[n] != '/') n++;
+            if (k + n + 2 > AA_FULLPATH || n > 255) return AA_E_UNSUPPORTED;
+            if (n == 2 && target[0] == '.' && target[1] == '.') o[k++] = '/';
+            else if (n && !(n == 1 && *target == '.')) {
+                n = amifs_name(target, n, AF_ENC_UTF8, c->limit, c->comp, &ch);
+                memcpy(o + k, c->comp, (size_t)n); k += n;
+                for (n = 0; target[n] && target[n] != '/'; n++) ;
+                if (target[n]) o[k++] = '/';
+            }
+            target += n;
+            if (*target) target++;
+        }
+        o[k] = 0;
+        if (!k || strchr(o, ':')) return AA_E_UNSUPPORTED;
+        target = o;
+    }
     if (!MakeLink((STRPTR)leaf, (LONG)target, LINK_SOFT)) {
         LONG io = IoErr();
         return io == ERROR_ACTION_NOT_KNOWN ? AA_E_UNSUPPORTED : err(io, E_WRITING);
@@ -643,6 +693,22 @@ int amifs_absolute(struct amifs *c, const char *in, char *out, long cap)
     return AA_OK;
 }
 
+int amifs_multi(const char *path)
+{
+    char name[108];
+    long n = 0;
+    struct DosList *d;
+    int yes;
+    while (path[n] && path[n] != ':' && n < 107) { name[n] = path[n]; n++; }
+    if (path[n] != ':' || !n) return 0;
+    name[n] = 0;
+    d = LockDosList(LDF_ASSIGNS | LDF_READ);
+    d = FindDosEntry(d, (STRPTR)name, LDF_ASSIGNS);
+    yes = d && d->dol_Type == DLT_DIRECTORY && d->dol_misc.dol_assign.dol_List;
+    UnLockDosList(LDF_ASSIGNS | LDF_READ);
+    return yes;
+}
+
 int amifs_mkdirs(struct aa_fs *fs, const char *path)
 {
     struct amifs *c = fs->ctx;
@@ -659,6 +725,7 @@ int amifs_mkdirs(struct aa_fs *fs, const char *path)
         if ((e = go(c, p, &leaf)) != AA_OK) break;
         if ((l = Lock((STRPTR)leaf, SHARED_LOCK)) != 0) {       /* may be a link here: the user named it */
             if (!Examine(l, c->fib) || c->fib->fib_DirEntryType < 0) e = AA_E_NOTFOUND;
+            else if (cut(c->fib, leaf)) e = AA_E_PATH;
             UnLock(l);
         } else e = f_mkdir(c, p);
     }
@@ -683,7 +750,7 @@ int amifs_measure(struct amifs *c, const char *folder, int want)
         n = 0;
         if ((fh = Open((STRPTR)leaf, MODE_NEWFILE)) != 0) {
             Close(fh);
-            if (!look(c, leaf)) n = (int)strlen((char *)c->fib->fib_FileName);
+            if (!look_any(c, leaf)) n = (int)strlen((char *)c->fib->fib_FileName);
             DeleteFile((STRPTR)leaf);
         } else if (IoErr() == ERROR_DISK_FULL || IoErr() == ERROR_DISK_WRITE_PROTECTED) { lo = 0; break; }
         if (n >= len) lo = len;

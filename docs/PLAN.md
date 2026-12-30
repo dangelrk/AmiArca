@@ -10,7 +10,7 @@ As of 2026-12-30. Based on the [requirements](../AmiArca_Claude_Code_Anweisung.m
 | 2 Portable core | done |
 | 3 PC tools | done on macOS; Linux and Windows not built yet |
 | 4 Amiga CLI | done in the emulator; real hardware and Kickstart 2.04 to 3.1 open |
-| 5 Amiga GUI | next |
+| 5 Amiga GUI | done in the emulator; real hardware open |
 | 6 Compatibility and release | |
 
 ## 1. Target machines
@@ -76,7 +76,7 @@ only as an option.
 
 ### Exclusion file `amiarca.cfg`
 
-Plain text, one rule per line, syntax as in `.gitignore`.
+Plain text, one rule per line, a subset of the `.gitignore` syntax (no `**`, no `[a-z]`).
 
 - **Place:** `amiarca.cfg` in the root of the source, or any file given by
   parameter. A file given explicitly is used **instead of** the one in the root.
@@ -140,15 +140,18 @@ long; long name FFS cuts the 107th character off silently.
 Open: real hardware, Kickstart 2.04 to 3.1, memory with the Workbench running, segment
 size limits on real floppy disks.
 
-### Phase 5 - GUI
+### Phase 5 - GUI (done in the emulator)
 
-One window for 640 x 200 with 4 colours and Topaz 8: source, target, segment size,
-compression, exclusions, backup/restore/verify, progress, abort. Intuition and
-GadTools from the ROM; `asl.library` only if it can be opened. One process, no extra
-tasks. Keyboard control and About window. A layout draft comes before the code.
+One GadTools window for backup, restore, verify and list on 640 x 200 with 4 colours:
+progress in percent, speed, time left, list of problems, log file, stop at any block.
+Tests: `make emu-gui` operates the window with mouse and keyboard events on an A500
+with 1 MB and saves screenshots.
 
-Acceptance: backup, restore and verify through the GUI on a 68000 with 1 MB, peak
-memory measured, display checked at 640 x 200 with 4 colours.
+A review of the whole program after phase 4 led to these fixes, all with tests: names
+cut by FFS on lookup, success reported although a part of the catalog or metadata was
+missing, archives with a damaged header and external compression, old file names lost
+when replacing failed twice; on Windows long and network paths and errors while
+listing folders (written without a Windows system, still to be tested).
 
 ### Phase 6 - compatibility and release
 

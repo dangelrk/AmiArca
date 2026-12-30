@@ -1,6 +1,6 @@
 # Architecture
 
-State: phase 4 (core, PC tools and Amiga program for the Shell). See also
+State: phase 5 (core, PC tools, Amiga program for Shell and window). See also
 [PLAN.md](PLAN.md).
 
 ## Layers
@@ -130,6 +130,9 @@ set higher. FFS cuts longer names off without an error.
   The limit is measured with a test file, not guessed from the file system.
 - If names do not fit, the user decides before anything is written: cancel, leave
   them out, or restore under shortened unique names with a list of old and new names.
+- FFS also cuts names when looking them up: a long name finds an object that has its
+  first 30 characters as a name. After every lock on a longer name the real name is
+  compared; a cut one counts as not found.
 - After creating a file or folder the layer reads back the name. If it differs,
   the object is deleted and an error is returned.
 - The same check finds out whether the target stores comments, dates and protection
@@ -178,3 +181,10 @@ ISO-8859-1. Decomposed accents from macOS are joined.
 Only three functions: LZ4 pack, LZ4 unpack, CRC32 (`src/amiga/aa_68k.s`). Each has
 a C version with identical results that is used on the PC and compared in the
 tests.
+
+## Shell and window
+
+`job.c` runs backup, restore, verify and list with all messages. `main.c` (Shell) and
+`gui.c` (window) only supply a `struct ui` with functions for text, progress and
+questions. The window uses GadTools and has no task of its own: the core calls
+`stopped()` for every block, and this also serves the window.

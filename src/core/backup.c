@@ -24,6 +24,7 @@ struct job {
     aa_u32 nblk, ndata;
     void *cat;                  /* temporary catalog file */
     int catmade;
+    int count;                  /* aa_count: only look, write nothing */
     aa_u32 catused, num;
     struct segw w;
     int depth;
@@ -39,7 +40,7 @@ struct job {
 
 static void note(struct job *j, int code, const char *path, aa_u32 num)
 {
-    if (j->env->note) j->env->note(j->env->ctx, code, path, num);
+    if (j->env->note && !j->count) j->env->note(j->env->ctx, code, path, num);
 }
 
 static int poll(struct job *j)
@@ -178,6 +179,13 @@ static int entry(struct job *j)
     aa_u64 blkpos, size = 0;
     aa_u8 *b;
     int e;
+    if (j->count) {
+        j->num++;
+        if (in->kind == AF_KIND_FILE) { j->res->files++; j->res->bytes += in->size; }
+        else if (in->kind == AF_KIND_DIR) j->res->dirs++;
+        else j->res->links++;
+        return AA_OK;
+    }
     if (in->kind == AF_KIND_LINK) {
         long k = j->fs->readlink(j->fs->ctx, j->full, j->link, sizeof j->link);
         if (k <= 0 || k > AF_LINKMAX) {
@@ -391,6 +399,20 @@ static void cleanup(struct job *j, int failed)
     }
 }
 
+int aa_count(struct aa_fs *fs, struct aa_env *env, const struct aa_backup_opt *o, struct aa_result *res)
+{
+    struct job *j = env->alloc(env->ctx, sizeof *j);
+    int e;
+    memset(res, 0, sizeof *res);
+    if (!j) return AA_E_MEMORY;
+    memset(j, 0, sizeof *j);
+    j->fs = fs; j->env = env; j->o = o; j->res = res; j->count = 1;
+    e = walk(j);
+    cleanup(j, 0);
+    env->free(env->ctx, j, sizeof *j);
+    return e;
+}
+
 int aa_backup(struct aa_fs *fs, struct aa_env *env, const struct aa_backup_opt *o,
               struct aa_result *res)
 {
@@ -432,6 +454,10 @@ int aa_backup(struct aa_fs *fs, struct aa_env *env, const struct aa_backup_opt *
         res->methods = j->w.methods; res->detail = j->w.detail;
         j->w.id = id;
         e = fs->join(fs->ctx, j->catpath, AA_FULLPATH, o->dst, "backup.info", AF_ENC_AMIGA);
+        if (!e && fs->info(fs->ctx, j->catpath, &di) == AA_OK) e = AA_E_EXISTS;
+    }
+    if (!e && !o->no_verify) {          /* needed at the very end: complain now */
+        e = fs->join(fs->ctx, j->catpath, AA_FULLPATH, o->dst, "backup.new", AF_ENC_AMIGA);
         if (!e && fs->info(fs->ctx, j->catpath, &di) == AA_OK) e = AA_E_EXISTS;
     }
     if (!e) e = fs->join(fs->ctx, j->catpath, AA_FULLPATH, o->dst, TMPNAME, AF_ENC_AMIGA);

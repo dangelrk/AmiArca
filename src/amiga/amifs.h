@@ -37,6 +37,8 @@ void amifs_free(struct amifs *c);
 void amifs_leave(struct amifs *c);
 /* complete path for something the user typed; it need not exist */
 int  amifs_absolute(struct amifs *c, const char *in, char *out, long cap);
+/* 1 = path begins with an assign to several drawers; only the first is used */
+int  amifs_multi(const char *path);
 /* create the folder and all folders above it */
 int  amifs_mkdirs(struct aa_fs *fs, const char *path);
 /* longest name (up to want) that the folder really stores; 0 = unknown */

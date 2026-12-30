@@ -12,7 +12,7 @@
 # FOLDER    is mounted as boot drive DH0: (S/Startup-Sequence is
 #           written). Output ends up in FOLDER/out.txt.
 # Environment: FSUAE, KICK_68000, KICK_A1200 (set by the Makefile, local.mk),
-#           WARP=0 for real time.
+#           WARP=0 for real time, EXTRA = more configuration lines.
 set -eu
 machine=$1 dir=$(cd "$2" && pwd) cmds=$3 timeout=${4:-300}
 
@@ -49,6 +49,7 @@ window_width = 720
 window_height = 568
 warp_mode = ${WARP:-1}
 base_dir = $work
+${EXTRA:-}
 C
 "$FSUAE" "$work/t.fs-uae" > "$work/log" 2>&1 &
 pid=$!

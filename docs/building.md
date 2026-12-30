@@ -38,6 +38,7 @@ make core        # archive core for the 68000
 make emu-test    # core tests on an emulated A500 with 1 MB
 make emu-fs      # file system layer on real OFS/FFS volumes, RAM: and a host folder
 make emu-cli     # the program from the Shell, exchange with the PC program
+make emu-gui     # the window, on an A500; screenshots in build/emu/gui
 make emu-hello   # check of compiler and emulator
 ```
 
@@ -48,3 +49,8 @@ the handler is given:
 test_amifs pfs3aio 50465303          ; on a RAM disk of 9 MB
 test_amifs SmartFilesystem 53465300  ; on uaehf.device unit 1
 ```
+
+`AA_LIBS=FOLDER make emu-gui` also tests the file requester; the folder holds
+`asl.library`, `icon.library` and `workbench.library` of your system.
+
+Linux and Windows builds are untested so far.

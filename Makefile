@@ -18,7 +18,7 @@ HOSTCC  ?= cc
 HOSTFLAGS = -std=c99 -g -O1 -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations $(INC) -Itests
 SAN     ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
 
-.PHONY: help amiga host host-test core test xtest emu-test emu-fs emu-cli hello emu-hello proto spec-test clean
+.PHONY: help amiga host host-test core test xtest emu-test emu-fs emu-cli emu-gui hello emu-hello proto spec-test clean
 help:
 	@echo "make host       amiarca and amiarca-extract for this computer (bin/host/)"
 	@echo "make amiga      AmiArca for the Amiga, 68000 and 68020 (bin/amiga/)"
@@ -43,8 +43,13 @@ build/test_core: tests/test_core.c $(CORE) $(HDR)
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOSTFLAGS) $(SAN) -o $@ tests/test_core.c $(CORE)
 
-test: core build/test_core spec-test xtest host-test
+build/test_faults: tests/test_faults.c tests/test_core.c tests/memfs.h $(CORE) $(HDR)
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOSTFLAGS) $(SAN) -o $@ tests/test_faults.c $(CORE)
+
+test: core build/test_core build/test_faults spec-test xtest host-test
 	build/test_core
+	build/test_faults
 
 # programs for macOS and Linux; Windows: see docs/building.md
 HOSTSRC  = $(wildcard src/host/*.c) $(CORE)
@@ -79,9 +84,12 @@ emu-test: build/emu/core/test_core
 	tools/emu.sh a500 build/emu/core "test_core >DH0:out.txt" 1500
 
 # the Amiga program: 68000 (runs everywhere) and 68020 or better
-AMISRC   = src/amiga/main.c src/amiga/amifs.c src/amiga/codecs.c
-AMIHDR   = $(HDR) src/amiga/amifs.h
-amiga: bin/amiga/AmiArca bin/amiga/AmiArca.020
+AMISRC   = src/amiga/main.c src/amiga/job.c src/amiga/gui.c src/amiga/amifs.c src/amiga/codecs.c
+AMIHDR   = $(HDR) src/amiga/amifs.h src/amiga/job.h
+amiga: bin/amiga/AmiArca bin/amiga/AmiArca.020 bin/amiga/AmiArca.info
+bin/amiga/AmiArca.info: tools/mkicon.py
+	@mkdir -p $(@D)
+	python3 tools/mkicon.py $@
 bin/amiga/AmiArca bin/amiga/AmiArca.020: $(AMISRC) $(AMIHDR) $(CORE) src/amiga/aa_68k.s Makefile
 	@mkdir -p $(@D) build/$(@F)
 	for f in $(AMISRC) $(CORE) src/amiga/aa_68k.s; do \
@@ -93,6 +101,12 @@ build/emu/fs/test_amifs: tests/test_amifs.c src/amiga/amifs.c $(AMIHDR) $(CORE_O
 	$(VC) -cpu=68000 -DAMIGA $(INC) -o $@ tests/test_amifs.c src/amiga/amifs.c $(CORE_O) -lamiga
 emu-fs: build/emu/fs/test_amifs
 	tools/emu.sh a1200 build/emu/fs "test_amifs >DH0:out.txt" 540
+
+build/emu/gui_drive: tests/gui_drive.c
+	@mkdir -p $(@D)
+	$(VC) -cpu=68000 -o $@ $< -lamiga
+emu-gui: amiga build/emu/gui_drive bin/host/amiarca
+	python3 tests/test_gui.py a500 bin/amiga/AmiArca build/emu/gui_drive bin/host/amiarca build/emu/gui
 
 emu-cli: amiga build/emu/fs/test_amifs bin/host/amiarca
 	python3 tests/test_amiga.py a1200 bin/amiga/AmiArca.020 build/emu/fs/test_amifs bin/host/amiarca build/emu/cli20
@@ -119,4 +133,4 @@ spec-test:
 	python3 tools/arca_spec.py selftest
 
 clean:
-	rm -rf bin obj lib build/emu build/proto build/m68k build/x build/test_core build/host build/hosttest
+	rm -rf bin obj lib build/emu build/proto build/m68k build/x build/test_core build/test_faults build/host build/hosttest

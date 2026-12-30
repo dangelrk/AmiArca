@@ -1,0 +1,621 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Ronny Krueger
+ *
+ * gui.c -- the window: GadTools only, fits on 640 x 200 with 4 colours. One
+ * task: the core calls stopped() for every block, which also serves the window.
+ */
+#include <exec/memory.h>
+#include <intuition/intuition.h>
+#include <intuition/gadgetclass.h>
+#include <libraries/gadtools.h>
+#include <libraries/asl.h>
+#include <dos/datetime.h>
+#include <graphics/gfxbase.h>
+#include <proto/exec.h>
+#include <proto/dos.h>
+#include <proto/intuition.h>
+#include <proto/graphics.h>
+#include <proto/gadtools.h>
+#include <proto/asl.h>
+#include <string.h>
+#include "job.h"
+#include "version.h"
+
+struct IntuitionBase *IntuitionBase;
+struct GfxBase *GfxBase;
+struct Library *GadToolsBase, *AslBase;
+
+/* The numbers are also used by tests/test_gui.py */
+enum { G_FILES = 1, G_FILES_ASL, G_ARCHIVE, G_ARCHIVE_ASL, G_PACK, G_MODULE, G_LEVEL, G_SEGSIZE,
+       G_EXCLUDE, G_EXISTING, G_CHECK, G_BACKUP, G_RESTORE, G_VERIFY, G_LIST, G_STOP, G_LOG, G_COUNT };
+enum { M_ABOUT = 1, M_SAVE, M_QUIT, M_DAMAGED, M_FORCEREAD, M_SHORT, M_CONFIG, M_LOG };
+
+static STRPTR packs[] = { (STRPTR)"LZ4 fast", (STRPTR)"LZ4 thorough", (STRPTR)"Store", (STRPTR)"PowerPacker", (STRPTR)"XPK", 0 };
+static const char *const packarg[] = { "FAST", "THOROUGH", "STORE", "PP" };
+static STRPTR sizes[] = { (STRPTR)"100 MB", (STRPTR)"10 MB", (STRPTR)"650 MB (CD)", (STRPTR)"880 KB disk",
+                          (STRPTR)"1440 KB disk", (STRPTR)"720 KB disk", 0 };
+static const char *const sizearg[] = { "100m", "10m", "650m", "dd", "1440", "720" };
+static STRPTR exists[] = { (STRPTR)"Ask", (STRPTR)"Replace", (STRPTR)"Keep", 0 };
+static const int existarg[] = { AA_OVER_ASK, AA_OVER_REPLACE, AA_OVER_SKIP };
+
+static struct NewMenu newmenu[] = {
+    { NM_TITLE, (STRPTR)"Project", 0, 0, 0, 0 },
+    { NM_ITEM, (STRPTR)"About...", (STRPTR)"?", 0, 0, (APTR)M_ABOUT },
+    { NM_ITEM, (STRPTR)"Save messages...", (STRPTR)"S", 0, 0, (APTR)M_SAVE },
+    { NM_ITEM, NM_BARLABEL, 0, 0, 0, 0 },
+    { NM_ITEM, (STRPTR)"Quit", (STRPTR)"Q", 0, 0, (APTR)M_QUIT },
+    { NM_TITLE, (STRPTR)"Options", 0, 0, 0, 0 },
+    { NM_ITEM, (STRPTR)"Backup: read protected files too", 0, CHECKIT | MENUTOGGLE, 0, (APTR)M_FORCEREAD },
+    { NM_ITEM, (STRPTR)"Backup: save amiarca.cfg too", 0, CHECKIT | MENUTOGGLE, 0, (APTR)M_CONFIG },
+    { NM_ITEM, (STRPTR)"Backup: 8.3 names for segments", 0, CHECKIT | MENUTOGGLE, 0, (APTR)M_SHORT },
+    { NM_ITEM, (STRPTR)"Restore: keep damaged files", 0, CHECKIT | MENUTOGGLE, 0, (APTR)M_DAMAGED },
+    { NM_ITEM, (STRPTR)"Write a log file (AmiArca.log)", 0, CHECKIT | MENUTOGGLE | CHECKED, 0, (APTR)M_LOG },
+    { NM_END, 0, 0, 0, 0, 0 } };
+
+struct line { struct Node n; UWORD size; UBYTE more; char s[1]; };     /* more: goes on in the next one */
+
+static struct Screen *scr;
+static struct Window *win;
+static struct DrawInfo *dri;
+static APTR vi;
+static struct Gadget *gads, *gad[G_COUNT];
+static struct Menu *menu;
+static struct TextAttr ta;
+static struct TextFont *font;
+static struct List lines;               /* shown in the list view */
+static struct List fresh;               /* not yet handed over */
+static ULONG nlines, dropped, jobline; /* jobline: lines since the job began */
+static int busy, stop, quit, packsel, sizesel, existsel;
+static int cols, rows;                  /* of the list view, in characters */
+static int bx, by, bw, bh, sx, sy, sw;  /* bar and status line */
+static LONG barnow, tick;
+static char cur[256];                   /* unfinished line of messages */
+static int ncur;
+
+/* ---- messages --------------------------------------------------------------- */
+static void newlist(struct List *l)
+{
+    l->lh_Head = (struct Node *)&l->lh_Tail; l->lh_Tail = 0; l->lh_TailPred = (struct Node *)&l->lh_Head;
+}
+static void drop(struct List *l)
+{
+    struct line *x = (struct line *)RemHead(l);
+    if (x) FreeMem(x, x->size);
+}
+static void show(void)                  /* hand over the new lines */
+{
+    struct Node *n;
+    ULONG top;
+    if (!win || !fresh.lh_Head->ln_Succ) return;
+    GT_SetGadgetAttrs(gad[G_LOG], win, 0, GTLV_Labels, ~0UL, TAG_END);
+    while ((n = RemHead(&fresh)) != 0) { AddTail(&lines, n); nlines++; }
+    top = nlines > (ULONG)rows ? nlines - rows : 0;
+    GT_SetGadgetAttrs(gad[G_LOG], win, 0, GTLV_Labels, (ULONG)&lines, GTLV_Top, top, TAG_END);
+}
+static void add(const char *s, int n, int more)
+{
+    long size = (long)sizeof(struct line) + n;
+    struct line *x = AllocMem(size, MEMF_ANY | MEMF_CLEAR);
+    if (!x) { dropped++; return; }                     /* status line and result still tell what matters */
+    CopyMem((APTR)s, x->s, n);
+    x->size = (UWORD)size; x->more = (UBYTE)more; x->n.ln_Name = x->s;
+    AddTail(&fresh, &x->n);
+    jobline++;
+    /* a long list must not take the memory the program needs */
+    while ((nlines > 20000 || AvailMem(MEMF_ANY) < 120000) && lines.lh_Head->ln_Succ) {
+        GT_SetGadgetAttrs(gad[G_LOG], win, 0, GTLV_Labels, ~0UL, TAG_END);
+        for (size = 0; size < 50 && lines.lh_Head->ln_Succ; size++) { drop(&lines); nlines--; dropped++; }
+        GT_SetGadgetAttrs(gad[G_LOG], win, 0, GTLV_Labels, (ULONG)&lines, TAG_END);
+    }
+}
+static void g_text(const char *s)
+{
+    for (; *s; s++) {
+        if (*s == '\n') { add(cur, ncur, 0); ncur = 0; continue; }
+        if (ncur == cols) { add(cur, ncur, 1); ncur = 0; }     /* long paths go on in the next line */
+        cur[ncur++] = *s;
+    }
+}
+static void status_at(const char *s, int sy)
+{
+    struct RastPort *rp = win->RPort;
+    long n = (long)strlen(s), max = sw / font->tf_XSize;
+    if (n > max) { s += n - max; n = max; }     /* the end of a path says more */
+    SetFont(rp, font);
+    SetAPen(rp, dri->dri_Pens[TEXTPEN]); SetBPen(rp, dri->dri_Pens[BACKGROUNDPEN]); SetDrMd(rp, JAM2);
+    Move(rp, sx, sy + font->tf_Baseline);
+    Text(rp, (STRPTR)s, n);
+    if (n < max) {
+        SetAPen(rp, dri->dri_Pens[BACKGROUNDPEN]);
+        RectFill(rp, sx + n * font->tf_XSize, sy, sx + sw - 1, sy + font->tf_YSize - 1);
+    }
+}
+static void status(const char *s) { status_at(s, sy); status_at("", sy + font->tf_YSize + 1); }
+static void bar(LONG w)
+{
+    struct RastPort *rp = win->RPort;
+    if (w > bw) w = bw;
+    if (w == barnow) return;
+    SetDrMd(rp, JAM1);
+    if (w > barnow) {
+        SetAPen(rp, dri->dri_Pens[FILLPEN]);
+        RectFill(rp, bx + barnow, by, bx + w - 1, by + bh - 1);
+    } else {
+        SetAPen(rp, dri->dri_Pens[BACKGROUNDPEN]);
+        RectFill(rp, bx + w, by, bx + barnow - 1, by + bh - 1);
+    }
+    barnow = w;
+}
+
+/* ---- questions: the button on the right and every failure mean the careful choice */
+static LONG request(const char *text, const char *buttons, const char *a, const char *b)
+{
+    struct EasyStruct es;
+    ULONG args[2];
+    LONG k;
+    es.es_StructSize = sizeof es; es.es_Flags = 0;
+    es.es_Title = (STRPTR)AA_NAME; es.es_TextFormat = (STRPTR)text; es.es_GadgetFormat = (STRPTR)buttons;
+    args[0] = (ULONG)a; args[1] = (ULONG)b;
+    show();
+    k = EasyRequestArgs(win, &es, 0, args);
+    return k < 0 ? 0 : k;
+}
+static const char *tail(const char *s, char *b)         /* too wide requesters do not open */
+{
+    long n = (long)strlen(s);
+    if (n <= 56) return s;
+    strcpy(b, "..."); strcpy(b + 3, s + n - 53);
+    return b;
+}
+static int g_replace(const char *path)
+{
+    static const int r[] = { UI_NO, UI_YES, UI_ALL, UI_NONE };
+    char b[60];
+    return r[request("This file exists already:\n%s", "Replace|Replace all|Keep all|Keep", tail(path, b), 0)];
+}
+static int g_names(void)
+{
+    LONG k = request("The target cannot store some of the names,\nsee the messages.", "Shorten them|Leave them out|Cancel", 0, 0);
+    return k == 1 ? 's' : k == 2 ? 'l' : 'c';
+}
+static int g_confirm(const char *q) { return request("%s", "Continue|Cancel", q, 0) == 1; }
+
+static int choose(const char *title, const char *drawer, const char *file, char *buf, long cap)
+{
+    struct FileRequester *r;
+    int ok = 0;
+    if (!AslBase && !(AslBase = OpenLibrary((STRPTR)"asl.library", 37))) {
+        request("asl.library is missing.\nPlease type the path.", "Ok", 0, 0);
+        return 0;
+    }
+    r = AllocAslRequestTags(ASL_FileRequest, ASLFR_Window, (ULONG)win, ASLFR_TitleText, (ULONG)title,
+        ASLFR_InitialDrawer, (ULONG)drawer, file ? ASLFR_InitialFile : TAG_IGNORE, (ULONG)file,
+        ASLFR_Flags1, file ? (ULONG)FRF_DOSAVEMODE : 0UL, ASLFR_Flags2, file ? 0UL : (ULONG)FRF_DRAWERSONLY, TAG_END);
+    if (!r) return 0;
+    if (AslRequest(r, 0) && (long)strlen((char *)r->fr_Drawer) < cap) {
+        strcpy(buf, (char *)r->fr_Drawer);
+        ok = !file || (*r->fr_File && AddPart((STRPTR)buf, r->fr_File, cap));
+    }
+    FreeAslRequest(r);
+    return ok;
+}
+static const char *field(int g) { return (const char *)((struct StringInfo *)gad[g]->SpecialInfo)->Buffer; }
+
+static int g_segment(ULONG num, char *buf, long cap)
+{
+    char t[80];
+    const char *a = field(G_ARCHIVE);
+    LONG k;
+    format(t, "Segment %lu is missing.\nInsert its disk or choose the drawer.", num);
+    k = request("%s", "Look again|Choose...|Continue without it", t, 0);
+    if (k == 2) return choose("Drawer with the missing segment", a, 0, buf, cap);
+    if (k != 1 || (long)strlen(a) >= cap) return 0;
+    strcpy(buf, a);
+    {                                   /* one of the segments may have been given */
+        BPTR l = Lock((STRPTR)buf, ACCESS_READ);
+        struct FileInfoBlock *f = AllocDosObject(DOS_FIB, 0);
+        if (l && f && Examine(l, f) && f->fib_DirEntryType < 0) *PathPart((STRPTR)buf) = 0;
+        if (f) FreeDosObject(DOS_FIB, f);
+        if (l) UnLock(l);
+    }
+    if (!*buf) return NameFromLock(((struct Process *)FindTask(0))->pr_CurrentDir, (STRPTR)buf, cap) != 0;
+    return 1;
+}
+
+/* ---- while a job runs ------------------------------------------------------- */
+static int now(void)
+{
+    struct DateStamp d;
+    DateStamp(&d);
+    return (int)(d.ds_Minute * 3000 + d.ds_Tick);
+}
+static int g_stopped(void)
+{
+    struct IntuiMessage *m;
+    int t = now();
+    while ((m = GT_GetIMsg(win->UserPort)) != 0) {
+        ULONG c = m->Class;
+        UWORD code = m->Code;
+        APTR a = m->IAddress;
+        GT_ReplyIMsg(m);
+        if (c == IDCMP_REFRESHWINDOW) { GT_BeginRefresh(win); GT_EndRefresh(win, TRUE); }
+        else if (c == IDCMP_CLOSEWINDOW) stop = quit = 1;
+        else if (c == IDCMP_GADGETUP && ((struct Gadget *)a)->GadgetID == G_STOP) stop = 1;
+        else if (c == IDCMP_VANILLAKEY && (code == 27 || (code | 32) == 'p')) stop = 1;
+    }
+    if (CheckSignal(SIGBREAKF_CTRL_C)) stop = 1;
+    if (t < tick || t - tick >= 25) show();
+    return stop;
+}
+static void g_progress(const struct aa_progress *p, const struct job_stat *k)
+{
+    char b[200];
+    aa_u64 total = k->total;
+    int t = now();
+    long n;
+    const char *name;
+    static const char *last;
+    if (t >= tick && t - tick < 25 && k->what == last) return;
+    tick = t; last = k->what;
+    if (total) {
+        aa_u64 done = p->bytes;
+        ULONG pc;
+        while (total > 0x3FFFFF) { total >>= 1; done >>= 1; }
+        if (done > total) done = total;
+        pc = (ULONG)done * 100 / (ULONG)total;
+        bar((LONG)((ULONG)done * (ULONG)bw / (ULONG)total));
+        format(b, "%s %lu%%: %lu of %lu KB", k->what, pc, (ULONG)(p->bytes >> 10), (ULONG)(k->total >> 10));
+    } else {
+        bar(0);
+        format(b, "%s: %lu entries, %lu KB", k->what, p->entries, (ULONG)(p->bytes >> 10));
+    }
+    if (k->rate) format(b + strlen(b), ", %lu KB/s", k->rate);
+    format(b + strlen(b), ", %lu:%02lu", k->secs / 60, k->secs % 60);
+    if (k->left && k->secs > 2) format(b + strlen(b), ", %lu:%02lu left", k->left / 60, k->left % 60);
+    if (k->problems) format(b + strlen(b), ", %lu PROBLEMS", k->problems);
+    status_at(b, sy);
+    n = sw / font->tf_XSize;
+    name = p->path ? name_text(p->path) : "";
+    if ((long)strlen(name) > n) name += strlen(name) - n;
+    status_at(name, sy + font->tf_YSize + 1);
+}
+static const struct ui window_ui = { g_text, g_progress, g_stopped, 1, 1, g_replace, g_segment, g_names, g_confirm };
+
+static void enable(void)
+{
+    int i;
+    for (i = 1; i < G_LOG; i++) {
+        int off = busy;
+        if (i == G_STOP) off = !busy;
+        if (i == G_MODULE && packsel != 4) off = 1;
+        if (i == G_LEVEL && packsel < 3) off = 1;
+        if (((gad[i]->Flags & GFLG_DISABLED) != 0) != off) GT_SetGadgetAttrs(gad[i], win, 0, GA_Disabled, (ULONG)off, TAG_END);
+    }
+}
+static int option(int id)
+{
+    struct MenuItem *m;
+    struct Menu *t;
+    for (t = menu; t; t = t->NextMenu)
+        for (m = t->FirstItem; m; m = m->NextItem)
+            if (GTMENUITEM_USERDATA(m) == (APTR)id) return (m->Flags & CHECKED) != 0;
+    return 0;
+}
+
+/* patterns separated by spaces, "with quotes" if they contain some */
+static char **patterns(void)
+{
+    static char b[256], *v[130];
+    char *p = b;
+    int n = 0;
+    strcpy(b, field(G_EXCLUDE));
+    while (*p) {
+        char end = ' ';
+        while (*p == ' ') p++;
+        if (!*p) break;
+        if (*p == '"') { end = '"'; p++; }
+        v[n++] = p;
+        while (*p && *p != end) p++;
+        if (*p) *p++ = 0;
+    }
+    v[n] = 0;
+    return v;
+}
+
+static int backup(void)
+{
+    struct aa_backup_opt o;
+    static char module[8];
+    const char *l = field(G_LEVEL), *pack = packsel == 4 ? field(G_MODULE) : packarg[packsel];
+    LONG level = 0;
+    memset(&o, 0, sizeof o);
+    o.segsize = job_size(sizearg[sizesel]);
+    o.blocksize = 65536;
+    o.save_config = option(M_CONFIG); o.name83 = option(M_SHORT);
+    o.no_verify = !(gad[G_CHECK]->Flags & GFLG_SELECTED);
+    afs->forceread = option(M_FORCEREAD);
+    if (packsel == 4 && strlen(pack) != 4) return complain("please enter an XPK module, such as NUKE");
+    if (packsel < 3) l = "";
+    if (*l && StrToLong((STRPTR)l, &level) != (LONG)strlen(l)) return complain("the level must be a number");
+    if (job_pack(&o, pack, *l ? &level : 0, module)) return RC_FAIL;
+    return job_backup(field(G_FILES), field(G_ARCHIVE), &o, patterns(), 0);
+}
+static int restore(void)
+{
+    struct aa_extract_opt x;
+    char a[60], b[60];
+    memset(&x, 0, sizeof x);
+    x.overwrite = existarg[existsel];
+    x.keep_damaged = option(M_DAMAGED);
+    if (request("Restore the archive\n%s\nto\n%s", "Restore|Cancel", tail(field(G_ARCHIVE), a), tail(field(G_FILES), b)) != 1)
+        return complain("nothing was restored");
+    return job_extract(field(G_ARCHIVE), field(G_FILES), &x, 0);
+}
+
+static int put_lines(BPTR f, ULONG skip)        /* 1 = could not write everything */
+{
+    struct line *x;
+    int bad = 0;
+    for (x = (struct line *)lines.lh_Head; x->n.ln_Succ; x = (struct line *)x->n.ln_Succ) {
+        long n = (long)strlen(x->s);
+        if (skip) { skip--; continue; }
+        if (Write(f, x->s, n) != n || (!x->more && Write(f, (APTR)"\n", 1) != 1)) bad = 1;
+    }
+    return bad;
+}
+/* Appended when the job is done: the log may be inside of what is saved */
+static void logfile(int what, int rc)
+{
+    static const char *const names[] = { "BACKUP", "RESTORE", "VERIFY" };
+    struct DateTime dt;
+    char day[LEN_DATSTRING], clock[LEN_DATSTRING], b[100];
+    BPTR f = Open((STRPTR)"PROGDIR:AmiArca.log", MODE_READWRITE);
+    int bad = !f;
+    if (f) {
+        memset(&dt, 0, sizeof dt);
+        DateStamp(&dt.dat_Stamp);
+        dt.dat_Format = FORMAT_INT; dt.dat_StrDate = (STRPTR)day; dt.dat_StrTime = (STRPTR)clock;
+        if (!DateToStr(&dt)) *day = *clock = 0;
+        if (Seek(f, 0, OFFSET_END) < 0) bad = 1;
+        format(b, "--- %s %s  %s, result %ld\nFiles: ", day, clock, names[what - G_BACKUP], (LONG)rc);
+        if (!bad && (FPuts(f, (STRPTR)b) || FPuts(f, (STRPTR)(what == G_VERIFY ? "-" : field(G_FILES))) ||
+            FPuts(f, (STRPTR)"\nArchive: ") || FPuts(f, (STRPTR)field(G_ARCHIVE)) || FPuts(f, (STRPTR)"\n"))) bad = 1;
+        if (dropped) { format(b, "(%lu older lines are missing: not enough memory)\n", dropped); FPuts(f, (STRPTR)b); }
+        if (!Flush(f)) bad = 1;
+        if (put_lines(f, nlines > jobline ? nlines - jobline : 0)) bad = 1;
+        if (!Close(f)) bad = 1;
+    }
+    if (bad) { g_text("The log file PROGDIR:AmiArca.log could not be written.\n"); show(); }
+}
+
+static void start(int what)
+{
+    int rc = RC_FAIL;
+    if (busy) return;
+    if (!*field(G_ARCHIVE) || ((what == G_BACKUP || what == G_RESTORE) && !*field(G_FILES))) {
+        status(!*field(G_ARCHIVE) ? "Please enter the drawer of the archive." : "Please enter the drawer with the files.");
+        DisplayBeep(scr);
+        ActivateGadget(gad[*field(G_ARCHIVE) ? G_FILES : G_ARCHIVE], win, 0);
+        return;
+    }
+    if (nlines) g_text("\n");
+    jobline = dropped = 0;
+    busy = 1; stop = 0; tick = -10000;
+    ClearMenuStrip(win);
+    enable();
+    bar(0);
+    status("Working...");
+    if (job_begin(&window_ui)) {
+        if (what == G_BACKUP) rc = backup();
+        else if (what == G_RESTORE) rc = restore();
+        else if (what == G_LIST) rc = job_list(field(G_ARCHIVE));
+        else {
+            struct aa_extract_opt x;
+            memset(&x, 0, sizeof x);
+            rc = job_extract(field(G_ARCHIVE), 0, &x, 0);
+        }
+        job_end();
+    } else g_text(AA_NAME ": not enough memory\n");
+    if (ncur) g_text("\n");
+    if (rc && job_problems()) { char b[60]; format(b, "%lu problems, listed above.\n", job_problems()); g_text(b); }
+    show();
+    if (what != G_LIST && option(M_LOG)) logfile(what, rc);
+    if (rc < RC_ERROR) bar(bw);
+    status(rc == RC_OK ? "Finished." : rc == RC_WARN ? "Finished, but please read the messages." :
+           stop ? "Stopped." : rc == RC_ERROR ? "PROBLEMS FOUND: please read the messages." : "NOT DONE: please read the messages.");
+    if (rc >= RC_ERROR && !stop) DisplayBeep(scr);
+    busy = 0;
+    enable();
+    ResetMenuStrip(win, menu);
+}
+
+static void save(void)
+{
+    char p[300];
+    BPTR f;
+    int bad;
+    if (!choose("Save the messages", "", "AmiArca.log", p, sizeof p)) return;
+    if ((f = Lock((STRPTR)p, ACCESS_READ)) != 0) {
+        char b[60];
+        UnLock(f);
+        if (request("This file exists already:\n%s", "Replace|Cancel", tail(p, b), 0) != 1) return;
+    }
+    if (!(f = Open((STRPTR)p, MODE_NEWFILE))) { status("The file cannot be written."); DisplayBeep(scr); return; }
+    bad = put_lines(f, 0);
+    if (!Close(f)) bad = 1;
+    status(bad ? "The file is incomplete." : "Messages saved.");
+}
+
+/* ---- layout ----------------------------------------------------------------- */
+static struct Gadget *make(struct Gadget *g, int kind, int id, int x, int y, int w, int h, const char *label, ULONG t1, ULONG v1, ULONG t2, ULONG v2)
+{
+    struct NewGadget ng;
+    memset(&ng, 0, sizeof ng);
+    ng.ng_LeftEdge = x; ng.ng_TopEdge = y; ng.ng_Width = w; ng.ng_Height = h;
+    ng.ng_GadgetText = (STRPTR)label; ng.ng_TextAttr = &ta; ng.ng_GadgetID = id; ng.ng_VisualInfo = vi;
+    ng.ng_Flags = kind == BUTTON_KIND ? PLACETEXT_IN : PLACETEXT_LEFT;
+    return gad[id] = CreateGadget(kind, g, &ng, GT_Underscore, '_', t1, v1, t2, v2, TAG_END);
+}
+static int layout(void)                 /* 0 = does not fit with this font, -1 = failed */
+{
+    int cw = font->tf_XSize, ch = font->tf_YSize, h = ch + 5, step = h + 2;
+    int left = scr->WBorLeft + 4, top = scr->WBorTop + scr->Font->ta_YSize + 3, w = 76 * cw, y = top;
+    int lab = left + 9 * cw, more, wh, i;
+    struct Gadget *g;
+    more = scr->Height - top - 5 * step - (2 * ch + 3) - 10 - scr->WBorBottom - 6;
+    rows = more / ch;
+    if (rows > 16) rows = 16;
+    if (rows < 5 || w + left + scr->WBorRight + 4 > scr->Width) return 0;
+    if (!(g = CreateContext(&gads))) return -1;
+    for (i = 0; i < 2; i++, y += step) {
+        g = make(g, STRING_KIND, i ? G_ARCHIVE : G_FILES, lab, y, w - 14 * cw, h, i ? "_Archive" : "_Files", GTST_MaxChars, 255, TAG_IGNORE, 0);
+        g = make(g, BUTTON_KIND, i ? G_ARCHIVE_ASL : G_FILES_ASL, left + w - 4 * cw, y, 4 * cw, h, "...", TAG_IGNORE, 0, TAG_IGNORE, 0);
+    }
+    g = make(g, CYCLE_KIND, G_PACK, lab, y, 17 * cw, h, "Pac_k", GTCY_Labels, (ULONG)packs, TAG_IGNORE, 0);
+    g = make(g, STRING_KIND, G_MODULE, left + 34 * cw, y, 6 * cw, h, "Module", GTST_MaxChars, 4, GA_Disabled, 1);
+    g = make(g, STRING_KIND, G_LEVEL, left + 47 * cw, y, 5 * cw, h, "Level", GTST_MaxChars, 3, GA_Disabled, 1);
+    g = make(g, CYCLE_KIND, G_SEGSIZE, left + w - 17 * cw, y, 17 * cw, h, "Part_s", GTCY_Labels, (ULONG)sizes, TAG_IGNORE, 0);
+    y += step;
+    g = make(g, STRING_KIND, G_EXCLUDE, lab, y, 24 * cw, h, "E_xclude", GTST_MaxChars, 255, TAG_IGNORE, 0);
+    g = make(g, CYCLE_KIND, G_EXISTING, left + 49 * cw, y, 11 * cw, h, "_Existing files", GTCY_Labels, (ULONG)exists, TAG_IGNORE, 0);
+    g = make(g, CHECKBOX_KIND, G_CHECK, left + w - 27, y + (h > 11 ? (h - 11) / 2 : 0), 26, 11, "_Test after", GTCB_Checked, 1, TAG_IGNORE, 0);
+    y += step;
+    {
+        static const char *const t[] = { "_Backup", "_Restore", "_Verify", "_List", "Sto_p" };
+        int bwid = (w - 4 * 8) / 5;
+        for (i = 0; i < 5; i++)
+            g = make(g, BUTTON_KIND, G_BACKUP + i, left + i * (bwid + 8), y, bwid, h, t[i], GA_Disabled, i == 4, TAG_IGNORE, 0);
+    }
+    y += step + 1;
+    g = make(g, LISTVIEW_KIND, G_LOG, left, y, w, rows * ch + 4, 0, GTLV_Labels, (ULONG)&lines, GTLV_ReadOnly, 1);
+    if (!g) return -1;
+    cols = (w - 16 - 12) / cw;
+    y += rows * ch + 4 + 2;
+    sx = left; sy = y; sw = w;
+    y += 2 * ch + 3;
+    bx = left + 2; by = y + 1; bw = w - 4; bh = 6;
+    y += 8;
+    wh = y + 2 + scr->WBorBottom;
+    win = OpenWindowTags(0, WA_Left, (ULONG)((scr->Width - (left + w + 4 + scr->WBorRight)) / 2), WA_Top, (ULONG)((scr->Height - wh) / 2),
+        WA_Width, (ULONG)(left + w + 4 + scr->WBorRight), WA_Height, (ULONG)wh,
+        WA_Title, (ULONG)(AA_NAME " " AA_VERSION), WA_PubScreen, (ULONG)scr, WA_Gadgets, (ULONG)gads,
+        WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_REFRESHWINDOW | IDCMP_VANILLAKEY | IDCMP_MENUPICK | BUTTONIDCMP | STRINGIDCMP | CYCLEIDCMP | CHECKBOXIDCMP | LISTVIEWIDCMP,
+        WA_Flags, WFLG_CLOSEGADGET | WFLG_DRAGBAR | WFLG_DEPTHGADGET | WFLG_ACTIVATE | WFLG_SMART_REFRESH | WFLG_NEWLOOKMENUS,
+        TAG_END);
+    return win ? 1 : -1;
+}
+static void set_font(struct TextFont *f)
+{
+    font = f;
+    ta.ta_Name = (STRPTR)f->tf_Message.mn_Node.ln_Name; ta.ta_YSize = f->tf_YSize; ta.ta_Style = 0; ta.ta_Flags = f->tf_Flags;
+}
+
+static void gadget(int id, UWORD code)
+{
+    char p[256];
+    switch (id) {
+    case G_FILES_ASL: case G_ARCHIVE_ASL:
+        if (choose(id == G_FILES_ASL ? "Drawer with the files" : "Drawer of the archive", field(id - 1), 0, p, sizeof p))
+            GT_SetGadgetAttrs(gad[id - 1], win, 0, GTST_String, (ULONG)p, TAG_END);
+        break;
+    case G_PACK: packsel = code; enable(); break;
+    case G_SEGSIZE: sizesel = code; break;
+    case G_EXISTING: existsel = code; break;
+    case G_BACKUP: case G_RESTORE: case G_VERIFY: case G_LIST: start(id); break;
+    }
+}
+static void key(int c)
+{
+    static const char keys[] = "faxbrvl";
+    static const UBYTE ids[] = { G_FILES, G_ARCHIVE, G_EXCLUDE, G_BACKUP, G_RESTORE, G_VERIFY, G_LIST };
+    const char *k = c ? strchr(keys, c | 32) : 0;
+    if (k && *k) { if (k - keys < 3) ActivateGadget(gad[ids[k - keys]], win, 0); else start(ids[k - keys]); return; }
+    switch (c | 32) {
+    case 'k': packsel = packsel == 4 ? 0 : packsel + 1; GT_SetGadgetAttrs(gad[G_PACK], win, 0, GTCY_Active, (ULONG)packsel, TAG_END); enable(); break;
+    case 's': sizesel = sizesel == 5 ? 0 : sizesel + 1; GT_SetGadgetAttrs(gad[G_SEGSIZE], win, 0, GTCY_Active, (ULONG)sizesel, TAG_END); break;
+    case 'e': existsel = existsel == 2 ? 0 : existsel + 1; GT_SetGadgetAttrs(gad[G_EXISTING], win, 0, GTCY_Active, (ULONG)existsel, TAG_END); break;
+    case 't': GT_SetGadgetAttrs(gad[G_CHECK], win, 0, GTCB_Checked, (ULONG)!(gad[G_CHECK]->Flags & GFLG_SELECTED), TAG_END); break;
+    }
+}
+static void menupick(UWORD code)
+{
+    struct MenuItem *m;
+    while (code != MENUNULL && !quit && (m = ItemAddress(menu, code)) != 0) {
+        UWORD next = m->NextSelect;
+        switch ((int)GTMENUITEM_USERDATA(m)) {
+        case M_ABOUT:
+            request(AA_NAME " " AA_VERSION " (" AA_DATE ")\nBackups that can also be unpacked on a PC\n\n"
+                    "Copyright 2026 Ronny Krueger\nGNU General Public License 3 or later", "Ok", 0, 0);
+            break;
+        case M_SAVE: save(); break;
+        case M_QUIT: quit = 1; break;
+        }
+        code = next;
+    }
+}
+
+int gui(void)
+{
+    struct Process *me = (struct Process *)FindTask(0);
+    APTR oldwin = me->pr_WindowPtr;
+    struct TextFont *topaz = 0;
+    static struct TextAttr small = { (STRPTR)"topaz.font", 8, 0, FPF_ROMFONT };
+    int rc = RC_FAIL, e = 0;
+    newlist(&lines); newlist(&fresh);
+    IntuitionBase = (struct IntuitionBase *)OpenLibrary((STRPTR)"intuition.library", 37);
+    GfxBase = (struct GfxBase *)OpenLibrary((STRPTR)"graphics.library", 37);
+    GadToolsBase = OpenLibrary((STRPTR)"gadtools.library", 37);
+    if (IntuitionBase && GfxBase && GadToolsBase && (scr = LockPubScreen(0)) != 0) {
+        vi = GetVisualInfoA(scr, 0);
+        dri = GetScreenDrawInfo(scr);
+        menu = CreateMenusA(newmenu, 0);
+        if (vi && dri && menu && LayoutMenus(menu, vi, GTMN_NewLookMenus, 1, TAG_END)) {
+            set_font(GfxBase->DefaultFont);     /* the system font always has a fixed width */
+            e = layout();
+            if (!e && (topaz = OpenFont(&small)) != 0) { set_font(topaz); e = layout(); }
+        }
+        if (win) {
+            GT_RefreshWindow(win, 0);
+            DrawBevelBox(win->RPort, bx - 2, by - 1, bw + 4, bh + 2, GT_VisualInfo, (ULONG)vi, GTBB_Recessed, 1, TAG_END);
+            SetMenuStrip(win, menu);
+            me->pr_WindowPtr = win;     /* "Please insert volume" appears here */
+            status("Files: drawer to save or to restore to. Archive: drawer of the backup.");
+            rc = RC_OK;
+            while (!quit) {
+                struct IntuiMessage *m;
+                ULONG s = Wait(1UL << win->UserPort->mp_SigBit | SIGBREAKF_CTRL_C);
+                if (s & SIGBREAKF_CTRL_C) quit = 1;
+                while (!quit && (m = GT_GetIMsg(win->UserPort)) != 0) {
+                    ULONG c = m->Class;
+                    UWORD code = m->Code;
+                    APTR a = m->IAddress;
+                    GT_ReplyIMsg(m);
+                    switch (c) {
+                    case IDCMP_CLOSEWINDOW: quit = 1; break;
+                    case IDCMP_REFRESHWINDOW: GT_BeginRefresh(win); GT_EndRefresh(win, TRUE); break;
+                    case IDCMP_GADGETUP: gadget(((struct Gadget *)a)->GadgetID, code); break;
+                    case IDCMP_VANILLAKEY: key(code); break;
+                    case IDCMP_MENUPICK: menupick(code); break;
+                    }
+                }
+            }
+            me->pr_WindowPtr = oldwin;
+            ClearMenuStrip(win);
+            CloseWindow(win);
+            win = 0;
+        }
+        FreeGadgets(gads);
+        if (menu) FreeMenus(menu);
+        if (dri) FreeScreenDrawInfo(scr, dri);
+        if (vi) FreeVisualInfo(vi);
+        if (topaz) CloseFont(topaz);
+        UnlockPubScreen(0, scr);
+    }
+    while (lines.lh_Head->ln_Succ) drop(&lines);
+    while (fresh.lh_Head->ln_Succ) drop(&fresh);
+    if (AslBase) CloseLibrary(AslBase);
+    if (GadToolsBase) CloseLibrary(GadToolsBase);
+    if (GfxBase) CloseLibrary((struct Library *)GfxBase);
+    if (IntuitionBase) CloseLibrary((struct Library *)IntuitionBase);
+    return rc;
+}

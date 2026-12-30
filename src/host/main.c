@@ -5,6 +5,12 @@
  *   amiarca           list, verify, extract, create
  *   amiarca-extract   the same without create (AA_EXTRACT_ONLY)
  */
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE
+#define _DEFAULT_SOURCE
+#endif
+#include <errno.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +27,11 @@
 #include <unistd.h>
 #endif
 
+#ifdef _WIN32       /* old consoles do not know the control sequence */
+#define CLEAR "\r                                                            \r"
+#else
+#define CLEAR "\r\033[K"
+#endif
 #ifdef AA_EXTRACT_ONLY
 #define PROG "amiarca-extract"
 #else
@@ -33,6 +44,7 @@ static struct aa_fs fs;
 static struct hostfs hfs;
 static volatile sig_atomic_t stop;
 static int quiet, tty, asking = 1, progress_on;
+static unsigned long renames;
 static int over_all = -1;                       /* answer for all further files */
 static FILE *report;
 static time_t shown;
@@ -53,6 +65,8 @@ static void name_text(char *out, size_t cap, const char *in)
     for (p = (unsigned char *)u; *p && o + 5 < cap; p++) {
         if (*p < 32 || *p == 127) out[o++] = '?';
         else if (*p == 0xC2 && p[1] < 0xA0) { out[o++] = '?'; p++; }
+        /* characters that reverse the direction of writing */
+        else if (*p == 0xE2 && ((p[1] == 0x80 && p[2] >= 0xAA && p[2] <= 0xAE) || (p[1] == 0x81 && p[2] >= 0xA6 && p[2] <= 0xA9))) { out[o++] = '?'; p += 2; }
         else out[o++] = (char)*p;
     }
     out[o] = 0;
@@ -61,7 +75,7 @@ static void name_text(char *out, size_t cap, const char *in)
 
 static void clear_progress(void)
 {
-    if (progress_on) { fputs("\r\033[K", stderr); progress_on = 0; }
+    if (progress_on) { fputs(CLEAR, stderr); progress_on = 0; }
 }
 
 static void say(const char *what, const char *path)
@@ -90,7 +104,9 @@ static void note(void *c, int code, const char *path, aa_u32 num)
     case AA_N_DAMAGED:        t = "DAMAGED, not restored"; break;
     case AA_N_KEPT:           t = "DAMAGED, readable parts kept as"; break;
     case AA_N_LOST:           t = "MISSING"; break;
-    case AA_N_INCOMPLETE_SRC: t = "was not readable during backup"; break;
+    case AA_N_INCOMPLETE_SRC: t = num == AF_ST_CHANGED ? "was changed during backup" : "was not readable during backup"; break;
+    case AA_N_OLDNAME:        t = "could not be replaced; the existing file is now called"; break;
+    case AA_N_NOMATCH:        t = "not in the archive"; break;
     case AA_N_EXISTS:         t = "exists, skipped"; break;
     case AA_N_LEFTOVER:       t = "old version could not be deleted"; break;
     case AA_N_CREATE:         t = "could not be created"; break;
@@ -122,6 +138,7 @@ static void note(void *c, int code, const char *path, aa_u32 num)
 static void renamed(const char *from, const char *to)
 {
     char b[2 * AA_FULLPATH + 8];
+    renames++;
     say("name changed for this system", from);
     name_text(b, sizeof b, to);
     fprintf(stderr, "    -> %s\n", b);
@@ -135,7 +152,7 @@ static int poll(void *c, const struct aa_progress *p)
     if (stop) return 1;
     if (quiet || !tty || (n = time(0)) == shown) return 0;
     shown = n;
-    fprintf(stderr, "\r\033[K%lu entries, %llu KB, segment %lu", (unsigned long)p->entries, p->bytes / 1024, (unsigned long)p->segment);
+    fprintf(stderr, CLEAR "%lu entries, %llu KB, segment %lu", (unsigned long)p->entries, p->bytes / 1024, (unsigned long)p->segment);
     fflush(stderr);
     progress_on = 1;
     return 0;
@@ -152,6 +169,7 @@ static int ask(void *c, int what, const char *path, aa_u32 num, char *buf, long 
 {
     char b[2 * AA_FULLPATH];
     (void)c;
+    if (stop) return AA_NO;
     if (what == AA_ASK_OVERWRITE) {
         if (over_all >= 0) return over_all;
         if (!asking) return AA_NO;
@@ -160,6 +178,7 @@ static int ask(void *c, int what, const char *path, aa_u32 num, char *buf, long 
             name_text(b, sizeof b, path);
             fprintf(stderr, "%s exists. Replace? [y]es, [n]o, [a]ll, [s]kip all: ", b);
             if (!read_line(b, sizeof b)) return over_all = AA_NO;
+            if (stop) return AA_NO;
             switch (*b) {
             case 'y': case 'Y': return AA_YES;
             case 'n': case 'N': return AA_NO;
@@ -262,7 +281,7 @@ static int usage(int rc)
 "  --segment-size SIZE  bytes, or with k, m; or dd (Amiga 880 KB), 720, 1440 (PC disks);\n"
 "                       default 100m\n"
 "  --block-size KB      16, 32 or 64 (default)\n"
-"  --exclude PATTERN    leave out, syntax as in .gitignore; may be repeated\n"
+"  --exclude PATTERN    leave out, like a simple .gitignore; may be repeated\n"
 "  --config FILE        exclusion file instead of amiarca.cfg in SOURCE\n"
 "  --include-config     also save amiarca.cfg\n"
 "  --short-names        segments named ARCA0001.ACA (8.3)\n"
@@ -339,7 +358,7 @@ static char *selection(const char *s, int latin1)
 {
     char *u = malloc(strlen(s) + 1), *o = u;
     if (!u) return 0;
-    if (!latin1) strcpy(u, s);
+    if (!latin1) { strcpy(u, s); utf8_compose(u); }
     else {
         for (; *s; s++) {
             unsigned char c = (unsigned char)*s;
@@ -380,7 +399,7 @@ static int cmd_extract(const char *arg, struct aa_extract_opt *o)
         return RC_ERROR;
     }
     if (!o->dst) printf("Archive is intact.\n");
-    return r.warnings || r.skipped ? RC_WARN : RC_OK;
+    return r.warnings || r.skipped || r.meta || renames ? RC_WARN : RC_OK;
 }
 
 #ifndef AA_EXTRACT_ONLY
@@ -422,8 +441,9 @@ static int load_rules(const char *path)
     char b[AF_PATHMAX + 8];
     FILE *f = host_fopen(path, "rb");
     int e = AA_OK;
-    if (!f) return AA_E_NOTFOUND;
+    if (!f) return errno == ENOENT || errno == ENOTDIR ? AA_E_NOTFOUND : AA_E_READ;
     while (!e && fgets(b, sizeof b, f)) e = strlen(b) == sizeof b - 1 ? AA_E_LIMIT : add_rule(b);
+    if (ferror(f)) e = AA_E_READ;
     fclose(f);
     if (!e && !quiet) { fprintf(stderr, "Exclusion rules from "); fprintf(stderr, "%s\n", path); }
     return e;
@@ -455,6 +475,7 @@ static int cmd_create(struct aa_backup_opt *o, const char *config)
         e = fs.join(fs.ctx, p, sizeof p, o->src, "amiarca.cfg", AF_ENC_UTF8);
         if (!e && (e = load_rules(p)) == AA_E_NOTFOUND) e = AA_OK;
     }
+    if (e) { fprintf(stderr, PROG ": the exclusion rules cannot be read\n"); return failed(e); }
     if (!e) e = host_mkdirs(o->dst);
     if (e) return failed(e);
     o->ignore = &rules;
@@ -480,6 +501,7 @@ static int cmd_create(struct aa_backup_opt *o, const char *config)
 
 static int run(int ac, char **av)
 {
+    char *alt = 0, *full[2] = { 0, 0 };
     struct aa_extract_opt x;
     const char *cmd, *metaname = 0, *repname = 0, **pos;
     int i, n = 0, rc = RC_FAIL, plain = 0;
@@ -533,19 +555,31 @@ static int run(int ac, char **av)
     }
     if (n < 2) { rc = usage(RC_FAIL); goto end; }
     cmd = pos[0];
+    for (i = 1; i < n && i < 3; i++) if (!(pos[i] = full[i - 1] = host_absolute(pos[i]))) goto end;
     if (repname && !(report = host_fopen(repname, "wb"))) { fprintf(stderr, PROG ": cannot write the report\n"); goto end; }
+#ifdef _WIN32
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
+#else
+    {                                   /* without SA_RESTART: questions end as well */
+        struct sigaction sa;
+        memset(&sa, 0, sizeof sa);
+        sa.sa_handler = on_signal;
+        sigaction(SIGINT, &sa, 0);
+        sigaction(SIGTERM, &sa, 0);
+    }
+#endif
     if (!strcmp(cmd, "list") && n == 2) rc = cmd_list(pos[1]);
     else if (!strcmp(cmd, "verify") && n == 2) rc = cmd_extract(pos[1], &x);
     else if (!strcmp(cmd, "extract") && n >= 3) {
         x.dst = pos[2];
         if (n > 3) {
             char **q = calloc((size_t)(n - 3) * 2, sizeof *q);
-            if (!q) goto end;
+            if (!q || !(alt = calloc((size_t)(n - 3), 2))) { free(q); goto end; }
+            x.select_alt = alt;
             for (i = 3; i < n; i++) {
                 if ((q[x.nselect] = selection(pos[i], 0)) != 0) x.nselect++;
-                if (!utf8_not_latin1(pos[i]) && (q[x.nselect] = selection(pos[i], 1)) != 0) x.nselect++;
+                if (!utf8_not_latin1(pos[i]) && (q[x.nselect] = selection(pos[i], 1)) != 0) alt[x.nselect++] = 1;
             }
             x.select = (const char *const *)q;
         }
@@ -554,7 +588,7 @@ static int run(int ac, char **av)
             fputs("# path\tprotection\tdays minutes ticks\tuid:gid\tcomment\n", hfs.meta);
         }
         rc = cmd_extract(pos[1], &x);
-        if (hfs.meta && fclose(hfs.meta)) { fprintf(stderr, PROG ": metadata file incomplete\n"); rc = RC_FAIL; }
+        if (hfs.meta && (ferror(hfs.meta) | fclose(hfs.meta))) { fprintf(stderr, PROG ": metadata file incomplete\n"); rc = RC_FAIL; }
     }
 #ifndef AA_EXTRACT_ONLY
     else if (!strcmp(cmd, "create") && n == 3) { b.src = pos[1]; b.dst = pos[2]; rc = cmd_create(&b, config); }
@@ -566,8 +600,10 @@ end:
 #endif
     for (i = 0; i < x.nselect; i++) free((void *)x.select[i]);
     free((void *)x.select);
-    if (report && fclose(report)) rc = RC_FAIL;
-    if (fflush(stdout)) rc = RC_FAIL;
+    free(alt);
+    free(full[0]); free(full[1]);
+    if (report && (ferror(report) | fclose(report))) rc = RC_FAIL;
+    if (ferror(stdout) | fflush(stdout)) rc = RC_FAIL;
     hostfs_free(&hfs);
     free(pos);
     return rc;
@@ -577,7 +613,8 @@ int main(int ac, char **av)
 {
 #ifdef _WIN32
     /* the program works in UTF-8 throughout */
-    int i;
+    int i, rc;
+    UINT page = GetConsoleOutputCP();
     wchar_t **w = CommandLineToArgvW(GetCommandLineW(), &ac);
     if (!w || !(av = calloc((size_t)ac + 1, sizeof *av))) return RC_FAIL;
     for (i = 0; i < ac; i++) {
@@ -586,6 +623,10 @@ int main(int ac, char **av)
         WideCharToMultiByte(CP_UTF8, 0, w[i], -1, av[i], n, 0, 0);
     }
     SetConsoleOutputCP(CP_UTF8);
-#endif
+    rc = run(ac, av);
+    if (page) SetConsoleOutputCP(page);
+    return rc;
+#else
     return run(ac, av);
+#endif
 }

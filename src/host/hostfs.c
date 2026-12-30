@@ -24,7 +24,6 @@
 #include <windows.h>
 #include <direct.h>
 #include <io.h>
-#include <sys/utime.h>
 #define ISSEP(c) ((c) == '/' || (c) == '\\' || (c) == ':')
 #else
 #include <dirent.h>
@@ -82,10 +81,12 @@ unsigned long utf8_not_latin1(const char *s)
     return 0;
 }
 
-/* macOS may hand out decomposed names. Joins letter + accent for everything
- * that ISO-8859-1 has; the result is never longer. */
-static void compose(char *s)
+/* macOS may hand out decomposed names and finds files under both spellings. Joins
+ * letter + accent for everything that ISO-8859-1 has; the result is never longer.
+ * Elsewhere the two spellings are different files, so nothing is changed. */
+void utf8_compose(char *s)
 {
+#ifdef __APPLE__
     static const struct { unsigned char mark; const char *base; const unsigned char to[14]; } t[] = {
         { 0x80, "AEIOUaeiou",   { 0xC0,0xC8,0xCC,0xD2,0xD9,0xE0,0xE8,0xEC,0xF2,0xF9 } },
         { 0x81, "AEIOUYaeiouy", { 0xC1,0xC9,0xCD,0xD3,0xDA,0xDD,0xE1,0xE9,0xED,0xF3,0xFA,0xFD } },
@@ -112,6 +113,9 @@ static void compose(char *s)
         *w++ = *r++;
     }
     *w = 0;
+#else
+    (void)s;
+#endif
 }
 
 /* ---- system calls -------------------------------------------------------- */
@@ -124,10 +128,19 @@ static wchar_t *wide(const char *s)
     if (!a) return 0;
     MultiByteToWideChar(CP_UTF8, 0, s, -1, a, n);
     for (p = a; *p; p++) if (*p == '/') *p = '\\';
-    if (n < 240 || !wcsncmp(a, L"\\\\", 2)) return a;
+    if (!wcsncmp(a, L"\\\\?\\", 4)) return a;
+    /* what counts is the length of the full path, not of the given one */
     m = (int)GetFullPathNameW(a, 0, 0, 0);
+    if (m < 240) return a;
     b = malloc((size_t)(m + 8) * sizeof *b);
-    if (b) { wcscpy(b, L"\\\\?\\"); GetFullPathNameW(a, (DWORD)m, b + 4, 0); }
+    if (b) {
+        wcscpy(b, L"\\\\?\\");
+        GetFullPathNameW(a, (DWORD)m, b + 4, 0);
+        if (b[4] == '\\' && b[5] == '\\') {      /* \\server\share becomes \\?\UNC\server\share */
+            wmemmove(b + 7, b + 5, wcslen(b + 5) + 1);
+            wmemcpy(b + 4, L"UNC", 3);
+        }
+    }
     free(a);
     return b;
 }
@@ -144,6 +157,8 @@ static int err(int write)
 #endif
     case ENOSPC: case EFBIG: return AA_E_FULL;
     case ENAMETOOLONG: return AA_E_PATH;
+    /* concerns this file or folder only: report it and go on */
+    case EACCES: case EPERM: return write ? AA_E_PATH : AA_E_READ;
     }
     return write ? AA_E_WRITE : AA_E_READ;
 }
@@ -192,6 +207,18 @@ static time_t from_amiga(const struct aa_date *d)
     return mktime(&t);
 }
 
+#ifdef _WIN32
+/* files and folders, also read-only ones; share everything */
+static HANDLE handle(const char *path, DWORD access)
+{
+    wchar_t *w = wide(path);
+    HANDLE h = w ? CreateFileW(w, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING,
+                               FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, 0) : INVALID_HANDLE_VALUE;
+    free(w);
+    return h;
+}
+#endif
+
 static int raw_info(const char *path, struct aa_info *in, aa_u64 *obj)
 {
     memset(in, 0, sizeof *in);
@@ -203,7 +230,6 @@ static int raw_info(const char *path, struct aa_info *in, aa_u64 *obj)
         wchar_t *w = wide(path);
         BOOL ok = w && GetFileAttributesExW(w, GetFileExInfoStandard, &a);
         DWORD le = ok ? 0 : GetLastError();
-        const unsigned char *p;
         free(w);
         if (!ok) return le == ERROR_FILE_NOT_FOUND || le == ERROR_PATH_NOT_FOUND ? AA_E_NOTFOUND : AA_E_READ;
         /* no reliable way to restore links and junctions: do not follow them */
@@ -213,8 +239,16 @@ static int raw_info(const char *path, struct aa_info *in, aa_u64 *obj)
         in->size = (aa_u64)a.nFileSizeHigh << 32 | a.nFileSizeLow;
         u.LowPart = a.ftLastWriteTime.dwLowDateTime; u.HighPart = a.ftLastWriteTime.dwHighDateTime;
         to_amiga((time_t)((long long)(u.QuadPart / 10000000u) - 11644473600LL), &in->date);
-        if (obj) for (*obj = 1469598103934665603ull, p = (const unsigned char *)path; *p; p++)
-            *obj = (*obj ^ (*p == '\\' ? '/' : *p >= 'A' && *p <= 'Z' ? *p + 32u : *p)) * 1099511628211ull;
+        if (obj) {                      /* the file itself: names differ in case and by 8.3 aliases */
+            BY_HANDLE_FILE_INFORMATION b;
+            HANDLE h = handle(path, 0);
+            *obj = 0;
+            if (h != INVALID_HANDLE_VALUE) {
+                if (GetFileInformationByHandle(h, &b))
+                    *obj = ((aa_u64)b.nFileIndexHigh << 32 | b.nFileIndexLow) ^ (aa_u64)b.dwVolumeSerialNumber << 32;
+                CloseHandle(h);
+            }
+        }
     }
 #else
     {
@@ -265,12 +299,14 @@ static int reserved(const char *s, size_t n)
     static const char *const t[] = { "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM", "LPT" };
     char b[8];
     size_t i, k;
-    for (i = 0; i < n && s[i] != '.' && i < 7; i++) b[i] = (char)(s[i] >= 'a' && s[i] <= 'z' ? s[i] - 32 : s[i]);
-    if (i < n && s[i] != '.') return 0;
-    while (i && b[i - 1] == ' ') i--;
+    for (k = 0; k < n && s[k] != '.'; k++) ;
+    while (k && s[k - 1] == ' ') k--;
+    if (k > 7) return 0;
+    for (i = 0; i < k; i++) b[i] = (char)(s[i] >= 'a' && s[i] <= 'z' ? s[i] - 32 : s[i]);
     b[i] = 0;
     for (k = 0; k < 8; k++) {
         if (!strcmp(b, t[k])) return k < 6;
+        if (k >= 6 && !strncmp(b, t[k], 3) && (!strcmp(b + 3, "\xC2\xB9") || !strcmp(b + 3, "\xC2\xB2") || !strcmp(b + 3, "\xC2\xB3"))) return 1;
         if (k >= 6 && !strncmp(b, t[k], 3) && b[3] >= '0' && b[3] <= '9' && !b[4]) return 1;
     }
     return 0;
@@ -376,8 +412,9 @@ static int h_dir_open(void *v, const char *path, void **h)
         free(w);
         if (x == INVALID_HANDLE_VALUE) e = GetLastError() == ERROR_PATH_NOT_FOUND ? AA_E_NOTFOUND : AA_E_READ;
         else {
-            do if (WideCharToMultiByte(CP_UTF8, 0, f.cFileName, -1, u, sizeof u, 0, 0)) e = dir_add(d, u);
+            do e = WideCharToMultiByte(CP_UTF8, 0, f.cFileName, -1, u, sizeof u, 0, 0) ? dir_add(d, u) : AA_E_READ;
             while (!e && FindNextFileW(x, &f));
+            if (!e && GetLastError() != ERROR_NO_MORE_FILES) e = AA_E_READ;
             FindClose(x);
         }
     }
@@ -412,7 +449,9 @@ static int h_dir_next(void *v, void *hv, char *name, struct aa_info *in)
         strcat(p, s);
         e = raw_info(p, in, 0);
         free(p);
+#ifndef _WIN32      /* there it may also be a name that cannot be used: report it */
         if (e == AA_E_NOTFOUND) continue;       /* deleted meanwhile */
+#endif
         if (e) in->kind = AA_KIND_OTHER;
         in->enc = AF_ENC_UTF8;
         /* names that are not UTF-8 cannot be stored as such; a control
@@ -420,7 +459,7 @@ static int h_dir_next(void *v, void *hv, char *name, struct aa_info *in)
         if (strlen(s) > 255) { memcpy(name, s, 250); strcpy(name + 250, "\001"); }
         else {
             strcpy(name, s);
-            if (!utf8_valid(name)) name[0] = '\001'; else compose(name);
+            if (!utf8_valid(name)) name[0] = '\001'; else utf8_compose(name);
         }
         return 1;
     }
@@ -556,11 +595,13 @@ static int h_set_info(void *v, const char *path, const struct aa_info *in, int w
         else
 #ifdef _WIN32
         {
-            struct __utimbuf64 u;
-            wchar_t *w = wide(path);
-            u.actime = u.modtime = t;
-            if (!w || (in->kind != AF_KIND_DIR && _wutime64(w, &u))) e = AA_E_WRITE;
-            free(w);
+            HANDLE h = handle(path, FILE_WRITE_ATTRIBUTES);
+            ULARGE_INTEGER u;
+            FILETIME f;
+            u.QuadPart = (ULONGLONG)((long long)t + 11644473600LL) * 10000000u;
+            f.dwLowDateTime = u.LowPart; f.dwHighDateTime = u.HighPart;
+            if (h == INVALID_HANDLE_VALUE || !SetFileTime(h, 0, &f, &f)) e = AA_E_WRITE;
+            if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
         }
 #else
         {
@@ -640,7 +681,16 @@ int host_mkdirs(const char *path)
     int e = AA_OK;
     if (!p) return AA_E_MEMORY;
     strcpy(p, path);
-    for (s = p + 1; *p && !e; s++) {
+    s = p + 1;
+#ifdef _WIN32
+    if (host_isdir(p)) { free(p); return AA_OK; }
+    if (ISSEP(p[0]) && ISSEP(p[1])) {           /* \\server\share cannot be created */
+        int k;
+        for (s = p + 2, k = 0; *s && k < 2; s++) if (ISSEP(*s)) k++;
+        if (!*s) { free(p); return AA_E_NOTFOUND; }
+    }
+#endif
+    for (; *p && !e; s++) {
         char c = *s;
         if (c && !ISSEP(c)) continue;
         *s = 0;
@@ -650,6 +700,29 @@ int host_mkdirs(const char *path)
     }
     free(p);
     return e;
+}
+/* C:name depends on the current folder of the drive: make it a full path */
+char *host_absolute(const char *path)
+{
+    char *o;
+#ifdef _WIN32
+    int n = MultiByteToWideChar(CP_UTF8, 0, path, -1, 0, 0), m;
+    wchar_t *a = malloc((size_t)(n + 1) * sizeof *a), *b;
+    if (!a) return 0;
+    MultiByteToWideChar(CP_UTF8, 0, path, -1, a, n);
+    m = *path ? (int)GetFullPathNameW(a, 0, 0, 0) : 0;
+    if (m && (b = malloc((size_t)(m + 1) * sizeof *b)) != 0) {
+        GetFullPathNameW(a, (DWORD)m, b, 0);
+        free(a);
+        n = WideCharToMultiByte(CP_UTF8, 0, b, -1, 0, 0, 0, 0);
+        if ((o = malloc((size_t)n + 1)) != 0) WideCharToMultiByte(CP_UTF8, 0, b, -1, o, n, 0, 0);
+        free(b);
+        return o;
+    }
+    free(a);
+#endif
+    if ((o = malloc(strlen(path) + 1)) != 0) strcpy(o, path);
+    return o;
 }
 void host_dirname(char *out, const char *path, size_t cap)
 {

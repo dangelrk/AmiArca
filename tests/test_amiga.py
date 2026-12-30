@@ -59,6 +59,15 @@ E = [(2, 'Grüße'.encode(), b'', 0, date, b''), (1, 'Grüße/ä'.encode(), b'um
 (W / 'pc' / 'any').write_bytes(spec.write(E, utf8=True)[0])
 pc('create', '--thorough', '--segment-size', '40k', S, W / 'pc2')
 
+# FFS also cuts names when looking them up: X must not be taken for L
+X, L = b'A name of exactly thirty chars', b'A name of exactly thirty chars and more'
+for name, E2 in (('x', [(1, X, b'precious', 0, date, b'')]), ('l', [(1, L, b'other', 0, date, b'')]),
+                 ('d', [(2, X, b'', 0, date, b''), (1, X + b'/one', b'one', 0, date, b''),
+                        (2, L, b'', 0, date, b''), (1, L + b'/two', b'two', 0, date, b'')]),
+                 ('c', [(1, b'file', b'x', 0, date, b'c' * 100)])):
+    (W / ('n' + name)).mkdir()
+    (W / ('n' + name) / 'any').write_bytes(spec.write(E2)[0])
+
 # damaged: one segment missing
 pc('create', '--block-size', '16', '--segment-size', '15k', S, W / 'bad')
 next((W / 'bad').glob('*_0002.arca')).unlink()
@@ -104,6 +113,15 @@ do('BACKUP TST:s arcs NOASK', 0)
 do('BACKUP TST:k arck NOASK', 0)
 do('BACKUP src TST:deep/er/arc SHORTNAMES EXCLUDE text random INCLUDECONFIG', 0)
 do('RESTORE TST:deep/er/arc back4', 0)
+do('RESTORE nx TST:f', 0)
+cutf = do('RESTORE nl TST:f LONGNAMES SKIP OVERWRITE NOASK', 10)
+do('BACKUP TST:f arcf', 0)
+cutd = do('RESTORE nd TST:d LONGNAMES SKIP NOASK', 10)
+do('RESTORE nx "TST:d/%s"' % L.decode(), 20)
+do('BACKUP "TST:d/%s" arcn' % L.decode(), 20)
+do('BACKUP TST:d arcd', 0)
+do('RESTORE nc meta', 5)
+do('RESTORE arc one2 text nosuch', 5)
 
 env = dict(os.environ)
 r = subprocess.run([str(Path(__file__).resolve().parent.parent / 'tools' / 'emu.sh'), machine, str(W),
@@ -141,4 +159,7 @@ pc('extract', W / 'arck', W / 'hk')
 t = tree(W / 'hk')
 assert sorted(v for v in t.values() if v) == [b'first', b'japan', b'umlaut']
 assert sorted(tree(W / 'back4')) == ['amiarca.cfg', 'empty', 'nothing', 'sub', 'sub/deeper', 'sub/deeper/x', 'sub/keep.bak']
+for a, w in (('arcf', {X.decode(): b'precious'}), ('arcd', {X.decode(): None, X.decode() + '/one': b'one'})):
+    pc('extract', W / a, W / ('h' + a))
+    assert tree(W / ('h' + a)) == w, tree(W / ('h' + a))
 print('test_amiga (%s): %d program runs, ok' % (machine, n))

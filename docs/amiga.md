@@ -7,6 +7,23 @@ or restoring), plus the program itself. The stack need not be set.
 An archive is a drawer with segment files. `ARCHIVE` is this drawer or any one of
 the files in it.
 
+## The window
+
+Double-click the icon, or type `AmiArca` without arguments. It fits on 640 x 200
+with 4 colours. *Files* is the drawer to save or to restore to, *Archive* the drawer
+of the backup. The `...` buttons need `asl.library`; without it, type the paths.
+
+- *Exclude*: patterns separated by spaces, `"in quotes"` if they contain spaces.
+- *Parts*: size of the segment files. *Test after*: read the archive back.
+- Underlined letters are keys. *Stop*, Esc or the close gadget stop a job, at the
+  latest after the current block (some seconds with *LZ4 thorough* on a 68000).
+- While working, the window shows percent, KB per second, time, time left, the number
+  of problems and the current file. Before a backup it counts the files for this.
+- All problems are listed. They are also appended to `AmiArca.log` in the drawer of
+  the program (menu *Options*), and can be saved with *Project/Save messages*.
+- Menu *Options*: read protected files too, save `amiarca.cfg` too, 8.3 names, keep
+  damaged files.
+
 ## BACKUP source target
 
 | Option | Meaning |
@@ -16,7 +33,7 @@ the files in it.
 | `PACK NUKE [LEVEL 1-100]` | any XPK module by its four letters; needs xpkmaster.library |
 | `SEGSIZE` | bytes, `k`, `m`, or `dd` (880 KB disk), `720`, `1440` (PC disks); default `100m` |
 | `BLOCKSIZE 16`, `32`, `64` | KB; smaller saves memory, default 64 |
-| `EXCLUDE pattern ...` | leave out, syntax as in `.gitignore` |
+| `EXCLUDE pattern ...` | leave out; like a simple `.gitignore`: `*`, `?`, `/`, `!`, no `**` or `[a-z]` |
 | `CONFIG file` | exclusion file instead of `amiarca.cfg` in the source |
 | `INCLUDECONFIG` | also save `amiarca.cfg` |
 | `SHORTNAMES` | segments named `ARCA0001.ACA` |
@@ -28,7 +45,7 @@ the library. A PC can still list them.
 
 ## RESTORE archive target [path ...]
 
-Without paths, everything is restored. The target need not be empty:
+Without paths, everything is restored. A path that is not in the archive is reported. The target need not be empty:
 
 - Nothing is deleted. Files that are not in the archive stay.
 - For existing files the program asks. `OVERWRITE` replaces them, `SKIP` keeps
@@ -53,6 +70,13 @@ system requesters, `QUIET` shows no progress, `STATS` shows memory and stack use
 Ctrl-C stops; an unfinished archive is deleted.
 
 Return codes: 0 ok, 5 warnings, 10 damaged or incomplete, 20 failed.
+
+## Limits
+
+- An assign to several drawers (`LIBS:` for example): only the first one is saved,
+  with a warning.
+- A hard link to a drawer in the target is followed, the system does not tell it apart.
+- If a name fits but not with `.info` added, only the icon gets a shortened name.
 
 ## Tested file systems
 

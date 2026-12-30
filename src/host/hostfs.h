@@ -26,6 +26,8 @@ void latin1_utf8(char *out, const char *in);
 int  utf8_valid(const char *s);
 /* first character that ISO-8859-1 does not have, 0 = none */
 unsigned long utf8_not_latin1(const char *s);
+void utf8_compose(char *s);     /* macOS only, see hostfs.c */
+char *host_absolute(const char *path);          /* to be freed */
 int  host_isdir(const char *path);
 int  host_mkdirs(const char *path);
 /* folder part of a path; "." if there is none */

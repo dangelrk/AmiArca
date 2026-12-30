@@ -196,12 +196,12 @@ it is skipped; otherwise the entry is reported as not readable.
 
 | ID | Contents |
 |---|---|
-| 0x0001 | target path of a soft link (required for kind 3) |
+| 0x0001 | target path of a soft link (required for kind 3); encoding as given in the entry: AmigaDOS syntax with 0, Unix syntax (`/`, `..`) with 1 |
 | 0x8001 | comment, Amiga bytes without a zero byte |
 | 0x8002 | owner: u16 UID, u16 GID |
 | 0x8003 | Unix permissions: u16, lower 9 bits only; from PCs only |
 | 0x8010 | program name and version, ASCII |
-| 0x8011 | source path, Amiga bytes or UTF-8 |
+| 0x8011 | source path, Amiga bytes or UTF-8; UTF-8 if valid as such, else ISO-8859-1 |
 | 0x8012 | start of the backup: three u32 as in the entry |
 | 0x8013 | file system of the source: u32 DosType, such as `DOS\3`, `PFS\3`; information only |
 

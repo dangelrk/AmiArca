@@ -109,7 +109,10 @@ static int glob(const char *p, const char *s, int enc)
             const char *q = p;
             if (*q == '\\' && q[1]) q++;
             if ((*p == '?' && *s != '/') || (*p && *p != '?' && aa_fold(*q, enc) == aa_fold(*s, enc))) {
-                p = q + 1; s++; continue;
+                p = q + 1; s++;
+                /* '?' is one character, not one byte */
+                if (p[-1] == '?' && q == p - 1 && enc == AF_ENC_UTF8 && (s[-1] & 0xC0) == 0xC0) while ((*s & 0xC0) == 0x80) s++;
+                continue;
             }
         } else if (!*p) return 1;
         /* back to the last star; it must not swallow a '/' */

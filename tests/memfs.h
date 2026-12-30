@@ -63,7 +63,8 @@ static int mcount(const char *dir)
 
 static size_t namemax = 255;            /* longest name the target can store */
 static int longname(const char *p) { const char *s = strrchr(p, '/'); return strlen(s ? s + 1 : p) > namemax; }
-static int tick(void) { return ops++ == failop ? failcode : 0; }
+static long failfrom=-1; static int whole; static int setfail;
+static int tick(void) { if(failfrom>=0&&ops>=failfrom){ops++;return failcode;} return ops++ == failop ? failcode : 0; }
 
 /* like a real file system: changes in a folder set its date */
 static void touch(const char *p)
@@ -130,6 +131,7 @@ static long f_read(void *c, void *hv, void *b, long k)
     if (k > n->size - h->pos) k = n->size - h->pos;
     if (k < 0) k = 0;
     if (n->badfrom >= 0 && h->pos < n->badto && h->pos + k > n->badfrom) {
+        if (whole) return AA_E_READ;
         k = n->badfrom - h->pos;
         if (k <= 0) return AA_E_READ;
     }
@@ -174,6 +176,7 @@ static int f_remove(void *c, const char *p)
 static int f_set_info(void *c, const char *p, const struct aa_info *in, int what)
 {
     struct node *n = mfind(p); int e = tick(); (void)c;
+    if (setfail) return AA_E_WRITE;
     if (e) return e;
     if (!n) return AA_E_NOTFOUND;
     if (what & AA_SET_COMMENT) {
@@ -195,7 +198,7 @@ static int f_makelink(void *c, const char *p, const char *t)
 }
 static int f_same(void *c, const char *a, const char *b) { (void)c; return !strcmp(a, b); }
 static struct aa_fs mfs = { 0, f_join, f_dir_open, f_dir_next, f_dir_close, f_open, f_read, f_write, f_seek,
-    f_close, f_info, f_mkdir, f_rename, f_remove, f_set_info, f_readlink, f_makelink, f_same };
+    f_close, f_info, f_mkdir, f_rename, f_remove, f_set_info, f_readlink, f_makelink, f_same, 0 };
 
 /* ---- environment ---- */
 #define NOTES 40

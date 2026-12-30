@@ -29,6 +29,8 @@ the appendix.
 | E22 | Repository in English | client |
 | E23 | No GitHub Actions or paid build services | client; built and tested locally |
 | E24 | The archive records the DosType of the source; restoring to another file system gives a note, never a refusal | client. What the target can really store is measured, because the type alone does not tell (PFS3 has a variable name length, FAT depends on the handler) |
+| E25 | The window counts the files before a backup | client wants progress and speed. Counting only reads folders and makes real percentages possible |
+| E26 | The log file is written when a job is done | it may be inside of what is being saved and would change while being read |
 
 ## Appendix: compression measurements
 

@@ -62,7 +62,7 @@ static int look(struct reader *r, const char *path, aa_u64 size, aa_u32 want, in
     struct seg s;
     void *f;
     aa_u64 id;
-    aa_u32 bs, i, room;
+    aa_u32 bs, i, room, twin = AF_NONE;
     int e = AA_OK, bad;
     if (size < AF_SEGHEAD + 1 || size > (aa_u64)AF_SEGMAX) return AA_OK;
     if (r->fs->open(r->fs->ctx, path, 0, &f)) return AA_OK;
@@ -86,7 +86,7 @@ static int look(struct reader *r, const char *path, aa_u64 size, aa_u32 want, in
         r->id = id; r->blocksize = bs;
         r->res->methods |= get32(h + 52); r->res->detail = get32(h + 56);
         for (i = 0; i < r->nseg; i++)
-            if (r->segs[i].no == s.no) { note(r, AA_N_SEGMENT_DUPLICATE, path, s.no); goto out; }
+            if (r->segs[i].no == s.no) twin = i;
     }
     /* footer: only if it fits, otherwise the next segment tells where this ends */
     room = (aa_u32)size - AF_SEGHEAD;
@@ -97,6 +97,13 @@ static int look(struct reader *r, const char *path, aa_u64 size, aa_u32 want, in
         s.len = room - AF_SEGFOOT;
         s.last = (aa_u8)(get32(h + 8) & AF_LAST);
         s.footok = 1;
+    }
+    if (twin != AF_NONE) {              /* prefer the complete one */
+        struct seg *t = &r->segs[twin];
+        if (t->footok || !s.footok) { note(r, AA_N_SEGMENT_DUPLICATE, path, s.no); goto out; }
+        note(r, AA_N_SEGMENT_DUPLICATE, t->path, s.no);
+        r->env->free(r->env->ctx, t->path, t->pathsize);
+        *t = r->segs[--r->nseg];
     }
     if (!bad || (s.footok && s.len)) e = seg_add(r, &s, path);
 out:
@@ -318,7 +325,11 @@ static int missing(struct reader *r, aa_u64 pos)
     r->err = next ? AA_E_NOTFOUND : AA_EOF;
     if (prev && prev->last) { r->err = AA_EOF; return 0; }
     want = prev ? prev->no + 1 : 1;
-    if ((next && next->no <= want) || want == r->skipped || r->quiet) return 0;
+    if (next && next->no <= want) {     /* the segment is there, but too short */
+        if (prev && !prev->noted && !r->quiet) { prev->noted = 1; defect(r, AA_N_SEGMENT_CRC, prev->path, prev->no); }
+        return 0;
+    }
+    if (want == r->skipped || r->quiet) return 0;
     if (r->env->ask) {
         char *b = r->env->alloc(r->env->ctx, AA_FULLPATH);
         while (b && r->env->ask(r->env->ctx, AA_ASK_SEGMENT, r->dir, want, b, AA_FULLPATH) == AA_YES) {
@@ -402,23 +413,26 @@ static int next_start(struct reader *r, aa_u64 *pos)
 static int resync(struct reader *r, aa_u64 *pos)
 {
     struct head b;
-    long m, i;
+    long m, i, n = (long)r->blocksize;
     int e;
     for (;;) {
         if ((e = rd_poll(r)) != AA_OK) return e;
-        m = rd_read(r, *pos, r->pk, (long)r->blocksize);
+        m = rd_read(r, *pos, r->pk, n);
         for (i = 0; i + 4 <= m; i++) {
             if (r->pk[i] != 'A' || memcmp(r->pk + i, "AAbk", 4)) continue;
             if (i + AF_BLKHEAD > m) break;
             if (head_ok(r, r->pk + i, &b)) { *pos += (aa_u32)i; return AA_OK; }
         }
-        if (m == (long)r->blocksize) { *pos += (aa_u32)i; continue; }
+        if (m == n) { *pos += (aa_u32)i; continue; }
         if (r->err == AA_E_NOTFOUND) {
             *pos += (aa_u32)m;
             return next_start(r, pos) ? AA_OK : AA_EOF;
         }
         if (r->err == AA_EOF) return AA_EOF;
+        /* some file systems return nothing at all if one disk block is bad */
+        if (!m && n > 512) { n = 512; continue; }
         *pos += (aa_u32)m + 512;        /* read error: next disk block */
+        n = (long)r->blocksize;
     }
 }
 
@@ -499,10 +513,14 @@ int rd_end(struct reader *r)
 {
     struct seg *s = r->nseg ? &r->segs[r->nseg - 1] : 0;
     aa_u64 keep = r->pos;
+    aa_u32 foot;
     int q = r->quiet, ok;
-    if (!s || !s->last || s->len < AF_BLKHEAD + AF_ENDSIZE) return 0;
+    if (!s) return 0;
+    /* a damaged footer does not say whether this is the last segment: just look */
+    foot = s->last || s->footok ? 0 : AF_SEGFOOT;
+    if ((!s->last && !foot) || s->len < AF_BLKHEAD + AF_ENDSIZE + foot) return 0;
     r->quiet = 1;
-    r->pos = s->pos + s->len - (AF_BLKHEAD + AF_ENDSIZE);
+    r->pos = s->pos + s->len - foot - (AF_BLKHEAD + AF_ENDSIZE);
     ok = rd_block(r);
     if (ok < 0) { r->quiet = q; r->pos = keep; return ok; }
     if (ok == AA_OK && r->type == AF_BLK_END && r->rawlen >= AF_ENDSIZE) {
@@ -512,7 +530,8 @@ int rd_end(struct reader *r)
         r->end.entries = get32(b + 24); r->end.segments = get32(b + 28);
         r->end.total = get64(b + 32); r->end.bytes = get64(b + 40);
         r->end.bad = get32(b + 48);
-        ok = r->end.total == s->pos + s->len;
+        ok = r->end.total == s->pos + s->len - foot;
+        if (ok && foot) { s->len -= foot; s->last = 1; }
     } else ok = 0;
     r->quiet = q; r->pos = keep; r->damage = 0;
     return ok;
@@ -529,7 +548,8 @@ int rd_open(struct reader *r, struct aa_fs *fs, struct aa_env *env, const char *
     if (strlen(dir) >= AA_FULLPATH) return AA_E_PATH;
     strcpy(r->dir, dir);
     if ((e = scan_dir(r, dir, 0, id != 0)) != AA_OK) return e;
-    aa_codec_need(res->methods);
+    /* no intact header: any method is possible */
+    aa_codec_need(res->methods ? res->methods : ~(aa_u32)0);
     for (i = 0; (c = aa_codec_at(i)) != 0; i++) {
         long w = c->unpack_work((long)r->blocksize);
         if (w > r->worksize) r->worksize = w;

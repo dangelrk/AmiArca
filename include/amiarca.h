@@ -107,7 +107,7 @@ enum {
     AA_N_DAMAGED,           /* file damaged, not restored */
     AA_N_KEPT,              /* file damaged, remains kept */
     AA_N_LOST,              /* file/folder missing completely */
-    AA_N_INCOMPLETE_SRC,    /* was already incomplete at backup time */
+    AA_N_INCOMPLETE_SRC,    /* was already incomplete at backup time, num = AF_ST_... */
     AA_N_NOCATALOG,         /* catalog missing: list of losses incomplete */
     AA_N_NOEND,             /* no end block: archive incomplete */
     AA_N_EXISTS,            /* existing file skipped */
@@ -115,7 +115,9 @@ enum {
     AA_N_CREATE,            /* file/folder could not be created */
     AA_N_META,              /* metadata not (completely) set, or lost */
     AA_N_LINK_SKIPPED,      /* soft link not created */
-    AA_N_REJECTED           /* dangerous or invalid entry */
+    AA_N_REJECTED,          /* dangerous or invalid entry */
+    AA_N_OLDNAME,           /* replacing failed half way: the existing file now has this name */
+    AA_N_NOMATCH            /* selected path is not in the archive */
 };
 
 enum { AA_ASK_OVERWRITE = 1, AA_ASK_SEGMENT };
@@ -206,7 +208,8 @@ struct aa_result {
     aa_u64 bytes;               /* file contents */
     aa_u64 packed;              /* length of the block stream */
     aa_u32 segments;
-    aa_u32 warnings;            /* backup: entries not (completely) saved */
+    aa_u32 warnings;            /* entries not (completely) saved, paths not found */
+    aa_u32 meta;                /* comment, date or protection not set */
     aa_u32 damaged, lost;       /* reading: damaged and missing entries */
     aa_u32 failed;              /* could not be created, rejected */
     aa_u32 skipped;             /* existing, skipped */
@@ -222,6 +225,11 @@ struct aa_result {
 int aa_backup(struct aa_fs *fs, struct aa_env *env, const struct aa_backup_opt *o,
               struct aa_result *res);
 
+/* What would aa_backup() save? Fills files, dirs, links and bytes, for a progress
+ * bar. Nothing is written, nothing reported. */
+int aa_count(struct aa_fs *fs, struct aa_env *env, const struct aa_backup_opt *o,
+             struct aa_result *res);
+
 enum { AA_OVER_ASK = 0, AA_OVER_SKIP, AA_OVER_REPLACE };
 struct aa_extract_opt {
     const char *src;            /* folder with the segments */
@@ -231,6 +239,7 @@ struct aa_extract_opt {
     int write_info;             /* verify only: create backup.info */
     const char *const *select;  /* archive paths, 0 = everything */
     int nselect;
+    const char *select_alt;     /* 0 or: [i] != 0 = other spelling of select[i - 1] */
 };
 int aa_extract(struct aa_fs *fs, struct aa_env *env, const struct aa_extract_opt *o,
                struct aa_result *res);

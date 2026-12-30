@@ -30,6 +30,8 @@ struct xj {
     aa_u64 expect;
     int  replace;
     aa_u32 nlinks, ncat;
+    aa_u32 ncatrec;             /* records in the catalog */
+    char  *hits;                /* select[] entries that were found */
     int  depth;
     struct dirmeta dirs[AF_DEPTHMAX + 1];
     char dirpath[AF_PATHMAX + 1];
@@ -73,11 +75,15 @@ static int isdone(struct xj *x, aa_u32 n)
 
 static int selected(struct xj *x, const struct entry *e)
 {
-    int i;
+    int i, hit = 0;
     if (!x->o->nselect) return 1;
     for (i = 0; i < x->o->nselect; i++)
-        if (aa_path_under(e->path, x->o->select[i], e->info.enc)) return 1;
-    return 0;
+        if (aa_path_under(e->path, x->o->select[i], e->info.enc)) {
+            hit = 1;
+            if (!x->hits) break;
+            x->hits[i] = 1;
+        }
+    return hit;
 }
 
 static int target(struct xj *x, char *out, const char *rel, int enc)
@@ -98,7 +104,7 @@ static int beside(struct xj *x, char *out, const char *rel, int enc)
     for (i = 0; i < 100; i++) {
         name[9] = (char)('0' + i / 10); name[10] = (char)('0' + i % 10);
         strcpy(x->alt + n, name);
-        if (!strcmp(x->alt, rel)) continue;
+        if (aa_path_equal(x->alt, rel, enc)) continue;
         if ((e = target(x, out, x->alt, enc)) != AA_OK) return e;
         e = x->fs->info(x->fs->ctx, out, &x->tmpinfo);
         if (e == AA_E_NOTFOUND) return AA_OK;
@@ -134,7 +140,7 @@ static int fatal(int e) { return e == AA_E_FULL || e == AA_E_ABORT || e == AA_E_
 
 static int setmeta(struct xj *x, const char *full, const struct aa_info *in, int what, const char *rel)
 {
-    if (x->fs->set_info(x->fs->ctx, full, in, what)) note(x, AA_N_META, rel, 0);
+    if (x->fs->set_info(x->fs->ctx, full, in, what)) { x->res->meta++; note(x, AA_N_META, rel, 0); }
     return AA_OK;
 }
 
@@ -221,11 +227,13 @@ static int file_close(struct xj *x)
                 if (!r) r = fs->rename(fs->ctx, x->full, x->old);
             }
         }
+        k = 0;
         if (!r && (r = fs->rename(fs->ctx, x->tmp, x->full)) != AA_OK && x->replace)
-            fs->rename(fs->ctx, x->old, x->full);
+            k = fs->rename(fs->ctx, x->old, x->full);
         if (r) {
             /* the old file stays as it was, protection included */
-            if (prot) fs->set_info(fs->ctx, x->full, &x->keepinfo, AA_SET_PROT);
+            if (prot) fs->set_info(fs->ctx, k ? x->old : x->full, &x->keepinfo, AA_SET_PROT);
+            if (k) note(x, AA_N_OLDNAME, x->alt, 0);
             fs->remove(fs->ctx, x->tmp);
             x->res->failed++;
             note(x, AA_N_CREATE, e->path, 0);
@@ -337,6 +345,7 @@ static int lookup(struct xj *x, aa_u32 num, int *found)
     while (!*found && (e = rd_block(r)) == AA_OK && r->type == AF_BLK_CATALOG) {
         aa_u32 off = 0;
         struct rec rc;
+        rc.num = 0;
         while (rec_next(r->raw, r->rawlen, &off, &rc) > 0)
             if (rc.num == num && rec_catalog(&rc, &x->c)) { *found = 1; break; }
         if (rc.num > num) break;
@@ -399,7 +408,10 @@ static int do_end(struct xj *x, const struct rec *rc)
         x->bad = 1;
         if (x->o->dst && x->o->keep_damaged && size > x->expect && (e = fill(x, size)) != AA_OK) return e;
     }
-    if (!x->bad && x->o->dst && (st == AF_ST_READERR || st == AF_ST_UNREADABLE)) {
+    if (!x->bad && st && !x->o->write_info && (!x->o->dst || st == AF_ST_CHANGED)) {
+        x->res->warnings++;             /* the archive is fine, but the file was not */
+        note(x, AA_N_INCOMPLETE_SRC, x->e.path, st);
+    } else if (!x->bad && x->o->dst && (st == AF_ST_READERR || st == AF_ST_UNREADABLE)) {
         /* the archive is fine, but the backup only had a part of the file */
         note(x, AA_N_INCOMPLETE_SRC, x->e.path, st);
         x->res->warnings++;
@@ -500,6 +512,7 @@ static int cat_block(struct xj *x)
             if (rc.kind < 128) x->res->defects++;
             continue;
         }
+        x->ncatrec++;
         if (isdone(x, rc.num)) continue;
         x->num = rc.num;
         if (!selected(x, &x->c)) done(x, rc.num);
@@ -518,7 +531,10 @@ static int run_all(struct xj *x)
     x->first = 1; x->last = AF_NONE - 1;
     rd_seek(r, 0);
     while ((e = rd_block(r)) == AA_OK) {
-        if (r->type == AF_BLK_DATA) { ndata++; e = data_block(x, 0); }
+        if (r->type == AF_BLK_DATA) {
+            ndata++;
+            if ((e = data_block(x, 0)) > 0) { x->res->defects++; note(x, AA_N_BLOCK, 0, r->num); e = AA_OK; }     /* forged number */
+        }
         else {
             if (x->active) { x->bad |= !x->skip; e = file_close(x); }
             if (r->type == AF_BLK_CATALOG) { if (!e) e = cat_block(x); }
@@ -540,7 +556,7 @@ static int run_all(struct xj *x)
     if (!x->hasend) note(x, AA_N_NOEND, 0, 0);
     if (x->hasend && ended) {
         if (x->ncat != r->end.ncat) note(x, AA_N_NOCATALOG, 0, 0);
-        if ((x->ncat != r->end.ncat || ndata != r->end.ndata) && !x->res->defects) x->res->defects++;
+        if ((x->ncat != r->end.ncat || ndata != r->end.ndata || x->ncatrec != r->end.entries) && !x->res->defects) x->res->defects++;
     } else note(x, AA_N_NOCATALOG, 0, 0);
     return AA_OK;
 }
@@ -603,6 +619,8 @@ static int run_selected(struct xj *x)
             }
         }
     }
+    /* a part of the catalog is gone: there may have been more to restore */
+    if (e >= 0 && r->damage && !x->res->defects) { x->res->defects++; note(x, AA_N_NOCATALOG, 0, 0); }
     return e < 0 ? e : AA_OK;
 }
 
@@ -824,6 +842,10 @@ int aa_extract(struct aa_fs *fs, struct aa_env *env, const struct aa_extract_opt
         if (x->bits) memset(x->bits, 0, x->nbits / 8 + 1);
         else e = AA_E_MEMORY;
     }
+    if (!e && o->nselect) {
+        if ((x->hits = env->alloc(env->ctx, o->nselect)) != 0) memset(x->hits, 0, (size_t)o->nselect);
+        else e = AA_E_MEMORY;
+    }
     if (!e && o->write_info) { if (x->hasend) e = info_begin(x); }
     else if (!e) res->verified = (aa_u8)info_check(x);
     if (!e) {
@@ -836,6 +858,15 @@ int aa_extract(struct aa_fs *fs, struct aa_env *env, const struct aa_extract_opt
     }
     e2 = info_finish(x, !e && AA_CLEAN(res));
     if (!e) e = e2;
+    if (x->hits) {
+        int i, k;
+        for (i = 0; !e && i < o->nselect; i = k) {
+            int hit = x->hits[i];
+            for (k = i + 1; k < o->nselect && o->select_alt && o->select_alt[k]; k++) hit |= x->hits[k];
+            if (!hit) { res->warnings++; note(x, AA_N_NOMATCH, o->select[i], 0); }
+        }
+        env->free(env->ctx, x->hits, o->nselect);
+    }
     if (x->bits) env->free(env->ctx, x->bits, (long)(x->nbits / 8 + 1));
     rd_close(&x->r);
     env->free(env->ctx, x, sizeof *x);
@@ -916,6 +947,19 @@ int aa_list(struct aa_fs *fs, struct aa_env *env, const char *src, aa_u64 id,
             }
         }
         if (e == AA_EOF) e = AA_OK;
+        if (!e && cat) {                /* all segments there? the end block knows */
+            aa_u32 no, i;
+            for (no = 1, i = 0; no <= x->r.end.segments && res->defects < 1000; no++) {
+                while (i < x->r.nseg && x->r.segs[i].no < no) i++;
+                if (i < x->r.nseg && x->r.segs[i].no == no) continue;
+                res->defects++;
+                if (env->note) env->note(env->ctx, AA_N_SEGMENT_MISSING, 0, no);
+            }
+        }
+        if (!e && x->r.damage && !res->defects) {
+            res->defects++;
+            if (env->note) env->note(env->ctx, AA_N_NOCATALOG, 0, 0);
+        }
     }
     rd_close(&x->r);
     env->free(env->ctx, x, sizeof *x);
