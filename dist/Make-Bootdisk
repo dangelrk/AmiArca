@@ -1,0 +1,198 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Ronny Krueger
+;
+; Script for the Installer: makes a boot disk with AmiArca from the running
+; system. Files of AmigaOS are taken from this system or from its disks. The
+; finished disk therefore is for the owner of the system only.
+
+(set drawer (pathonly @icon))
+(if (= drawer "") (set drawer @default-dest))
+(if (= (exists (tackon drawer "AmiArca")) 0) (set drawer ""))
+(set program (tackon drawer "AmiArca"))
+(set ret "T:AmiArca.ret")
+(set lines "")
+(set left "")
+; always by name: with one drive, a disk of the system may be in it meanwhile
+(set newdisk "AmiArca-Boot:")
+
+(set help-all "The disk starts AmiArca without a hard disk, for example to restore the system partition.\n\nEverything needed is taken from the running system. If something is missing, you can insert a disk of your AmigaOS or leave the file out.")
+
+; ---- a file of the system: "what" is where it is now, "part" its place on a
+; Workbench disk, "into" the drawer on the new disk; found = 1 if it was copied
+(procedure add-file
+  (
+    (set found 0)
+    (set temp "")
+    (set from what)
+    (if (= (exists from (noreq)) 0)
+      (
+        (set from "")
+        (set again 1)
+        (while again
+          (
+            (set again 0)
+            (if (askbool
+                  (prompt (cat "Not found in this system:\n" what "\n\nIt is on the disk " wbdisk " or on another disk of your AmigaOS."))
+                  (help help-all)
+                  (choices "Choose disk" "Leave out")
+                  (default 1))
+              (
+                (set from (tackon (askdir
+                  (prompt (cat "Insert the disk " wbdisk " and choose it.\nLooking for: " part))
+                  (help help-all)
+                  (default (cat wbdisk ":"))) part))
+                (if (= (exists from (noreq)) 0)
+                  ((set from "") (set again 1))
+                  ; by way of T:, the new disk may have to go into the same drive
+                  (
+                    (copyfiles (source from) (dest "T:"))
+                    (set from (tackon "T:" (fileonly part)))
+                    (set temp from)
+                  ))
+              )
+            )
+          )
+        )
+      )
+    )
+    (if (= from "")
+      (set left (cat left "\n" what))
+      (
+        (makedir (cat newdisk into))
+        (copyfiles (source from) (dest (cat newdisk into)))
+        (set found 1)
+      )
+    )
+    (if (<> temp "") (delete temp))
+  )
+)
+
+; ---- questions
+(welcome "This script makes a boot disk that starts AmiArca without a hard disk.\n\n")
+(user 1)
+
+(if (= (exists program) 0)
+  (abort "The program AmiArca must be in the same drawer as this script."))
+(if (= (exists "SYS:System/Format" (noreq)) 0) (abort "SYS:System/Format is missing."))
+(if (= (exists "C:Install" (noreq)) 0) (abort "C:Install is missing."))
+
+(set kick (/ (getversion "exec.library" (resident)) 65536))
+(if (< kick 37) (abort "AmiArca needs Kickstart 2.04 or newer."))
+(set wbdisk "Workbench3.2")
+(if (< kick 47) (set wbdisk "Workbench3.1.4"))
+(if (< kick 45) (set wbdisk "Workbench3.1"))
+(if (< kick 40) (set wbdisk "Workbench3.0"))
+(if (< kick 39) (set wbdisk "Workbench2.1"))
+
+(run (cat "\"" program "\" >ENV:AmiArcaKeymap KEYMAP"))
+(set map (getenv "AmiArcaKeymap"))
+(if (OR (= map "usa") (= map "usa0") (= map "usa1") (= map "usa2")) (set map ""))     ; in the ROM
+(set mapname map)
+(if (= map "") (set mapname "American, built in"))
+
+(set n (askchoice
+  (prompt "Which drive holds the disk?\n\nEVERYTHING ON THIS DISK WILL BE ERASED.")
+  (help help-all)
+  (choices "DF0:" "DF1:" "DF2:" "DF3:")
+  (default 0)))
+(set drive (select n "DF0:" "DF1:" "DF2:" "DF3:"))
+
+(set parts (askoptions
+  (prompt (cat "What shall be on the disk besides AmiArca?\n\nThe keymap in use is: " mapname))
+  (help help-all)
+  (choices "File requester (asl.library)" "Keymap" "Clock (SetClock)" "Dir, Info, Copy, Assign" "PowerPacker library" "XPK libraries")
+  (default 15)))
+
+(set quick (askchoice
+  (prompt (cat "Insert the disk into " drive "\n\nEVERYTHING ON IT WILL BE ERASED.\n\nHow shall it be formatted?"))
+  (help help-all)
+  (choices "Completely (new or doubtful disk, takes 2 minutes)" "Quick (has been formatted before)")
+  (default 0)))
+
+(if (= 0 (askbool
+      (prompt (cat "Last question: erase the disk in " drive " now?"))
+      (help help-all)
+      (choices "Erase" "Cancel")
+      (default 0)))
+  (exit "Nothing was changed." (quiet)))
+
+; ---- disk
+(working (cat "Formatting the disk in " drive))
+(textfile (dest ret) (append "\n\n\n"))
+(set rc (run (cat "SYS:System/Format <" ret " >NIL: DRIVE " drive " NAME AmiArca-Boot FFS NOICONS" (select quick "" " QUICK"))))
+(delete ret)
+(if (> rc 0) (abort (cat "The disk in " drive " could not be formatted.\nIs it write protected or damaged?")))
+(run "Wait 3")
+
+(complete 30)
+(working "Copying AmiArca")
+(copyfiles (source program) (dest newdisk))
+(makedir (cat newdisk "S"))
+(complete 50)
+
+; ---- files of the system
+(working "Copying files of the system")
+(if (IN parts 0)
+  (
+    (set what "LIBS:asl.library") (set part "Libs/asl.library") (set into "Libs") (add-file)
+    ; newer versions need these; older systems have them in the ROM or not at all
+    (if (AND found (exists "LIBS:icon.library" (noreq)))
+      ((set what "LIBS:icon.library") (set part "Libs/icon.library") (add-file)))
+    (if (AND found (exists "LIBS:workbench.library" (noreq)))
+      ((set what "LIBS:workbench.library") (set part "Libs/workbench.library") (add-file)))
+  )
+)
+(complete 65)
+(if (AND (IN parts 1) (<> map ""))
+  (
+    (set what (cat "KEYMAPS:" map))
+    (if (= (exists what (noreq)) 0) (set what (cat "DEVS:Keymaps/" map)))
+    (set part (cat "Devs/Keymaps/" map)) (set into "Keymaps") (add-file)
+    (if found (set lines (cat lines "AmiArca KEYMAP SYS:Keymaps/" map "\n")))
+  )
+)
+(if (IN parts 2)
+  (
+    (set what "C:SetClock") (set part "C/SetClock") (set into "C") (add-file)
+    (if found (set lines (cat lines "SetClock >NIL: LOAD\n")))
+  )
+)
+(complete 75)
+(if (IN parts 3)
+  (
+    (set into "C")
+    (set what "C:Dir") (set part "C/Dir") (add-file)
+    (set what "C:Info") (set part "C/Info") (add-file)
+    (set what "C:Copy") (set part "C/Copy") (add-file)
+    (set what "C:Assign") (set part "C/Assign") (add-file)
+  )
+)
+(if (IN parts 4)
+  (if (exists "LIBS:powerpacker.library" (noreq))
+    ((set what "LIBS:powerpacker.library") (set into "Libs") (add-file))
+    (set left (cat left "\nLIBS:powerpacker.library"))))
+(if (IN parts 5)
+  (if (AND (exists "LIBS:xpkmaster.library" (noreq)) (exists "LIBS:compressors" (noreq)))
+    (
+      (set what "LIBS:xpkmaster.library") (set into "Libs") (add-file)
+      (makedir (cat newdisk "Libs/compressors"))
+      (copyfiles (source "LIBS:compressors") (dest (cat newdisk "Libs/compressors")) (all))
+    )
+    (set left (cat left "\nLIBS:xpkmaster.library"))))
+(complete 90)
+
+(textfile (dest (cat newdisk "S/Startup-Sequence"))
+  (append "FailAt 21\n")
+  (append lines)
+  (append "Echo \"AmiArca is being loaded...\"\nAmiArca\nEcho \"*NType AmiArca to start it again.\"\n"))
+(working "Making the disk bootable")
+; asks for the disk if another one is in the drive
+(if (= (exists (cat newdisk "S/Startup-Sequence")) 0) (abort "The new disk is missing."))
+(if (= (exists (cat drive "AmiArca") (noreq)) 0) (abort (cat "The new disk is not in " drive)))
+(set rc (run (cat "C:Install " drive)))
+(if (> rc 0)
+  (abort (cat "The disk in " drive " could not be finished.")))
+(complete 100)
+
+(if (<> left "") (message "These files were not found and left out:\n" left))
+(exit "The boot disk is ready.\n\nPlease try it before you need it.\n\nIt contains files of your AmigaOS: do not pass it on." (quiet))

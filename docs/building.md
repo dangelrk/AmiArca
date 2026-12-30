@@ -41,6 +41,7 @@ make emu-cli     # the program from the Shell, exchange with the PC program
 make emu-gui     # the window, on an A500; screenshots in build/emu/gui
 make bootdisk    # bootable disk image, see amiga.md
 make emu-boot    # boots from it and saves and restores a folder
+make emu-make-bootdisk SYSTEM=folder   # runs the Installer script Make-Bootdisk and boots from its disk
 make emu-hello   # check of compiler and emulator
 ```
 

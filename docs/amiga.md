@@ -31,14 +31,20 @@ from the disk (Kickstart 2.04 or newer) and AmiArca opens. Partitions that the
 Kickstart mounts by itself are available. File systems that need a mount list, such
 as FAT, are not.
 
-`make bootdisk` writes `bin/amiga/AmiArca-Boot.adf`. It holds only AmiArca and a start
-script; everything else comes from the Kickstart ROM. Therefore paths have to be typed,
-the keyboard is American, and the clock is not read.
+There are two ways to get one:
 
-`make bootdisk SYSTEM=folder KEYMAP=d` also writes `AmiArca-Boot-private.adf` with
-`asl.library`, `icon.library`, `workbench.library`, `powerpacker.library`, the keymap
-and the commands `Dir`, `Info`, `Copy`, `Assign`, `SetClock` and `SetKeyboard` of your
-own AmigaOS. It needs about 220 KB more memory. **Do not pass this disk on.**
+- **`AmiArca-Boot.adf`**, ready to use and free of files of AmigaOS. It holds only
+  AmiArca and a start script; everything else comes from the Kickstart ROM. Paths have
+  to be typed, the keyboard is American, and the clock is not read.
+- **`Make-Bootdisk`**, a script for the Installer. Start it by its icon in the running
+  system. It formats a disk and adds the file requester, the keymap *you* use, the
+  clock and a few commands, on request also PowerPacker and XPK. What is missing in
+  the system it asks for by the name of the system disk, or leaves out. Such a disk
+  needs about 220 KB more memory with AmigaOS 3.2. **It contains files of your AmigaOS:
+  do not pass it on.**
+
+`AmiArca KEYMAP` prints the name of the keymap in use, `AmiArca KEYMAP file` loads
+one. The boot disk uses this.
 
 The disk may be removed once the program runs, unless something is loaded later, such
 as the file requester. Without it only the log file is missing.

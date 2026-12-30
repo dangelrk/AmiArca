@@ -18,7 +18,7 @@ HOSTCC  ?= cc
 HOSTFLAGS = -std=c99 -g -O1 -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations $(INC) -Itests
 SAN     ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
 
-.PHONY: help amiga host host-test core test xtest emu-test emu-fs emu-cli emu-gui emu-boot bootdisk hello emu-hello proto spec-test clean
+.PHONY: help amiga host host-test core test xtest emu-test emu-fs emu-cli emu-gui emu-boot emu-make-bootdisk bootdisk hello emu-hello proto spec-test clean
 help:
 	@echo "make host       amiarca and amiarca-extract for this computer (bin/host/)"
 	@echo "make amiga      AmiArca for the Amiga, 68000 and 68020 (bin/amiga/)"
@@ -84,7 +84,7 @@ emu-test: build/emu/core/test_core
 	tools/emu.sh a500 build/emu/core "test_core >DH0:out.txt" 1500
 
 # the Amiga program: 68000 (runs everywhere) and 68020 or better
-AMISRC   = src/amiga/main.c src/amiga/job.c src/amiga/gui.c src/amiga/amifs.c src/amiga/codecs.c
+AMISRC   = src/amiga/main.c src/amiga/job.c src/amiga/gui.c src/amiga/amifs.c src/amiga/codecs.c src/amiga/keymap.c
 AMIHDR   = $(HDR) src/amiga/amifs.h src/amiga/job.h
 amiga: bin/amiga/AmiArca bin/amiga/AmiArca.020 bin/amiga/AmiArca.info
 bin/amiga/AmiArca.info: tools/mkicon.py
@@ -111,15 +111,17 @@ emu-gui: amiga build/emu/gui_drive bin/host/amiarca
 emu-boot: bin/amiga/AmiArca build/emu/gui_drive bin/host/amiarca
 	python3 tests/test_boot.py a500 bin/amiga/AmiArca build/emu/gui_drive bin/host/amiarca build/emu/boot
 
+# needs SYSTEM=folder of an installed AmigaOS
+emu-make-bootdisk: bin/amiga/AmiArca build/emu/gui_drive bin/host/amiarca
+	python3 tests/test_make_bootdisk.py bin/amiga/AmiArca build/emu/gui_drive bin/host/amiarca build/emu/mb "$(SYSTEM)" $(KEYMAP)
+
 emu-cli: amiga build/emu/fs/test_amifs bin/host/amiarca
 	python3 tests/test_amiga.py a1200 bin/amiga/AmiArca.020 build/emu/fs/test_amifs bin/host/amiarca build/emu/cli20
 	python3 tests/test_amiga.py a1200 bin/amiga/AmiArca build/emu/fs/test_amifs bin/host/amiarca build/emu/cli00
 
-# bootdisk: without files of AmigaOS. SYSTEM=folder of your own AmigaOS, KEYMAP=d:
-# a second disk with file requester, clock and keymap, for your own use only
+# free of files of AmigaOS, may be passed on
 bootdisk: bin/amiga/AmiArca
 	python3 tools/mkbootdisk.py bin/amiga/AmiArca-Boot.adf $< docs/amiga.md
-	$(if $(SYSTEM),python3 tools/mkbootdisk.py bin/amiga/AmiArca-Boot-private.adf $< docs/amiga.md --system "$(SYSTEM)" $(if $(KEYMAP),--keymap $(KEYMAP)))
 
 hello: bin/amiga/hello.000 bin/amiga/hello.020
 

@@ -7,6 +7,7 @@
  *   type TEXT       keys, \n = Return          button N    N-th button of a requester
  *   idle            wait until the job is done shot FILE   save the screen
  *   close           close gadget               wait N      ticks
+ *   at X Y          click in the active window
  *   clear           empty the string gadget    asl-cancel  close the file requester
  *   mem TEXT        free memory to the output
  */
@@ -118,6 +119,13 @@ int main(int argc, char **argv)
         } else if (!strcmp(l, "asl-cancel")) {
             struct Window *x = IntuitionBase->ActiveWindow;
             if (!x || x == find(0)) bad = 1; else { click(x, 8, 5); Delay(50); }
+        }
+        else if (!strcmp(l, "at")) {        /* at X Y: click in the active window; negative = from the right, bottom */
+            struct Window *x = IntuitionBase->ActiveWindow;
+            char *b = strchr(a, ' ');
+            int px = atoi(a), py = b ? atoi(b + 1) : 0;
+            if (!x || !b) bad = 1;
+            else click(x, px < 0 ? x->Width + px : px, py < 0 ? x->Height + py : py);
         }
         else if (!strcmp(l, "open")) bad = !await(0);
         else if (!strcmp(l, "button")) {

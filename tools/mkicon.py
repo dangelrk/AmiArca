@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ronny Krueger
-"""Writes the Workbench icon of AmiArca: mkicon.py OUTPUT.info
+"""Writes a Workbench icon: mkicon.py OUTPUT.info [DEFAULT_TOOL [TOOLTYPE ...]]
 
 Colours of Workbench 2 and later: . grey, # black, o white, x blue."""
 import struct, sys
@@ -40,6 +40,12 @@ for p in range(2):
 NONE = 0x80000000
 gadget = struct.pack('>IhhhhHHHIIIIIHI', 0, 0, 0, W, H + 1, 5, 3, 1, 1, 0, 0, 0, 0, 0, 1)
 d = struct.pack('>HH', 0xE310, 1) + gadget
-d += struct.pack('>BBIIIIIII', 3, 0, 0, 0, NONE, NONE, 0, 0, 16384)     # WBTOOL, stack
+tool, types = sys.argv[2:3], sys.argv[3:]
+text = lambda t: struct.pack('>I', len(t) + 1) + t.encode('latin-1') + b'\0'
+d += struct.pack('>BBIIIIIII', 4 if tool else 3, 0, len(tool), len(types), NONE, NONE, 0, 0, 16384)     # project or tool
 d += struct.pack('>hhhhhIBBI', 0, 0, W, H, 2, 1, 3, 0, 0) + planes
+if tool:
+    d += text(tool[0])
+if types:
+    d += struct.pack('>I', (len(types) + 1) * 4) + b''.join(map(text, types))
 open(sys.argv[1], 'wb').write(d)

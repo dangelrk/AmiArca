@@ -4,7 +4,7 @@
 """Boots from the AmiArca disk in the emulator and saves, tests and restores a
 hard disk folder in the window.
 
-test_boot.py MACHINE AMIARCA GUI_DRIVE HOST_AMIARCA FOLDER [options of mkbootdisk.py]
+test_boot.py MACHINE AMIARCA GUI_DRIVE HOST_AMIARCA FOLDER
 """
 import os, pathlib, random, shutil, subprocess, sys
 
@@ -16,14 +16,11 @@ S = W / 'src'; (S / 'sub').mkdir(parents=True)
 rnd = random.Random(2)
 (S / 'text').write_bytes(b'Hello Amiga\n' * 9000); (S / 'sub/random').write_bytes(rnd.randbytes(150000))
 shutil.copy(drive, W / 'gui_drive')
-asl = '--system' in sys.argv
 steps = ['open', 'mem free', 'shot DH0:start', 'click 1', 'type DH0:src\\n', 'click 3', 'type DH0:arc\\n', 'type b', 'idle', 'shot DH0:backup', 'mem free',
          'click 1', 'clear', 'type DH0:back\\n', 'click 13', 'button 1', 'idle', 'shot DH0:restore']
-if asl:
-    steps += ['click 2', 'wait 1000', 'shot DH0:asl', 'asl-cancel']
 (W / 'steps').write_text('\n'.join(steps + ['close']) + '\n')
 adf = W / 'boot.adf'
-subprocess.run([sys.executable, ROOT / 'tools/mkbootdisk.py', adf, prog, ROOT / 'docs/amiga.md', *sys.argv[6:],
+subprocess.run([sys.executable, ROOT / 'tools/mkbootdisk.py', adf, prog, ROOT / 'docs/amiga.md',
                 '--before', 'Run >NIL: <NIL: DH0:gui_drive DH0:steps >DH0:drive.txt',
                 '--after', 'Echo >DH0:rc.txt "$RC"', '--after', 'Echo >DH0:done.txt "done"'], check=True)
 env = dict(os.environ, EXTRA='ntsc_mode = 1\nfloppy_drive_0 = %s\nfloppy_drive_0_type = A500' % adf)

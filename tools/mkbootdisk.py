@@ -3,11 +3,10 @@
 # Copyright (C) 2026 Ronny Krueger
 """Writes a bootable Amiga disk (880 KB, FFS) that starts AmiArca.
 
-  mkbootdisk.py OUT.adf AMIARCA README [--system FOLDER] [--keymap d]
+  mkbootdisk.py OUT.adf AMIARCA README
 
---system FOLDER   an installed AmigaOS of your own: adds the file requester,
-                  clock, keymap and a few commands. Such a disk is for your own
-                  use only, these files must not be passed on.
+It holds no files of AmigaOS and may be passed on. On the Amiga, the script
+Make-Bootdisk makes a more comfortable one from the files of the running system.
 """
 import argparse, datetime, struct
 from pathlib import Path
@@ -109,19 +108,10 @@ class Disk:
         return bytes(self.b)
 
 
-def find(folder, path):
-    """a file below folder, case does not matter"""
-    for part in path.split('/'):
-        folder = next((p for p in folder.iterdir() if p.name.lower() == part.lower()), None) if folder and folder.is_dir() else None
-    return folder
-
-
 def main():
     a = argparse.ArgumentParser()
     for x in ('out', 'amiarca', 'readme'):
         a.add_argument(x, type=Path)
-    a.add_argument('--system', type=Path)
-    a.add_argument('--keymap')
     a.add_argument('--before', action='append', default=[], help='for tests: line before the start of AmiArca')
     a.add_argument('--after', action='append', default=[])
     o = a.parse_args()
@@ -134,32 +124,7 @@ def main():
             dirs[up] = d.folder(ROOT, up) if '/' not in up else d.folder(dirs[up.rpartition('/')[0]], up.rpartition('/')[2])
         d.file(dirs[up], name, data, prot)
 
-    s = ['FailAt 21']       # SetClock fails without a battery backed clock
-    if o.system:
-        def take(path, needed=False):
-            f = find(o.system, path)
-            if f:
-                if '/' in path.partition('/')[2] and path.rpartition('/')[0].partition('/')[0] not in dirs:
-                    top = path.partition('/')[0]
-                    dirs[top] = d.folder(ROOT, top)
-                add(path, f.read_bytes())
-            elif needed:
-                raise SystemExit('%s not found in %s' % (path, o.system))
-            else:
-                print('not found, left out:', path)
-            return f
-        take('Libs/asl.library', True)
-        for x in ('Libs/icon.library', 'Libs/workbench.library', 'Libs/powerpacker.library', 'C/Dir', 'C/Info', 'C/Copy', 'C/Assign'):
-            take(x)
-        if take('C/SetClock'):
-            s.append('SetClock >NIL: LOAD')
-        if o.keymap:
-            take('Devs/Keymaps/' + o.keymap, True)
-            take('C/SetKeyboard', True)
-            if not find(o.system, 'C/Assign'):
-                raise SystemExit('C/Assign is needed for the keymap')
-            s.append('Assign >NIL: KEYMAPS: SYS:Devs/Keymaps')
-            s.append('SetKeyboard >NIL: ' + o.keymap)
+    s = ['FailAt 21']
     s += ['Echo "AmiArca is being loaded..."'] + o.before + ['AmiArca'] + o.after
     s += ['Echo "*NType AmiArca to start it again. The disk may be removed after the start."']
     add('S/Startup-Sequence', ('\n'.join(s) + '\n').encode('latin-1'), 0x40)
@@ -169,4 +134,5 @@ def main():
     print('%s: %d KB free' % (o.out, (N - len(d.used)) // 2))
 
 
-main()
+if __name__ == '__main__':
+    main()

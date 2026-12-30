@@ -244,6 +244,15 @@ int main(int argc, char **argv)
     if (!i) return gui();
     if (!strcmp(word, "?") || job_same(word, "HELP")) return usage(RC_OK);
     if (job_same(word, "VERSION")) { FPrintf(out, "%s\n", version_tag + 6); return RC_OK; }
+    if (job_same(word, "KEYMAP")) {
+        char f[256];
+        line += i;
+        while (*line == ' ' || *line == '\t' || *line == '"') line++;
+        for (n = 0; n < 255 && line[n] && line[n] != '\n' && line[n] != '"'; n++) f[n] = line[n];
+        while (n && f[n - 1] == ' ') n--;
+        f[n] = 0;
+        return keymap(f);
+    }
     for (cmd = 0; cmd < COMMANDS && !job_same(word, command[cmd]); cmd++) ;
     if (cmd == COMMANDS) return usage(RC_FAIL);
     /* everything below this function: how deep does the stack get? */

@@ -54,5 +54,6 @@ int  failed(int e);
 const char *name_text(const char *s);   /* without control characters, UTF-8 converted */
 void format(char *out, const char *fmt, ...);
 
+int  keymap(const char *file);           /* keymap.c; "" = print the name */
 int  gui(void);                         /* gui.c */
 #endif
