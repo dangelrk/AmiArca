@@ -23,6 +23,7 @@ static const struct ui *ui;
 static int silent, stopped, over_all, lossy;    /* lossy: target stores less than AmigaDOS */
 static ULONG memused, mempeak, renames;
 static aa_u64 before;                   /* bytes at the last call of poll() */
+static ULONG lastpart;                  /* segment, likewise */
 static char *path1, *path2;             /* AA_FULLPATH each */
 static char text[AA_FULLPATH + 8];      /* for name_text() */
 static char lineout[AA_FULLPATH + 200]; /* for say() */
@@ -174,8 +175,8 @@ static int poll(void *c, const struct aa_progress *p)
     if (stopped || (stopped = ui->stopped()) != 0) return 1;
     if (silent) return 0;
     /* a backup is followed by reading everything again: now the size is known */
-    if (p->bytes < before) part("Testing", before);
-    before = p->bytes;
+    if (p->bytes < before) { part("Testing", before); st.parts = lastpart; }
+    before = p->bytes; lastpart = p->segment;
     if (p->packed_of) { st.raw = p->packed_of; st.packed = p->packed; }
     measure(p->bytes);
     ui->progress(p, &st);
@@ -192,7 +193,7 @@ static void timing(void)
 ULONG job_percent(aa_u64 part, aa_u64 all)
 {
     while (all > 0xFFFFF) { all >>= 1; part >>= 1; }
-    return all ? (ULONG)part * 100 / (ULONG)all : 0;
+    return all ? ((ULONG)part * 100 + (ULONG)all / 2) / (ULONG)all : 0;
 }
 ULONG job_problems(void) { return st.problems; }
 
@@ -389,7 +390,7 @@ static int names_fit(struct aa_extract_opt *o, const char *how, int *rc)
     e = aa_list(&fs, &env, o->src, o->id, check_names, &n, &r);
     silent = 0;
     if (e == AA_E_MEMORY || e == AA_E_ABORT || stopped) { *rc = failed(stopped ? AA_E_ABORT : e); return 1; }
-    if (!e && !o->nselect) { st.total = st.raw = r.bytes; st.packed = r.packed; }
+    if (!e && !o->nselect) { st.total = st.raw = r.bytes; st.packed = r.packed; st.parts = r.segments; }
     if (e || !n.longest) return AA_OK;  /* the restore will say what is wrong */
     if (r.fstype) {
         aa_u32 there = fs.fstype(fs.ctx, o->dst);
@@ -453,7 +454,7 @@ int job_extract(const char *arg, const char *to, struct aa_extract_opt *o, const
     }
     if (!to && ui->total) {             /* how much is it? */
         silent = 1;
-        if (!aa_list(&fs, &env, path1, o->id, ignore, 0, &r)) { st.total = st.raw = r.bytes; st.packed = r.packed; }
+        if (!aa_list(&fs, &env, path1, o->id, ignore, 0, &r)) { st.total = st.raw = r.bytes; st.packed = r.packed; st.parts = r.segments; }
         silent = 0;
     }
     part(to ? "Restoring" : "Testing", st.total);

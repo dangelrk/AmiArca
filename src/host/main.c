@@ -153,7 +153,7 @@ static int poll(void *c, const struct aa_progress *p)
     if (quiet || !tty || (n = time(0)) == shown) return 0;
     shown = n;
     fprintf(stderr, CLEAR "%lu entries, %llu KB, segment %lu", (unsigned long)p->entries, p->bytes / 1024, (unsigned long)p->segment);
-    if (p->packed_of) fprintf(stderr, ", packed to %llu%%", p->packed * 100 / p->packed_of);
+    if (p->packed_of) fprintf(stderr, ", packed to %llu%%", (p->packed * 100 + p->packed_of / 2) / p->packed_of);
     fflush(stderr);
     progress_on = 1;
     return 0;
@@ -502,7 +502,7 @@ static int cmd_create(struct aa_backup_opt *o, const char *config)
     header(&r);
     printf("%lu files, %lu folders, %lu links, %llu bytes, packed %llu", (unsigned long)r.files, (unsigned long)r.dirs,
            (unsigned long)r.links, r.bytes, r.packed);
-    if (r.bytes) printf(" (%llu%%)", r.packed * 100 / r.bytes);
+    if (r.bytes) printf(" (%llu%%)", (r.packed * 100 + r.bytes / 2) / r.bytes);
     printf("\n");
     printf(r.verified ? "Archive verified.\n" : "Archive not verified.\n");
     if (strange) printf("%lu name%s cannot be restored unchanged on the Amiga\n", strange, strange == 1 ? "" : "s");

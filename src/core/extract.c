@@ -295,6 +295,7 @@ static int do_entry(struct xj *x, const struct rec *rc)
         return AA_OK;
     }
     x->r.prog.path = e->path;
+    x->r.prog.file_done = 0; x->r.prog.file_size = e->info.kind == AF_KIND_FILE ? e->info.size : 0;
     x->r.prog.entries++;
     dirs_leave(x, e->path);
     if (!selected(x, e)) { done(x, rc->num); x->active = 1; x->skip = 1; return AA_OK; }
@@ -389,6 +390,7 @@ static int do_data(struct xj *x, const struct rec *rc)
     x->expect = at + (aa_u32)n;
     x->seen = x->r.num;
     x->r.prog.bytes += (aa_u32)n;
+    x->r.prog.file_done = x->expect;
     return AA_OK;
 }
 

@@ -165,7 +165,8 @@ Archive        drawer of the backup
 Pack           @{"compression" link Pack}
 XPK            the module, if Pack is XPK: type it, or choose it from the
                list of installed ones with "..." or the key M
-Level          for PowerPacker and XPK; Auto = the module decides
+Level          LZ4: Fast or Best; PowerPacker: 0 to 4; XPK: 10 to 100, or
+               Auto = the module decides
 Parts          size of the segment files
 Exclude        @{"patterns" link Exclude} of files to leave out, separated by
                spaces, "in quotes" if they contain spaces
@@ -184,10 +185,16 @@ While a job runs, the window shows percent, KB per second, the time
 used and left, the number of problems and the current file. Before a
 backup it counts the files for this.
 
-Below that is the compression: how much was read, what became of it in
-the archive, and the size in percent (smaller is better). The upper bar
-shows how much is done, the lower one the size of the archive on the
-same scale.
+There are three lines, each with a bar:
+
+  1. the whole job
+  2. the current file; the bar is for files above 64 KB. It moves on
+     after every block of 64 KB. Slow methods such as SQSH need some
+     seconds for a block; until then nothing moves, not even the clock
+  3. the compression: how much was read, what became of it in the
+     archive, and the size in percent (smaller is better). The bar has
+     the same scale as the first one. At the end of the line is the
+     number of the segment file (part)
 
 The list shows problems and results, not every file. It keeps up to
 20000 lines, and fewer if memory gets short; then the oldest ones are

@@ -60,6 +60,12 @@ static int flush(struct job *j, int type)
     /* the catalog stays readable everywhere, so every system can list the files */
     if (c && c->external && type == AF_BLK_CATALOG) c = aa_codec_find(AF_LZ4);
     if (!n) return AA_OK;
+    if (c && type == AF_BLK_DATA) {
+        j->prog.slow = 1;
+        e = poll(j);
+        j->prog.slow = 0;
+        if (e) return e;
+    }
     if (c && type != AF_BLK_END && n > 8) {
         aa_u32 pre = c->external ? 4 : 0;
         long k = c->pack(j->raw, (long)n, j->pkmem + AF_BLKHEAD + pre, (long)(n - 1 - pre),
@@ -144,6 +150,7 @@ static int content(struct job *j, aa_u64 *size, aa_u32 *status)
     aa_u64 off = 0;
     int e = fs->open(fs->ctx, j->full, 0, &h);
     *size = 0;
+    j->prog.file_done = 0; j->prog.file_size = j->info.size;
     if (e) { *status = AF_ST_UNREADABLE; return e == AA_E_ABORT || e == AA_E_MEMORY ? e : AA_OK; }
     for (;;) {
         aa_u32 left;
@@ -164,6 +171,7 @@ static int content(struct job *j, aa_u64 *size, aa_u32 *status)
         j->used += AF_RECHEAD + AF_DATAFIX + (aa_u32)n;
         off += (aa_u32)n;
         j->res->bytes += (aa_u32)n;
+        j->prog.file_done = off;
         if ((e = poll(j)) != AA_OK) break;
     }
     fs->close(fs->ctx, h);
@@ -251,6 +259,7 @@ static int walk(struct job *j)
         int d = j->depth - 1;
         aa_u32 pl = j->plen[d], nl;
         j->rel[pl] = 0;
+        j->prog.file_done = j->prog.file_size = 0;
         r = fs->dir_next(fs->ctx, j->dirs[d], j->name, &j->info);
         if (r <= 0) {
             if (r == AA_E_ABORT || r == AA_E_MEMORY) return r;

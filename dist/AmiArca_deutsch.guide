@@ -174,8 +174,8 @@ Dasselbe in der Shell:
     XPK             das Modul, wenn unter Pack XPK steht: eintippen
                     oder mit "..." oder der Taste M aus der Liste der
                     installierten wählen
-    Level           für PowerPacker und XPK; bei Auto entscheidet
-                    das Modul
+    Level           LZ4: Fast oder Best; PowerPacker: 0 bis 4;
+                    XPK: 10 bis 100, bei Auto entscheidet das Modul
     Parts           Größe der Segmentdateien
     Exclude         Muster für Dateien, die ausgelassen werden,
                     durch Leerzeichen getrennt; "in Anführungs-
@@ -196,10 +196,17 @@ Während der Arbeit zeigt das Fenster Prozent, KB pro Sekunde,
 verstrichene und restliche Zeit, die Zahl der Probleme und die
 aktuelle Datei. Dafür zählt es vor dem Sichern die Dateien.
 
-Darunter steht die Komprimierung: wie viel gelesen wurde, was im
-Archiv daraus wurde, und die Größe in Prozent (weniger ist besser).
-Der obere Balken zeigt, wie viel geschafft ist, der untere im selben
-Maßstab die Größe des Archivs.
+Es gibt drei Zeilen, jede mit einem Balken:
+
+  1. der ganze Auftrag
+  2. die aktuelle Datei; der Balken erscheint bei Dateien über 64 KB
+     und rückt nach jedem Block von 64 KB weiter. Langsame Methoden
+     wie SQSH brauchen für einen Block einige Sekunden, so lange
+     bewegt sich nichts, auch nicht die Uhr
+  3. die Komprimierung: wie viel gelesen wurde, was im Archiv daraus
+     wurde, und die Größe in Prozent (weniger ist besser). Der Balken
+     hat denselben Maßstab wie der erste. Am Ende der Zeile steht
+     die Nummer der Segmentdatei (part)
 
 Die Liste zeigt Probleme und Ergebnisse, nicht jede Datei. Sie behält
 bis zu 20000 Zeilen, bei knappem Speicher weniger. Dann fallen die

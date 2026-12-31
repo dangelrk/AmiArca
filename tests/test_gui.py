@@ -25,6 +25,7 @@ files = {'text': b'Hello Amiga\n' * 900, 'random': rnd.randbytes(70000), 'sub/de
 for k, v in files.items():
     (S / k).parent.mkdir(parents=True, exist_ok=True); (S / k).write_bytes(v)
 big = W / 'big'; big.mkdir()
+(big / 'large').write_bytes(rnd.randbytes(700000))
 for i in range(40): (big / ('file%02d' % i)).write_bytes(rnd.randbytes(100000))
 bad = W / 'bad'
 subprocess.run([host, 'create', '--segment-size', '40k', S, bad], check=True, stdout=subprocess.DEVNULL)
@@ -32,13 +33,13 @@ p = sorted(bad.glob('*.arca'))[0]; d = bytearray(p.read_bytes()); d[20000] ^= 25
 
 def field(n, text): return ['click %d' % n, 'key-clear', 'type %s\\n' % text]
 steps = ['open', 'shot start', *field(FILES, 'DH0:src'), *field(ARCHIVE, 'DH0:arc'), *field(EXCLUDE, '*.bak "no way.txt"'),
-    'click %d' % PACK, 'click %d' % BACKUP, 'idle', 'shot backup',
+    'click %d' % LEVEL, 'click %d' % BACKUP, 'idle', 'shot backup',
     'click %d' % VERIFY, 'idle', 'shot verify', 'click %d' % LIST, 'idle', 'shot list',
     *field(FILES, 'DH0:back'), 'click %d' % RESTORE, 'button 1', 'idle',
     'type r', 'button 1', 'wait 50', 'shot ask', 'button 3', 'idle', 'shot kept',       # keep all
     'click %d' % RESTORE, 'button 2', 'idle', 'shot cancelled',
     *field(ARCHIVE, 'DH0:bad'), 'type v', 'idle', 'shot damaged',
-    *field(FILES, 'DH0:big'), *field(ARCHIVE, 'DH0:cut'), 'type b', 'wait 500', 'shot running', 'click %d' % STOP, 'idle', 'shot stopped']
+    *field(FILES, 'DH0:big'), *field(ARCHIVE, 'DH0:cut'), 'type s', 'type s', 'type s', 'type b', 'wait 1300', 'shot running', 'click %d' % STOP, 'idle', 'shot stopped']
 LIBS = pathlib.Path(os.environ.get('AA_LIBS') or '/nonexistent')
 xpk = (LIBS / 'compressors/xpkNUKE.library').exists()
 if os.environ.get('AA_LIBS'):
@@ -74,6 +75,7 @@ subprocess.run([host, 'extract', W / 'arc', x], check=True, stdout=subprocess.DE
 assert tree(x) == want
 log = (W / 'AmiArca.log').read_text('latin1')
 assert all(t in log for t in ('BACKUP, result 0', 'VERIFY, result 10', 'result 20', 'MISSING: random') + (('KB per second',) if machine == 'a500' else ())), log       # an A1200 is done too soon
+assert 'compression: lz4 best' in log, log
 assert not xpk or 'compression: xpk NUKE' in log, log
 assert not list((W / 'cut').glob('*.arca')), 'a stopped backup must leave nothing behind'
 print('test_gui (%s): ok, screenshots in %s' % (machine, W))

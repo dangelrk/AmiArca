@@ -35,15 +35,18 @@ enum { G_FILES = 1, G_FILES_ASL, G_ARCHIVE, G_ARCHIVE_ASL, G_PACK, G_MODULE, G_L
        G_EXCLUDE, G_EXISTING, G_CHECK, G_BACKUP, G_RESTORE, G_VERIFY, G_LIST, G_STOP, G_LOG, G_MODULE_LIST, G_COUNT };
 enum { M_ABOUT = 1, M_SAVE, M_QUIT, M_DAMAGED, M_FORCEREAD, M_SHORT, M_CONFIG, M_LOG };
 
-static STRPTR packs[] = { (STRPTR)"LZ4 fast", (STRPTR)"LZ4 best", (STRPTR)"Store", (STRPTR)"PowerPacker", (STRPTR)"XPK", 0 };
-static const char *const packarg[] = { "FAST", "BEST", "STORE", "PP" };
+enum { P_LZ4, P_STORE, P_PP, P_XPK, P_COUNT };
+static STRPTR packs[] = { (STRPTR)"LZ4", (STRPTR)"Store", (STRPTR)"PowerPacker", (STRPTR)"XPK", 0 };
 static STRPTR sizes[] = { (STRPTR)"100 MB", (STRPTR)"10 MB", (STRPTR)"650 MB (CD)", (STRPTR)"880 KB disk",
                           (STRPTR)"1440 KB disk", (STRPTR)"720 KB disk", 0 };
 static const char *const sizearg[] = { "100m", "10m", "650m", "dd", "1440", "720" };
 static STRPTR nolevel[] = { (STRPTR)"-", 0 };
+static STRPTR lz4levels[] = { (STRPTR)"Fast", (STRPTR)"Best", 0 };
 static STRPTR pplevels[] = { (STRPTR)"0", (STRPTR)"1", (STRPTR)"2", (STRPTR)"3", (STRPTR)"4", 0 };
 static STRPTR xpklevels[] = { (STRPTR)"Auto", (STRPTR)"10", (STRPTR)"20", (STRPTR)"30", (STRPTR)"40", (STRPTR)"50",
                               (STRPTR)"60", (STRPTR)"70", (STRPTR)"80", (STRPTR)"90", (STRPTR)"100", 0 };
+static STRPTR *const levels[P_COUNT] = { lz4levels, nolevel, pplevels, xpklevels };
+static int levelsel[P_COUNT] = { 0, 0, 2, 0 };     /* each method keeps its own */
 static STRPTR exists[] = { (STRPTR)"Ask", (STRPTR)"Replace", (STRPTR)"Keep", 0 };
 static const int existarg[] = { AA_OVER_ASK, AA_OVER_REPLACE, AA_OVER_SKIP };
 
@@ -74,11 +77,13 @@ static struct TextFont *font;
 static struct List lines;               /* shown in the list view */
 static struct List fresh;               /* not yet handed over */
 static ULONG nlines, dropped, jobline; /* jobline: lines since the job began */
-static int busy, stop, quit, packsel, sizesel, existsel, ppsel = 2, xpksel;
+static int busy, stop, quit, packsel, sizesel, existsel;
 static int cols, rows;                  /* of the list view, in characters */
-/* bars and status lines. Both bars have the same scale: data done, and what is left of it in the archive */
-static int bx, by[2], bw, bh, sx, sy, sw;
-static LONG barnow[2], tick;
+/* three status lines, each with a bar below. B_ALL and B_SIZE have the same scale: data
+ * done, and what became of it in the archive */
+enum { B_ALL, B_FILE, B_SIZE, B_COUNT };
+static int bx, by[B_COUNT], bw, bh, sx, sy[B_COUNT], sw;
+static LONG barnow[B_COUNT], tick;
 static char cur[256];                   /* unfinished line of messages */
 static int ncur;
 
@@ -126,21 +131,21 @@ static void g_text(const char *s)
         cur[ncur++] = *s;
     }
 }
-static void status_at(const char *s, int sy)
+static void status_at(const char *s, int line)
 {
+    int y = sy[line];
     struct RastPort *rp = win->RPort;
     long n = (long)strlen(s), max = sw / font->tf_XSize;
     if (n > max) { s += n - max; n = max; }     /* the end of a path says more */
     SetFont(rp, font);
     SetAPen(rp, dri->dri_Pens[TEXTPEN]); SetBPen(rp, dri->dri_Pens[BACKGROUNDPEN]); SetDrMd(rp, JAM2);
-    Move(rp, sx, sy + font->tf_Baseline);
+    Move(rp, sx, y + font->tf_Baseline);
     Text(rp, (STRPTR)s, n);
     if (n < max) {
         SetAPen(rp, dri->dri_Pens[BACKGROUNDPEN]);
-        RectFill(rp, sx + n * font->tf_XSize, sy, sx + sw - 1, sy + font->tf_YSize - 1);
+        RectFill(rp, sx + n * font->tf_XSize, y, sx + sw - 1, y + font->tf_YSize - 1);
     }
 }
-static void status(const char *s) { status_at(s, sy); status_at("", sy + font->tf_YSize + 1); }
 static void bar(int i, LONG w)
 {
     struct RastPort *rp = win->RPort;
@@ -157,6 +162,7 @@ static void bar(int i, LONG w)
     barnow[i] = w;
 }
 
+static void status(const char *s) { status_at(s, B_ALL); status_at("", B_FILE); bar(B_FILE, 0); }
 /* part of the bar for part of all; the numbers may be larger than 32 bits */
 static LONG share(aa_u64 part, aa_u64 all)
 {
@@ -267,33 +273,45 @@ static void g_progress(const struct aa_progress *p, const struct job_stat *k)
     char b[200];
     aa_u64 total = k->total;
     int t = now();
-    long n;
+    long n, k2;
     const char *name;
     static const char *last;
-    if (t >= tick && t - tick < 25 && k->what == last) return;
+    if (t >= tick && t - tick < 25 && k->what == last && !p->slow) return;
     tick = t; last = k->what;
     if (total) {
         aa_u64 done = p->bytes > total ? total : p->bytes;
         ULONG pc = job_percent(done, total);
-        bar(0, share(done, total));
-        bar(1, share(k->packed, total));
+        if (pc == 100 && done < total) pc = 99;
+        bar(B_ALL, share(done, total));
+        bar(B_SIZE, share(k->packed, total));
         format(b, "%s %lu%%: %lu of %lu KB", k->what, pc, (ULONG)(p->bytes >> 10), (ULONG)(k->total >> 10));
     } else {
-        bar(0, 0);
+        bar(B_ALL, 0);
         format(b, "%s: %lu entries, %lu KB", k->what, p->entries, (ULONG)(p->bytes >> 10));
     }
     if (k->rate) format(b + strlen(b), ", %lu KB/s", k->rate);
     format(b + strlen(b), ", %lu:%02lu", k->secs / 60, k->secs % 60);
     if (k->left && k->secs > 2) format(b + strlen(b), ", %lu:%02lu left", k->left / 60, k->left % 60);
     if (k->problems) format(b + strlen(b), ", %lu PROBLEMS", k->problems);
-    status_at(b, sy);
+    status_at(b, B_ALL);
     n = sw / font->tf_XSize;
+    if (n > 150) n = 150;
     name = p->path ? name_text(p->path) : "";
-    if ((long)strlen(name) > n) name += strlen(name) - n;
-    status_at(name, sy + font->tf_YSize + 1);
+    *b = 0;
+    if (p->file_size > 65536) {         /* smaller ones are done in one step */
+        format(b, " (%lu of %lu KB)", (ULONG)(p->file_done >> 10), (ULONG)(p->file_size >> 10));
+        bar(B_FILE, share(p->file_done, p->file_size));
+    } else bar(B_FILE, 0);
+    n -= (long)strlen(b);
+    k2 = (long)strlen(name);
+    if (k2 > n) { name += k2 - n; k2 = n; }     /* the end of a path says more */
+    memmove(b + k2, b, strlen(b) + 1);
+    memcpy(b, name, (size_t)k2);
+    status_at(b, B_FILE);
     if (k->raw) {
         format(b, "Compression: %lu KB -> %lu KB, %lu%%", (ULONG)(k->raw >> 10), (ULONG)(k->packed >> 10), job_percent(k->packed, k->raw));
-        status_at(b, sy + 2 * (font->tf_YSize + 1));
+        if (p->segment) format(b + strlen(b), p->segment <= k->parts ? ", part %lu of %lu" : ", part %lu", p->segment, k->parts);
+        status_at(b, B_SIZE);
     }
 }
 static const struct ui window_ui = { g_text, g_progress, g_stopped, 1, 1, g_replace, g_segment, g_names, g_confirm };
@@ -305,15 +323,15 @@ static void enable(void)
         int off = busy;
         if (i == G_LOG) continue;
         if (i == G_STOP) off = !busy;
-        if ((i == G_MODULE || i == G_MODULE_LIST) && packsel != 4) off = 1;
-        if (i == G_LEVEL && packsel < 3) off = 1;
+        if ((i == G_MODULE || i == G_MODULE_LIST) && packsel != P_XPK) off = 1;
+        if (i == G_LEVEL && packsel == P_STORE) off = 1;
         if (((gad[i]->Flags & GFLG_DISABLED) != 0) != off) GT_SetGadgetAttrs(gad[i], win, 0, GA_Disabled, (ULONG)off, TAG_END);
     }
 }
 static void pack_changed(void)
 {
-    GT_SetGadgetAttrs(gad[G_LEVEL], win, 0, GTCY_Labels, (ULONG)(packsel == 4 ? xpklevels : packsel == 3 ? pplevels : nolevel),
-        GTCY_Active, (ULONG)(packsel == 4 ? xpksel : packsel == 3 ? ppsel : 0), TAG_END);
+    GT_SetGadgetAttrs(gad[G_LEVEL], win, 0, GTCY_Labels, (ULONG)levels[packsel],
+        GTCY_Active, (ULONG)levelsel[packsel], TAG_END);
     enable();
 }
 static int option(int id)
@@ -350,16 +368,17 @@ static int backup(void)
 {
     struct aa_backup_opt o;
     static char module[8];
-    const char *pack = packsel == 4 ? field(G_MODULE) : packarg[packsel];
-    LONG level = packsel == 4 ? xpksel * 10 : ppsel;
+    int sel = levelsel[packsel];
+    const char *pack = packsel == P_XPK ? field(G_MODULE) : packsel == P_PP ? "PP" : packsel == P_STORE ? "STORE" : sel ? "BEST" : "FAST";
+    LONG level = packsel == P_XPK ? sel * 10 : sel;
     memset(&o, 0, sizeof o);
     o.segsize = job_size(sizearg[sizesel]);
     o.blocksize = 65536;
     o.save_config = option(M_CONFIG); o.name83 = option(M_SHORT);
     o.no_verify = !(gad[G_CHECK]->Flags & GFLG_SELECTED);
     afs->forceread = option(M_FORCEREAD);
-    if (packsel == 4 && strlen(pack) != 4) return complain("please choose an XPK module");
-    if (job_pack(&o, pack, packsel == 3 || (packsel == 4 && level) ? &level : 0, module)) return RC_FAIL;
+    if (packsel == P_XPK && strlen(pack) != 4) return complain("please choose an XPK module");
+    if (job_pack(&o, pack, packsel == P_PP || (packsel == P_XPK && level) ? &level : 0, module)) return RC_FAIL;
     return job_backup(field(G_FILES), field(G_ARCHIVE), &o, patterns(), 0);
 }
 static int restore(void)
@@ -431,8 +450,8 @@ static void start(int what)
     busy = 1; stop = 0; tick = -10000;
     ClearMenuStrip(win);
     enable();
-    bar(0, 0); bar(1, 0);
-    status("Working..."); status_at("", sy + 2 * (font->tf_YSize + 1));
+    bar(B_ALL, 0); bar(B_SIZE, 0);
+    status("Working..."); status_at("", B_SIZE);
     if (job_begin(&window_ui)) {
         if (what == G_BACKUP) rc = backup();
         else if (what == G_RESTORE) rc = restore();
@@ -453,7 +472,7 @@ static void start(int what)
     if (rc && job_problems()) { char b[60]; format(b, "%lu problems, listed above.\n", job_problems()); g_text(b); }
     show();
     if (what != G_LIST && option(M_LOG)) logfile(what, rc);
-    if (rc < RC_ERROR) bar(0, bw);
+    if (rc < RC_ERROR) bar(B_ALL, bw);
     status(rc == RC_OK ? "Finished." : rc == RC_WARN ? "Finished, but please read the messages." :
            stop ? "Stopped." : rc == RC_ERROR ? "PROBLEMS FOUND: please read the messages." : "NOT DONE: please read the messages.");
     if (rc >= RC_ERROR && !stop) DisplayBeep(scr);
@@ -600,7 +619,8 @@ static int layout(void)                 /* 0 = does not fit with this font, -1 =
     int left = scr->WBorLeft + 4, top = scr->WBorTop + scr->Font->ta_YSize + 3, w = 76 * cw, y = top;
     int lab = left + 9 * cw, more, wh, i;
     struct Gadget *g;
-    more = scr->Height - top - 5 * step - (3 * ch + 4) - 19 - scr->WBorBottom - 6;
+    bh = scr->Height < 256 ? 4 : 6;
+    more = scr->Height - top - 5 * step - (3 * ch + 3 * bh + 15) - scr->WBorBottom - 6;
     rows = more / ch;
     if (rows > 16) rows = 16;
     if (rows < 5 || w + left + scr->WBorRight + 4 > scr->Width) return 0;
@@ -612,7 +632,7 @@ static int layout(void)                 /* 0 = does not fit with this font, -1 =
     g = make(g, CYCLE_KIND, G_PACK, lab, y, 15 * cw, h, "Pac_k", GTCY_Labels, (ULONG)packs, TAG_IGNORE, 0);
     g = make(g, STRING_KIND, G_MODULE, left + 29 * cw, y, 13 * cw / 2, h, "XPK", GTST_MaxChars, 4, GA_Disabled, 1);
     g = make(g, BUTTON_KIND, G_MODULE_LIST, left + 71 * cw / 2, y, 4 * cw, h, "...", GA_Disabled, 1, TAG_IGNORE, 0);
-    g = make(g, CYCLE_KIND, G_LEVEL, left + 93 * cw / 2, y, 7 * cw, h, "Level", GTCY_Labels, (ULONG)nolevel, GA_Disabled, 1);
+    g = make(g, CYCLE_KIND, G_LEVEL, left + 93 * cw / 2, y, 7 * cw, h, "Level", GTCY_Labels, (ULONG)lz4levels, TAG_IGNORE, 0);
     g = make(g, CYCLE_KIND, G_SEGSIZE, left + w - 15 * cw, y, 15 * cw, h, "Part_s", GTCY_Labels, (ULONG)sizes, TAG_IGNORE, 0);
     y += step;
     g = make(g, STRING_KIND, G_EXCLUDE, lab, y, 24 * cw, h, "E_xclude", GTST_MaxChars, 255, TAG_IGNORE, 0);
@@ -630,10 +650,12 @@ static int layout(void)                 /* 0 = does not fit with this font, -1 =
     if (!g) return -1;
     cols = (w - 16 - 12) / cw;
     y += rows * ch + 4 + 2;
-    sx = left; sy = y; sw = w;
-    y += 3 * ch + 4;
-    bx = left + 2; by[0] = y + 1; by[1] = y + 10; bw = w - 4; bh = 6;
-    y += 17;
+    sx = left; sw = w; bx = left + 2; bw = w - 4;
+    for (i = 0; i < B_COUNT; i++) {
+        sy[i] = y; y += ch + 1;
+        by[i] = y + 1; y += bh + 2 + 2;
+    }
+    y -= 2;
     wh = y + 2 + scr->WBorBottom;
     win = OpenWindowTags(0, WA_Left, (ULONG)((scr->Width - (left + w + 4 + scr->WBorRight)) / 2), WA_Top, (ULONG)((scr->Height - wh) / 2),
         WA_Width, (ULONG)(left + w + 4 + scr->WBorRight), WA_Height, (ULONG)wh,
@@ -658,7 +680,7 @@ static void gadget(int id, UWORD code)
             GT_SetGadgetAttrs(gad[id - 1], win, 0, GTST_String, (ULONG)p, TAG_END);
         break;
     case G_PACK: packsel = code; pack_changed(); break;
-    case G_LEVEL: if (packsel == 4) xpksel = code; else ppsel = code; break;
+    case G_LEVEL: levelsel[packsel] = code; break;
     case G_MODULE_LIST: choose_module(); break;
     case G_SEGSIZE: sizesel = code; break;
     case G_EXISTING: existsel = code; break;
@@ -672,8 +694,8 @@ static void key(int c)
     const char *k = c ? strchr(keys, c | 32) : 0;
     if (k && *k) { if (k - keys < 3) ActivateGadget(gad[ids[k - keys]], win, 0); else start(ids[k - keys]); return; }
     switch (c | 32) {
-    case 'k': packsel = packsel == 4 ? 0 : packsel + 1; GT_SetGadgetAttrs(gad[G_PACK], win, 0, GTCY_Active, (ULONG)packsel, TAG_END); pack_changed(); break;
-    case 'm': if (packsel == 4) choose_module(); break;
+    case 'k': packsel = packsel == P_COUNT - 1 ? 0 : packsel + 1; GT_SetGadgetAttrs(gad[G_PACK], win, 0, GTCY_Active, (ULONG)packsel, TAG_END); pack_changed(); break;
+    case 'm': if (packsel == P_XPK) choose_module(); break;
     case 's': sizesel = sizesel == 5 ? 0 : sizesel + 1; GT_SetGadgetAttrs(gad[G_SEGSIZE], win, 0, GTCY_Active, (ULONG)sizesel, TAG_END); break;
     case 'e': existsel = existsel == 2 ? 0 : existsel + 1; GT_SetGadgetAttrs(gad[G_EXISTING], win, 0, GTCY_Active, (ULONG)existsel, TAG_END); break;
     case 't': GT_SetGadgetAttrs(gad[G_CHECK], win, 0, GTCB_Checked, (ULONG)!(gad[G_CHECK]->Flags & GFLG_SELECTED), TAG_END); break;
@@ -723,7 +745,7 @@ int main(int argc, char **argv)
         }
         if (win) {
             GT_RefreshWindow(win, 0);
-            for (e = 0; e < 2; e++) DrawBevelBox(win->RPort, bx - 2, by[e] - 1, bw + 4, bh + 2, GT_VisualInfo, (ULONG)vi, GTBB_Recessed, 1, TAG_END);
+            for (e = 0; e < B_COUNT; e++) DrawBevelBox(win->RPort, bx - 2, by[e] - 1, bw + 4, bh + 2, GT_VisualInfo, (ULONG)vi, GTBB_Recessed, 1, TAG_END);
             SetMenuStrip(win, menu);
             me->pr_WindowPtr = win;     /* "Please insert volume" appears here */
             status("Files: drawer to save or to restore to. Archive: drawer of the backup.");

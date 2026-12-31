@@ -128,6 +128,8 @@ struct aa_progress {
     aa_u64 bytes;           /* raw data processed */
     aa_u32 entries, segment;
     aa_u64 packed, packed_of;   /* backup: archive so far, and the raw data in it; else 0 */
+    aa_u64 file_done, file_size;        /* of the file path */
+    int    slow;                /* a block is packed next, that may take seconds: show this now */
 };
 
 struct aa_env {

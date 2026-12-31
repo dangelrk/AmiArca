@@ -32,7 +32,7 @@ the appendix.
 | E25 | The window counts the files before a backup | client wants progress and speed. Counting only reads folders and makes real percentages possible |
 | E26 | The log file is written when a job is done | it may be inside of what is being saved and would change while being read |
 | E27 | The checksum file is called `backup.sum`, no longer `backup.info`; the program never creates a `.info` that is not an icon | client. The Workbench hides `.info` files: after moving an archive the file stayed behind unseen and blocked the next backup |
-| E28 | The two LZ4 levels are called fast and best | client; the usual words. Archives store a number, so older ones show the new name too |
+| E28 | The two LZ4 levels are called fast and best; in the window they are levels of the method LZ4 | client; the usual words. Archives store a number, so older ones show the new name too |
 
 ## Appendix: compression measurements
 
@@ -153,9 +153,21 @@ each other already.
 Reported by the client on 2026-12-31 from the window of version 0.1. System partition
 to another partition: 3941 files, 347 drawers, 75209538 bytes, one segment. Whole run with
 reading and writing, so slower than the computing times above. Source on `aca1234.device`
-(accelerator), target on `scsi.device` (IDE on the mainboard). The time for testing is taken from the dates of the files.
+(accelerator), target on `scsi.device` (IDE on the mainboard). Times from the log file: saving and testing together.
 
-| Level | Archive | Size | Saving | Testing |
-|---|---|---|---|---|
-| fast | 47249659 | 62.8 % | 175 KB/s, about 7 min | about 420 KB/s, 2:54 |
-| best | 41822426 | 55.6 % | 59 KB/s, about 21 min (calculated) | about 440 KB/s, 2:48 |
+| Level | Archive | Size | Saving | Testing | Together |
+|---|---|---|---|---|---|
+| fast | 47249659 | 62.8 % | about 175 KB/s | 418 KB/s | 10:39 |
+| best | 41822426 | 55.6 % | 59 KB/s | 434 KB/s | 23:30 |
+
+The same machine and drives, only `C:` (168 files, 5588235 bytes, nearly all of them programs).
+Saving is calculated from the total time and the speed of testing.
+
+| Method | Archive | Size | Saving | Testing | Together |
+|---|---|---|---|---|---|
+| LZ4 fast | 3899464 | 69.8 % | about 175 KB/s | 397 KB/s | 0:45 |
+| LZ4 best | 3576153 | 64.0 % | about 55 KB/s | 404 KB/s | 1:53 |
+| XPK NUKE, level Auto | 3258307 | 58.3 % | about 51 KB/s | 403 KB/s | 2:00 |
+| PowerPacker, level 4 | 3442571 | 61.6 % | about 9 KB/s | 345 KB/s | 10:07 |
+| XPK SQSH, level Auto | 3414052 | 61.1 % | about 9 KB/s | 296 KB/s | 10:44 |
+| XPK RAKE, level Auto | 3285253 | 58.8 % | about 82 KB/s | 408 KB/s | 1:20 |

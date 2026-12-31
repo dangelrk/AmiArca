@@ -17,6 +17,7 @@ struct job_stat {
     ULONG secs, rate, left;             /* since what began; KB per second; seconds to go, 0 = unknown */
     ULONG problems;                     /* reported so far */
     aa_u64 raw, packed;                 /* compression: raw KB became packed KB; 0 = unknown */
+    ULONG parts;                        /* segments of the archive, 0 = not known yet */
 };
 
 struct ui {
@@ -39,7 +40,7 @@ extern int job_quiet;                   /* no hint about exclusion rules */
 /* before and after every job; 0 = not enough memory */
 int  job_begin(const struct ui *u);
 void job_end(void);
-ULONG job_percent(aa_u64 part, aa_u64 all);
+ULONG job_percent(aa_u64 part, aa_u64 all);     /* rounded */
 ULONG job_problems(void);               /* in the last job */
 ULONG job_memory(int now);              /* bytes used by the core: at most, or now */
 
