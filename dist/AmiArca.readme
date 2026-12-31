@@ -32,7 +32,8 @@ Requirements
 
 Installation
 ------------
-Copy the drawer AmiArca to any place and read AmiArca.guide.
+Copy the drawer AmiArca to any place and read AmiArca.guide
+(AmiArca_deutsch.guide in German).
 
 Status
 ------
@@ -49,10 +50,13 @@ Teildateien, prueft es und stellt es wieder her. Schutzbits, Kommentare,
 Datum und leere Schubladen bleiben erhalten. Die Archive lassen sich auch
 am PC lesen und schreiben. Es gibt ein Programm mit Fenster (AmiArca) und
 eines fuer die Shell (AmiArcaCLI). Laeuft ab OS 2.04 und 68000 mit 1 MB.
-Oberflaeche und Anleitung sind englisch. Bisher nur in Emulatoren getestet.
+Die Programme sind englisch, die Anleitung gibt es deutsch und englisch.
+Bisher nur in Emulatoren getestet.
 
 License
 -------
 GNU General Public License, version 3 or later. No warranty of any kind, use
-at your own risk. The source code is in the drawer Source.
+at your own risk.
+Source code, also of the program for the PC:
+https://github.com/dangelrk/AmiArca
 Keine Gewaehrleistung, Benutzung auf eigene Gefahr.

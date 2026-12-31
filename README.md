@@ -35,6 +35,8 @@ without `create`.
 | Document | Contents |
 |---|---|
 | [dist/AmiArca.guide](dist/AmiArca.guide) | manual for the Amiga (AmigaGuide) |
+| [dist/AmiArca_deutsch.guide](dist/AmiArca_deutsch.guide) | the same in German |
+| [website](website/README.md) | draft of the web page, not published |
 | [docs/archive-format.md](docs/archive-format.md) | archive format, version 1 |
 | [docs/architecture.md](docs/architecture.md) | structure of the program, rules for the Amiga part |
 | [docs/building.md](docs/building.md) | building and testing |

@@ -1,6 +1,7 @@
 # AmiArca on the Amiga
 
-The manual for users is [dist/AmiArca.guide](../dist/AmiArca.guide) (AmigaGuide).
+The manual for users is [dist/AmiArca.guide](../dist/AmiArca.guide) (AmigaGuide), in German
+[dist/AmiArca_deutsch.guide](../dist/AmiArca_deutsch.guide). Keep both in step.
 
 There are two programs with the same core: `AmiArca` has a window, `AmiArcaCLI` is for
 the Shell and needs neither `icon.library` nor `workbench.library`. Both run on every
@@ -64,7 +65,7 @@ as the file requester. Without it only the log file is missing.
 | `PACK NUKE [LEVEL 1-100]` | any XPK module by its four letters; needs xpkmaster.library |
 | `SEGSIZE` | bytes, `k`, `m`, or `dd` (880 KB disk), `720`, `1440` (PC disks); default `100m` |
 | `BLOCKSIZE 16`, `32`, `64` | KB; smaller saves memory, default 64 |
-| `EXCLUDE pattern ...` | leave out; like a simple `.gitignore`: `*`, `?`, `/`, `!`, no `**` or `[a-z]` |
+| `EXCLUDE pattern ...` | leave out; like a simple `.gitignore`: `*`, `?`, `/`, `!`, no `**` or `[a-z]`. In the Shell `*` is the escape character inside quotes: write `EXCLUDE *.bak` or `EXCLUDE "My file**"` |
 | `CONFIG file` | exclusion file instead of `amiarca.cfg` in the source |
 | `INCLUDECONFIG` | also save `amiarca.cfg` |
 | `SHORTNAMES` | segments named `ARCA0001.ACA` |

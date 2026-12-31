@@ -110,7 +110,9 @@ program, delete the drawer.
     AmiArca.020        the same two for the 68020 and better,
     AmiArcaCLI.020     a little faster
     AmiArca.guide      this text
+    AmiArca_deutsch.guide  the same in German
     Make-Bootdisk      makes a @{"boot disk" link Boot}
+    AmiArca-Boot.adf   a ready one without AmigaOS
 
 To use the 68020 versions, rename them to AmiArca and AmiArcaCLI.
 Copy AmiArcaCLI to C: if you want to call it from everywhere.
@@ -340,6 +342,11 @@ is saved. One pattern per line:
 
 Not supported: ** and [a-z].
 
+In the Shell, * inside quotes is a special character and must be
+doubled there:
+
+    EXCLUDE *.bak "My text**"
+
 amiarca.cfg itself is not saved, unless you choose INCLUDECONFIG.
 
 @endnode
@@ -455,8 +462,8 @@ archives:
     amiarca extract Backup Target
     amiarca create Folder Backup
 
-It is part of the source code and is built with "make host". So far it
-has been tested on macOS only.
+It is part of the source code (https://github.com/dangelrk/AmiArca) and
+is built with "make host". So far it has been tested on macOS only.
 
 A PC cannot store protection bits and comments. "--metadata FILE"
 writes them to a text file.
@@ -475,6 +482,9 @@ rest and lists what is missing or damaged by name:
 
     DAMAGED, not restored: Texts/Letter
     MISSING: Pictures/Boat.iff
+
+If the end of the archive is missing too, this list is incomplete, and
+you are told so.
 
 With KEEPDAMAGED, the readable parts of a damaged file are kept as
 NAME.damaged. The file name is never used for incomplete contents.
@@ -575,6 +585,8 @@ option) any later version. See the file LICENSE.
 This program is distributed in the hope that it will be useful, but
 @{b}WITHOUT ANY WARRANTY@{ub}; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+Source code: https://github.com/dangelrk/AmiArca
 
 Developed with the help of Claude, an AI assistant by Anthropic.
 
