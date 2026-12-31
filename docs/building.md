@@ -9,23 +9,31 @@ make host        # bin/host/amiarca and bin/host/amiarca-extract
 make host-test   # tests of the command line program with real files
 ```
 
-Without the Amiga compiler, run `make xtest host-test build/test_core` and then
-`build/test_core`. `make test` also compiles the core for the 68000.
+Without the Amiga compiler, run `make pc-test`. `make test` also compiles the core for
+the 68000.
 
-If the sanitizers are not available: `make SAN= host-test`.
+If the sanitizers are not available: `make SAN= pc-test`.
 
-## Windows (untested)
+## Windows
 
-The code has Windows branches but has never been compiled there. With MinGW-w64
-from the project folder:
+Tested on Windows 11 with MinGW-w64 GCC 15.1. In the Git Bash, with the `bin` folder of
+MinGW in the `PATH`; the tests also need Python 3.9 or newer:
+
+```sh
+mingw32-make host      # bin/host/amiarca.exe and bin/host/amiarca-extract.exe
+mingw32-make pc-test   # all tests that need no Amiga compiler
+```
+
+Without `make`, from the project folder:
 
 ```sh
 gcc -std=gnu99 -O2 -Iinclude -Isrc/core -o amiarca.exe src/host/*.c src/core/*.c -lshell32
 gcc -std=gnu99 -O2 -DAA_EXTRACT_ONLY -Iinclude -Isrc/core -o amiarca-extract.exe src/host/*.c src/core/*.c -lshell32
 ```
 
-`tests/test_host.py` creates symbolic links and names that Windows does not
-allow, so it only runs on macOS and Linux.
+The programs only need DLLs that belong to Windows. MinGW has no sanitizers, so the
+tests run without them. `tests/test_wincon.py` answers questions in a real console; it needs
+Windows 10 1809 or newer.
 
 ## Amiga
 
@@ -59,7 +67,7 @@ test_amifs SmartFilesystem 53465300  ; on uaehf.device unit 1
 `AA_LIBS=FOLDER make emu-gui` also tests the file requester; the folder holds
 `asl.library`, `icon.library` and `workbench.library` of your system.
 
-Linux and Windows builds are untested so far.
+Linux builds are untested so far.
 
 A test may hang now and then (about once in 1000 program starts) while files are written
 to a folder of the host. This is the folder emulation of FS-UAE: its file system thread is idle

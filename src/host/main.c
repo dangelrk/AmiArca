@@ -20,9 +20,6 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
-#include <io.h>
-#define isatty _isatty
-#define fileno _fileno
 #else
 #include <unistd.h>
 #endif
@@ -50,7 +47,15 @@ static FILE *report;
 static time_t shown;
 static int utf8names = 1;                       /* 0: path is surely ISO-8859-1 */
 
-static void on_signal(int s) { (void)s; stop = 1; }
+static void on_signal(int s)
+{
+#ifdef _WIN32       /* there a signal resets its handler */
+    signal(s, on_signal);
+#else
+    (void)s;
+#endif
+    stop = 1;
+}
 
 /* ---- output ----------------------------------------------------------------- */
 /* Archive names come from strangers: nothing may reach the terminal that it
@@ -160,6 +165,27 @@ static int poll(void *c, const struct aa_progress *p)
 
 static int read_line(char *b, size_t cap)
 {
+#ifdef _WIN32       /* fgets would deliver the code page of the console, not UTF-8 */
+    HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode, n = 0;
+    if (GetConsoleMode(h, &mode)) {
+        wchar_t w[AA_FULLPATH], *s = w;
+        BOOL ok;
+        SetLastError(0);
+        ok = ReadConsoleW(h, w, AA_FULLPATH - 1, &n, 0);
+        if (!ok || !n || GetLastError() == ERROR_OPERATION_ABORTED) {   /* Ctrl+C; its handler may come later */
+            stop = 1;
+            return 0;
+        }
+        w[n] = 0;
+        if (w[0] == 26) return 0;                                       /* Ctrl+Z */
+        w[wcscspn(w, L"\r\n")] = 0;
+        n = (DWORD)wcslen(w);
+        if (n > 1 && w[0] == '"' && w[n - 1] == '"') { w[n - 1] = 0; s = w + 1; }   /* pasted from the Explorer */
+        if (!WideCharToMultiByte(CP_UTF8, 0, s, -1, b, (int)cap, 0, 0)) *b = 0;
+        return 1;
+    }
+#endif
     if (!fgets(b, (int)cap, stdin)) return 0;
     b[strcspn(b, "\r\n")] = 0;
     return 1;
@@ -421,10 +447,14 @@ static size_t characters(const char *s)
 static int checking_join(void *c, char *out, long cap, const char *base, const char *rel, int enc)
 {
     const char *n = strrchr(rel, '/');
+    int e, map = hfs.windows_names;
     n = n ? n + 1 : rel;
     if (base == source && (utf8_not_latin1(n) || characters(n) > 106) && strange++ < 20)
         say("name does not fit the Amiga", rel);
-    return real_join(c, out, cap, base, rel, enc);
+    if (base == source) hfs.windows_names = 0;      /* these names exist as they are */
+    e = real_join(c, out, cap, base, rel, enc);
+    hfs.windows_names = map;
+    return e;
 }
 
 /* rules may be written in UTF-8 or, on the Amiga, in ISO-8859-1 */
@@ -517,7 +547,14 @@ static int run(int ac, char **av)
     memset(&x, 0, sizeof x);
     hostfs_init(&fs, &hfs);
     hfs.renamed = renamed;
+#ifdef _WIN32       /* isatty is also true for NUL */
+    {
+        DWORD m;
+        tty = GetConsoleMode(GetStdHandle(STD_ERROR_HANDLE), &m) && GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &m);
+    }
+#else
     tty = isatty(fileno(stderr)) && isatty(fileno(stdin));
+#endif
     if (!tty) asking = 0;
     if (!(pos = malloc(((size_t)ac + 1) * sizeof *pos))) return RC_FAIL;
 #define OPT(s) (!plain && !strcmp(a, s))
@@ -562,6 +599,7 @@ static int run(int ac, char **av)
 #ifdef _WIN32
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
+    signal(SIGBREAK, on_signal);        /* Ctrl+Break, closing the window */
 #else
     {                                   /* without SA_RESTART: questions end as well */
         struct sigaction sa;
@@ -612,12 +650,16 @@ end:
     return rc;
 }
 
+#ifdef _WIN32
+static UINT page;
+static void restore_page(void) { if (page) SetConsoleOutputCP(page); }
+#endif
+
 int main(int ac, char **av)
 {
 #ifdef _WIN32
     /* the program works in UTF-8 throughout */
-    int i, rc;
-    UINT page = GetConsoleOutputCP();
+    int i;
     wchar_t **w = CommandLineToArgvW(GetCommandLineW(), &ac);
     if (!w || !(av = calloc((size_t)ac + 1, sizeof *av))) return RC_FAIL;
     for (i = 0; i < ac; i++) {
@@ -625,10 +667,10 @@ int main(int ac, char **av)
         if (!(av[i] = malloc((size_t)n))) return RC_FAIL;
         WideCharToMultiByte(CP_UTF8, 0, w[i], -1, av[i], n, 0, 0);
     }
+    page = GetConsoleOutputCP();
+    atexit(restore_page);
     SetConsoleOutputCP(CP_UTF8);
-    rc = run(ac, av);
-    if (page) SetConsoleOutputCP(page);
-    return rc;
+    return run(ac, av);
 #else
     return run(ac, av);
 #endif

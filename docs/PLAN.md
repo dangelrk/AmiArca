@@ -8,7 +8,7 @@ As of 2026-12-30. Based on the [requirements](../AmiArca_Claude_Code_Anweisung.m
 |---|---|
 | 1 Specification and feasibility | done; measurement on a real A1200 still open |
 | 2 Portable core | done |
-| 3 PC tools | done on macOS; Linux and Windows not built yet |
+| 3 PC tools | done on macOS and Windows; Linux not built yet |
 | 4 Amiga CLI | done in the emulator; real hardware and Kickstart 2.04 to 3.1 open |
 | 5 Amiga GUI | done in the emulator; real hardware open |
 | 6 Compatibility and release | |
@@ -116,12 +116,14 @@ with a destroyed header, a failure at every single system call, forged archives,
 long paths, protection bits, stack use, and the exchange with an independent
 reader in Python.
 
-### Phase 3 - PC tools (done on macOS)
+### Phase 3 - PC tools (done on macOS and Windows)
 
 `amiarca` with `list`, `verify`, `extract`, `create`, and `amiarca-extract` without
 `create`. `make host-test` covers real files, damage, hostile paths, links,
-permissions and Windows names. **Linux and Windows have never been built or
-tested**; instructions are in [building.md](building.md). Until then the requirement
+permissions and Windows names. On Windows (MinGW-w64, Windows 11) it also covers
+long paths, device names, junctions, locked files and questions in a real console.
+**Linux has never been built or tested**; instructions are in [building.md](building.md).
+Until then the requirement
 "all three platforms" stays open.
 
 ### Phase 4 - Amiga CLI (done in the emulator)
@@ -151,7 +153,7 @@ A review of the whole program after phase 4 led to these fixes, all with tests: 
 cut by FFS on lookup, success reported although a part of the catalog or metadata was
 missing, archives with a damaged header and external compression, old file names lost
 when replacing failed twice; on Windows long and network paths and errors while
-listing folders (written without a Windows system, still to be tested).
+listing folders (long paths are part of `make host-test`, a network share was tested by hand).
 
 ### Phase 6 - compatibility and release
 

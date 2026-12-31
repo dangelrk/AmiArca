@@ -15,6 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <wchar.h>
+#include <wctype.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include "hostfs.h"
@@ -120,7 +122,25 @@ void utf8_compose(char *s)
 
 /* ---- system calls -------------------------------------------------------- */
 #ifdef _WIN32
-/* UTF-8 to a wide path with the long path prefix where needed */
+/* Full path without "." and "..": pass it on unchanged. Windows would otherwise cut
+ * dots and spaces at the end of names and open devices like AUX, also as "aux.c". */
+static wchar_t *verbatim(const wchar_t *a)
+{
+    int unc = a[0] == '\\' && a[1] == '\\';
+    const wchar_t *p;
+    wchar_t *b, *o;
+    if (unc ? !a[2] || wcschr(L"\\.?", a[2]) != 0 : !iswalpha(a[0]) || a[1] != ':' || a[2] != '\\') return 0;
+    for (p = a + 2; *p; p++)
+        if (p[-1] == '\\' && *p == '.' && (!p[1] || p[1] == '\\' || (p[1] == '.' && (!p[2] || p[2] == '\\')))) return 0;
+    if (!(b = malloc((wcslen(a) + 9) * sizeof *b))) return 0;
+    wcscpy(b, unc ? L"\\\\?\\UNC\\" : L"\\\\?\\");
+    o = b + wcslen(b);
+    for (p = unc ? a + 2 : a; *p; p++) if (*p != '\\' || p[1] != '\\') *o++ = *p;
+    if (o[-1] == '\\' && o[-2] != ':') o--;
+    *o = 0;
+    return b;
+}
+/* UTF-8 to a wide path with the long path prefix where possible */
 static wchar_t *wide(const char *s)
 {
     int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, 0, 0), m;
@@ -129,6 +149,7 @@ static wchar_t *wide(const char *s)
     MultiByteToWideChar(CP_UTF8, 0, s, -1, a, n);
     for (p = a; *p; p++) if (*p == '/') *p = '\\';
     if (!wcsncmp(a, L"\\\\?\\", 4)) return a;
+    if ((b = verbatim(a)) != 0) { free(a); return b; }
     /* what counts is the length of the full path, not of the given one */
     m = (int)GetFullPathNameW(a, 0, 0, 0);
     if (m < 240) return a;
@@ -406,7 +427,7 @@ static int h_dir_open(void *v, const char *path, void **h)
         char u[1024], *pat = malloc(strlen(path) + 3);
         wchar_t *w;
         if (!pat) { dir_free(d); return AA_E_MEMORY; }
-        strcpy(pat, path); strcat(pat, "/*");
+        strcpy(pat, path); strcat(pat, *path && ISSEP(path[strlen(path) - 1]) ? "*" : "/*");
         w = wide(pat); free(pat);
         x = w ? FindFirstFileW(w, &f) : INVALID_HANDLE_VALUE;
         free(w);
@@ -648,14 +669,35 @@ static int h_same(void *v, const char *a, const char *b)
     (void)v;
 #ifdef _WIN32
     {
-        wchar_t *x = wide(a), *y = wide(b), p[4096], q[4096];
-        int r = x && y && GetFullPathNameW(x, 4096, p, 0) && GetFullPathNameW(y, 4096, q, 0);
+        /* the folders themselves: names differ in case, by 8.3 aliases and junctions */
+        const char *path[2];
+        BY_HANDLE_FILE_INFORMATION i[2];
+        wchar_t *x, *y, p[4096], q[4096];
+        int k, r, known = 0;
+        DWORD np, nq;
         size_t n;
+        path[0] = a; path[1] = b;
+        for (k = 0; k < 2; k++) {
+            wchar_t *w = wide(path[k]);
+            HANDLE h = w ? CreateFileW(w, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING,
+                                       FILE_FLAG_BACKUP_SEMANTICS, 0) : INVALID_HANDLE_VALUE;
+            free(w);
+            if (h == INVALID_HANDLE_VALUE) continue;
+            if (GetFileInformationByHandle(h, &i[k]) && (i[k].nFileIndexHigh || i[k].nFileIndexLow)) known++;
+            CloseHandle(h);
+        }
+        if (known == 2) return i[0].dwVolumeSerialNumber == i[1].dwVolumeSerialNumber &&
+                               i[0].nFileIndexHigh == i[1].nFileIndexHigh && i[0].nFileIndexLow == i[1].nFileIndexLow;
+        /* file systems without such numbers */
+        x = wide(a); y = wide(b);
+        np = x ? GetFullPathNameW(x, 4096, p, 0) : 0;
+        nq = y ? GetFullPathNameW(y, 4096, q, 0) : 0;
+        r = np && nq && np < 4096 && nq < 4096;
         free(x); free(y);
         if (!r) return 0;
         n = wcslen(p); while (n > 3 && p[n - 1] == '\\') p[--n] = 0;
         n = wcslen(q); while (n > 3 && q[n - 1] == '\\') q[--n] = 0;
-        return !_wcsicmp(p, q);
+        return CompareStringOrdinal(p, -1, q, -1, TRUE) == CSTR_EQUAL;
     }
 #else
     { struct stat s, t; return !stat(a, &s) && !stat(b, &t) && s.st_dev == t.st_dev && s.st_ino == t.st_ino; }
@@ -689,6 +731,7 @@ int host_mkdirs(const char *path)
         for (s = p + 2, k = 0; *s && k < 2; s++) if (ISSEP(*s)) k++;
         if (!*s) { free(p); return AA_E_NOTFOUND; }
     }
+    else if (p[0] && p[1] == ':') s = p + 2;    /* C: is not a folder name */
 #endif
     for (; *p && !e; s++) {
         char c = *s;

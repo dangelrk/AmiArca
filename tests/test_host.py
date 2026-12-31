@@ -7,18 +7,34 @@ import os
 import pathlib
 import random
 import shutil
+import stat
 import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / 'tools'))
 import arca_spec as spec  # noqa: E402
 
+WIN = os.name == 'nt'
+
 prog, W = os.path.abspath(sys.argv[1]), pathlib.Path(sys.argv[2]).resolve()
+
+
+def rmtree(p):
+    def writable(f, q, _):      # Windows does not delete read-only files
+        os.chmod(q, stat.S_IWRITE)
+        f(q)
+    p = str(p)
+    if WIN:
+        p = '\\\\?\\' + p     # long paths
+    if os.path.exists(p):
+        shutil.rmtree(p, onerror=writable if WIN else None)
+
+
 if W.exists():
     for x in W.rglob('*'):      # a failed run may leave read-only folders
-        if x.is_dir() and not x.is_symlink():
+        if not WIN and x.is_dir() and not x.is_symlink():
             x.chmod(0o755)
-    shutil.rmtree(W)
+    rmtree(W)
 W.mkdir(parents=True)
 count = 0
 
@@ -27,7 +43,7 @@ def run(*a, rc=0, inp=''):
     global count
     count += 1
     p = subprocess.run([prog, *map(str, a)], input=inp.encode(), capture_output=True, timeout=300)
-    out = (p.stdout + p.stderr).decode('utf-8')
+    out = (p.stdout + p.stderr).decode('utf-8').replace('\r\n', '\n')
     assert p.returncode == rc, '%s: exit code %d instead of %d\n%s' % (a, p.returncode, rc, out)
     return out
 
@@ -35,14 +51,14 @@ def run(*a, rc=0, inp=''):
 def tree(d):
     r = {}
     for p in pathlib.Path(d).rglob('*'):
-        k = str(p.relative_to(d))
+        k = p.relative_to(d).as_posix()
         r[k] = os.readlink(p) if p.is_symlink() else None if p.is_dir() else p.read_bytes()
     return r
 
 
 def fresh(name):
     p = W / name
-    shutil.rmtree(p, ignore_errors=True)
+    rmtree(p)
     p.mkdir()
     return p
 
@@ -65,7 +81,7 @@ want = tree(S)
 for opts, text in ((['--store'], 'store'), ([], 'lz4 fast'), (['--fast'], 'lz4 fast'), (['--thorough'], 'lz4 thorough')):
     for seg in ('50000', '840k', 'dd'):
         A, R = fresh('a'), W / 'r'
-        shutil.rmtree(R, ignore_errors=True)
+        rmtree(R)
         assert 'verified' in run('create', *opts, '--segment-size', seg, S, A)
         segs = sorted(A.glob('*.arca'))
         assert all(p.stat().st_size <= 860160 for p in segs)
@@ -91,7 +107,7 @@ segs[0].unlink()
 R = fresh('r')
 out = run('extract', '--report', W / 'report.txt', segs[3], R, rc=10)
 got = tree(R)
-assert 'segment 1 is missing' in out and 'MISSING' in out and 'MISSING' in (W / 'report.txt').read_text()
+assert 'segment 1 is missing' in out and 'MISSING' in out and 'MISSING' in (W / 'report.txt').read_text('utf-8')
 assert len(got) > 10 and all(want[k] == v for k, v in got.items())
 gone = [k for k in want if k not in got]
 assert gone and all(k in out for k in gone)
@@ -132,7 +148,7 @@ run('extract', A, R, 'Grüße/')
 assert tree(R) == {'Grüße': None, 'Grüße/x': b'1'}
 R = fresh('r')
 assert 'soft link not created: z' in run('extract', '--metadata', W / 'meta.tsv', A, R, rc=5)
-assert tree(R)['y'] == b'2' and 'z' not in tree(R) and tree(R)['back\\slash'] == b'7'
+assert tree(R)['y'] == b'2' and 'z' not in tree(R) and (WIN or tree(R)['back\\slash'] == b'7')
 assert 'Grüße/x\t00000005\t17895 1080 0\t-\tKommentar ä' in (W / 'meta.tsv').read_text('utf-8')
 (R / 'y').write_text('mine')
 assert 'exists, skipped: y' in run('extract', A, R, rc=5) and (R / 'y').read_text() == 'mine'
@@ -151,26 +167,27 @@ for k in t:
     assert not set(n) & set('<>:"\\|?*') and n[-1] not in '. ' and n.upper().split('.')[0] != 'CON'
 
 # ---- permissions: executable and read-only survive, as does a long path
-S3, A, R = fresh('src3'), fresh('a'), fresh('r')
-for f, m in (('tool', 0o755), ('readonly', 0o444), ('plain', 0o644), ('d/private', 0o600)):
-    (S3 / f).parent.mkdir(exist_ok=True)
-    (S3 / f).write_text(f)
-    (S3 / f).chmod(m)
-long = S3 / '/'.join('%03d' % i + 'n' * 103 for i in range(5))
-long.mkdir(parents=True)
-(long / ('ä' * 100)).write_text('deep')
-(S3 / 'd').chmod(0o555)
-run('create', S3, A)
-assert '----r-e-' in run('list', A)
-run('extract', A, R)
-assert tree(R) == tree(S3)
-for f in ('tool', 'readonly', 'plain', 'd/private', 'd'):
-    assert (R / f).stat().st_mode == (S3 / f).stat().st_mode, f
-(R / 'readonly').chmod(0o644); (R / 'readonly').write_text('x'); (R / 'readonly').chmod(0o444)
-run('extract', '--overwrite', A, R, 'readonly')
-assert (R / 'readonly').read_text() == 'readonly' and not (R / 'readonly').stat().st_mode & 0o222
-for x in (S3, R):
-    (x / 'd').chmod(0o755)
+if not WIN:
+    S3, A, R = fresh('src3'), fresh('a'), fresh('r')
+    for f, m in (('tool', 0o755), ('readonly', 0o444), ('plain', 0o644), ('d/private', 0o600)):
+        (S3 / f).parent.mkdir(exist_ok=True)
+        (S3 / f).write_text(f)
+        (S3 / f).chmod(m)
+    long = S3 / '/'.join('%03d' % i + 'n' * 103 for i in range(5))
+    long.mkdir(parents=True)
+    (long / ('ä' * 100)).write_text('deep')
+    (S3 / 'd').chmod(0o555)
+    run('create', S3, A)
+    assert '----r-e-' in run('list', A)
+    run('extract', A, R)
+    assert tree(R) == tree(S3)
+    for f in ('tool', 'readonly', 'plain', 'd/private', 'd'):
+        assert (R / f).stat().st_mode == (S3 / f).stat().st_mode, f
+    (R / 'readonly').chmod(0o644); (R / 'readonly').write_text('x'); (R / 'readonly').chmod(0o444)
+    run('extract', '--overwrite', A, R, 'readonly')
+    assert (R / 'readonly').read_text() == 'readonly' and not (R / 'readonly').stat().st_mode & 0o222
+    for x in (S3, R):
+        (x / 'd').chmod(0o755)
 
 # ---- hostile archives
 O = fresh('outside')
@@ -186,17 +203,18 @@ A, R = fresh('a'), fresh('r')
 (A / 's').write_bytes(spec.write([(3, b'l', str(O).encode(), 0, date, b''), (1, b'l/f', b'x', 0, date, b'')])[0])
 run('extract', A, R, rc=5)
 assert not list(O.iterdir()) and not (R / 'l').is_symlink()
-R = fresh('r')
-(R / 'l').symlink_to(O)
-run('extract', '--overwrite', A, R, rc=10)
-assert not list(O.iterdir())
-# target file is a link: neither followed nor replaced
-A, R = fresh('a'), fresh('r')
-(O / 'victim').write_text('safe')
-(A / 's').write_bytes(spec.write([(1, b'f', b'x', 0, date, b'')])[0])
-(R / 'f').symlink_to(O / 'victim')
-run('extract', '--overwrite', A, R, rc=10)
-assert (O / 'victim').read_text() == 'safe' and (R / 'f').is_symlink()
+if not WIN:                     # there symbolic links need special rights; junctions: see below
+    R = fresh('r')
+    (R / 'l').symlink_to(O)
+    run('extract', '--overwrite', A, R, rc=10)
+    assert not list(O.iterdir())
+    # target file is a link: neither followed nor replaced
+    A, R = fresh('a'), fresh('r')
+    (O / 'victim').write_text('safe')
+    (A / 's').write_bytes(spec.write([(1, b'f', b'x', 0, date, b'')])[0])
+    (R / 'f').symlink_to(O / 'victim')
+    run('extract', '--overwrite', A, R, rc=10)
+    assert (O / 'victim').read_text() == 'safe' and (R / 'f').is_symlink()
 # two names that are one file on this system: the first must survive
 A, R = fresh('a'), fresh('r')
 (A / 's').write_bytes(spec.write([(1, b'Name', b'1', 0, date, b''), (1, b'NAME', b'2', 0, date, b'')])[0])
@@ -208,8 +226,9 @@ assert (R / 'Name').read_text() == '1'
 S2 = fresh('src2')
 for f in ('a.bak', 'keep.bak', 'T/x', 'd/T', 'Ä.tmp', 'ok', 'œuvre'):
     (S2 / f).parent.mkdir(exist_ok=True)
-    (S2 / f).write_text(f)
-(S2 / 'lnk').symlink_to('ok')
+    (S2 / f).write_text(f, 'utf-8')
+if not WIN:
+    (S2 / 'lnk').symlink_to('ok')
 (S2 / 'amiarca.cfg').write_bytes('# rules\r\n*.bak\r\n!keep.bak\r\n/T/\r\nä.tmp\r\n'.encode('latin-1'))
 out = run('create', '--short-names', S2, S2 / 'backup', rc=5)
 assert (S2 / 'backup' / 'ARCA0001.ACA').exists() and 'does not fit the Amiga: œuvre' in out and 'target folder, skipped' in out
@@ -228,8 +247,105 @@ run('list', W / 'nowhere', rc=20)
 run(rc=20)
 assert 'AmiArca' in run('--help')
 # unreadable file
-if os.geteuid():
+if not WIN and os.geteuid():
     (S2 / 'ok').chmod(0)
     assert 'not readable: ok' in run('create', S2, W / 'b4', rc=5)
     (S2 / 'ok').chmod(0o644)
+# ---- only Windows
+if WIN:
+    import ctypes
+    # names of devices, with and without extension
+    E = [(1, n, b'%d' % i, 0, date, b'') for i, n in enumerate((
+        b'NUL', b'aux', b'COM1', b'lpt9.x', b'CONIN$', b'CONOUT$', b'com\xb9', b'nul .txt', b'end ', b'NUL.tar.gz'))]
+    A, R = fresh('a'), fresh('r')
+    (A / 's').write_bytes(spec.write(E)[0])
+    run('extract', A, R, rc=5)
+    assert sorted(tree(R).values()) == sorted(e[2] for e in E)
+    # backslash, drive and stream names do not leave the target
+    for bad in (b'..\\evil', b'..\\..\\evil', b'\\evil', b'C:\\evil', b'C:evil', b'a/..\\evil', b'\\\\?\\C:\\evil', b'good:evil', b'.. /evil'):
+        A, R = fresh('a'), fresh('r')
+        (A / 's').write_bytes(spec.write([(1, bad, b'x', 0, date, b''), (1, b'good', b'y', 0, date, b'')])[0])
+        run('extract', A, R, rc=10 if b':' in bad else 5)
+        assert (R / 'good').read_bytes() == b'y'
+        assert not [p for p in W.rglob('*evil*') if R not in p.parents], bad
+        assert not os.path.exists('/evil') and not os.path.exists('evil'), bad
+    # names that other programs avoid but Windows can store; dots and spaces at the end
+    X, A, R = fresh('x'), fresh('a'), fresh('r')
+    odd = {'aux.c': b'1', 'con.txt': b'2', 'foo': b'3', 'foo.': b'4', 'bar ': b'5', 'nul.d/x': b'6', 'dir./y': b'7'}
+    for n, b in odd.items():
+        p = '\\\\?\\%s\\%s' % (X, n.replace('/', '\\'))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'wb') as f:
+            f.write(b)
+    run('create', X, A)
+    files, *_ = spec.read([p.read_bytes() for p in A.glob('*.arca')])
+    assert {k.decode(): v for k, v in files.items()} == odd
+    run('extract', A, R, rc=5)
+    assert sorted(v for v in tree(R).values() if v) == sorted(odd.values())
+    # target that does not exist yet: nothing in the current folder
+    C = fresh('cwd')
+    old = os.getcwd()
+    os.chdir(C)
+    A = W / 'new' / 'deep'
+    run('create', S, A)
+    run('extract', A, W / 'new' / 'r' / 'deep')
+    run('create', S, 'rel\\a')
+    assert os.listdir(C) == ['rel'] and tree(W / 'new' / 'r' / 'deep') == want
+    os.chdir(old)
+    run('list', '\\\\?\\%s\\' % A)
+    # junctions: not followed, neither in the target nor in the source
+    O, A, R = fresh('outside'), fresh('a'), fresh('r')
+    subprocess.run(['cmd', '/c', 'mklink', '/J', str(R / 'l'), str(O)], check=True, capture_output=True)
+    (A / 's').write_bytes(spec.write([(1, b'l/f', b'x', 0, date, b'')])[0])
+    run('extract', '--overwrite', A, R, rc=10)
+    assert not list(O.iterdir())
+    (O / 'secret').write_text('s')
+    A = fresh('a')
+    run('create', R, A, rc=5)
+    assert 'secret' not in run('list', A)
+    os.rmdir(R / 'l')
+    # read-only file: saved, restored, replaced
+    X, A, R = fresh('x'), fresh('a'), fresh('r')
+    (X / 'ro').write_text('ro')
+    (X / 'ro').chmod(stat.S_IREAD)
+    run('create', X, A)
+    run('extract', A, R)
+    (R / 'ro').chmod(stat.S_IWRITE)
+    (R / 'ro').write_text('x')
+    (R / 'ro').chmod(stat.S_IREAD)
+    run('extract', '--overwrite', A, R)
+    assert tree(R) == {'ro': b'ro'} and not (R / 'ro').stat().st_mode & stat.S_IWRITE
+    # paths far beyond 260 characters
+    X, A, R = fresh('x'), fresh('a'), fresh('r')
+    deep = '\\'.join('%03d' % i + 'n' * 103 for i in range(5))
+    os.makedirs('\\\\?\\%s\\%s' % (X, deep))
+    with open('\\\\?\\%s\\%s\\%s' % (X, deep, 'ä' * 100), 'w') as f:
+        f.write('deep')
+    run('create', X, A)
+    for o in ((), ('--overwrite',)):
+        run('extract', *o, A, R)
+        with open('\\\\?\\%s\\%s\\%s' % (R, deep, 'ä' * 100)) as f:
+            assert f.read() == 'deep'
+    # file locked by another program
+    X, A = fresh('x'), fresh('a')
+    (X / 'locked').write_text('l')
+    k = ctypes.WinDLL('kernel32')
+    k.CreateFileW.restype = ctypes.c_void_p
+    h = ctypes.c_void_p(k.CreateFileW(str(X / 'locked'), 0x80000000, 0, None, 3, 0, None))
+    assert 'not readable: locked' in run('create', X, A, rc=5)
+    k.CloseHandle(h)
+    # characters outside the code page, backslash at the end, dates in summer and winter
+    X, A, R = fresh('Ünï 日本'), W / 'Ä Ω', fresh('r')
+    dates = {'winter': 1705312800, 'summer': 1721037600, 'after2038': 2300000000}
+    for n, t in dates.items():
+        (X / n).write_text(n)
+        os.utime(X / n, (t, t))
+    run('create', str(X) + '\\', str(A) + '\\')
+    run('extract', str(A) + '\\', str(R) + '\\')
+    assert {n: int((R / n).stat().st_mtime) for n in dates} == dates
+    # the same folder in other letters and through a junction
+    run('create', X, str(X).upper(), rc=20)
+    subprocess.run(['cmd', '/c', 'mklink', '/J', str(W / 'link'), str(X)], check=True, capture_output=True)
+    run('create', X, W / 'link', rc=20)
+    os.rmdir(W / 'link')
 print('test_host: %d program runs, ok' % count)
