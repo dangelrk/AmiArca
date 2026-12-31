@@ -5,8 +5,8 @@ documented, platform-independent archive format, and command line tools for
 Windows, macOS and Linux.
 
 > **Status:** the Amiga program works in the Shell and with a window (phase 5), so
-> far tested in emulators only. The PC tools are tested on macOS. They have not been
-> built or tested on Linux and Windows yet.
+> far tested in emulators only. The PC tools are tested on macOS and Windows. They have
+> not been built or tested on Linux yet.
 
 AmiArca saves an Amiga partition or any folder into an archive made of segment
 files (`.arca`) and restores it, including protection bits, file comments and
