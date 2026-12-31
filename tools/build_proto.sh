@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Ronny Krueger
 # Builds the compression prototype for 68000 and 68020.
 #   VBCC=... ZLIB=/path/zlib-1.4 LZ4=/path/lz4-1.12.0/lib tools/build_proto.sh

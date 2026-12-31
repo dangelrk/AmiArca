@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later
+/* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Ronny Krueger
  * alz4.c -- see alz4.h. Format: lz4_Block_format.md of the LZ4 project.
  */

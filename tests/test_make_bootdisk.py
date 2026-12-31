@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Ronny Krueger
 """Runs dist/Make-Bootdisk with the Installer in the emulator, boots from the
 disk it made and saves a folder. C/Info is missing in the system and has to come

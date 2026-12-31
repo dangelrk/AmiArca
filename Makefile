@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Ronny Krueger
 # AmiArca. Local paths go into local.mk (template: local.mk.example).
 -include local.mk

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later
+/* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Ronny Krueger
  *
  * alz4 -- small own packer/unpacker for the LZ4 block format

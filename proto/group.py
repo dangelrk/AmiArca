@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Ronny Krueger
 # Phase 1 measurement: grouping by file type, block size, solid.
 #   group.py FOLDER   (FOLDER/sysfiles = test data, FOLDER/alz4.dylib =

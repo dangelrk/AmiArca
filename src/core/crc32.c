@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later
+/* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Ronny Krueger
  *
  * crc32.c -- CRC32 as in ZIP/gzip/PNG. On the Amiga crc32_68k() (aa_68k.s)

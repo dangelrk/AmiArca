@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later
+/* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Ronny Krueger
  *
  * gui.c -- AmiArca, the program with the window: GadTools only, fits on 640 x 200 with 4 colours. One
@@ -558,7 +558,7 @@ static void menupick(UWORD code)
         switch ((int)GTMENUITEM_USERDATA(m)) {
         case M_ABOUT:
             request(AA_NAME " " AA_VERSION " (" AA_DATE ")\nBackups that can also be unpacked on a PC\n\n"
-                    "Copyright 2026 Ronny Krueger\nGNU General Public License 3 or later", "Ok", 0, 0);
+                    "Copyright 2026 Ronny Krueger\nGNU General Public License, version 3", "Ok", 0, 0);
             break;
         case M_SAVE: save(); break;
         case M_QUIT: quit = 1; break;

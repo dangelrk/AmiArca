@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Ronny Krueger
 #
 # emu030.sh -- like emu.sh, but A1200 with 68030/68020 in WinUAE (Mac version),

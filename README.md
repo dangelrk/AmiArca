@@ -47,5 +47,5 @@ without `create`.
 ## License
 
 Copyright (C) 2026 Ronny Krueger, licensed under the GNU General Public License,
-version 3 or (at your option) any later version (`GPL-3.0-or-later`), see
+version 3 (GPLv3), see
 [LICENSE](LICENSE). This program comes without any warranty.

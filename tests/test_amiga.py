@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Ronny Krueger
 """test_amiga.py -- the Amiga command line program in the emulator, together
 with the PC program: exchange in both directions, long names, questions,

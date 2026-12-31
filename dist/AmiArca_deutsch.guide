@@ -1,7 +1,7 @@
 @database "AmiArca_deutsch.guide"
 @$VER: AmiArca_deutsch.guide @VERSION@ (@DATE@)
 @author "Ronny Krueger"
-@(c) "2026 Ronny Krueger, GPL-3.0-or-later"
+@(c) "2026 Ronny Krueger, GPLv3"
 @index Main
 
 @node Main "AmiArca - Inhalt"
@@ -612,8 +612,8 @@ Nimm FAST und BLOCKSIZE 16, oder die Bootdiskette.
 Copyright (C) 2026 Ronny Krueger
 
 AmiArca ist freie Software. Du darfst es unter den Bedingungen der GNU
-General Public License weitergeben und verändern, Version 3 oder nach
-deiner Wahl jede spätere. Der Text steht in der Datei LICENSE.
+General Public License weitergeben und verändern, Version 3. Der
+Text steht in der Datei LICENSE.
 
 AmiArca wird in der Hoffnung verteilt, dass es nützlich ist, aber
 @{b}ohne jede Gewährleistung@{ub}. Benutzung auf eigene Gefahr.
