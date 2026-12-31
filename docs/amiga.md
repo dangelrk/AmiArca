@@ -26,7 +26,7 @@ of the backup. The `...` buttons need `asl.library`; without it, type the paths.
 - All problems are listed (the oldest lines are dropped if memory gets short, with a
   note). They are also appended to `AmiArca.log` in the drawer of
   the program (menu *Options*), and can be saved with *Project/Save messages*.
-- Menu *Options*: read protected files too, save `amiarca.cfg` too, 8.3 names, keep
+- Menu *Options*: read protected files too, save `amiarca.cfg` too (both on), 8.3 names, keep
   damaged files.
 
 ## The boot disk
@@ -68,9 +68,9 @@ as the file requester. Without it only the log file is missing.
 | `BLOCKSIZE 16`, `32`, `64` | KB; smaller saves memory, default 64 |
 | `EXCLUDE pattern ...` | leave out; like a simple `.gitignore`: `*`, `?`, `/`, `!`, no `**` or `[a-z]`. In the Shell `*` is the escape character inside quotes: write `EXCLUDE *.bak` or `EXCLUDE "My file**"` |
 | `CONFIG file` | exclusion file instead of `amiarca.cfg` in the source |
-| `INCLUDECONFIG` | also save `amiarca.cfg` |
+| `EXCLUDECONFIG` | do not save `amiarca.cfg` itself |
 | `SHORTNAMES` | segments named `ARCA0001.ACA` |
-| `FORCEREAD` | lift the read protection of a file while reading it |
+| `SKIPPROTECTED` | leave out and report read-protected files; otherwise the protection is lifted while the file is read |
 | `NOVERIFY` | do not read the archive back |
 
 On an Amiga, archives made with `PP` or an XPK module need the library for unpacking.

@@ -207,7 +207,7 @@ struct aa_backup_opt {
     int codec, level;
     const char *codec_param;
     int name83;                 /* ARCA0001.ACA instead of backup_0001.arca */
-    int save_config;            /* also save amiarca.cfg of the root folder */
+    int no_config;              /* leave out amiarca.cfg of the root folder */
     int no_verify;
     const struct aa_ignore *ignore;
 };

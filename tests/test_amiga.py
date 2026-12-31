@@ -44,7 +44,7 @@ def tree(d):
 
 
 want = tree(S)
-del want['sub/a.bak'], want['amiarca.cfg']
+del want['sub/a.bak']
 
 # from a PC, names in UTF-8: accents, characters unknown to the Amiga, two names
 # that are the same for AmigaDOS, names too long for FFS
@@ -72,6 +72,10 @@ for name, E2 in (('x', [(1, X, b'precious', 0, date, b'')]), ('l', [(1, L, b'oth
 # damaged: one segment missing
 pc('create', '--block-size', '16', '--segment-size', '15k', S, W / 'bad')
 next((W / 'bad').glob('*_0002.arca')).unlink()
+
+# read-protected
+(W / 'np').mkdir()
+(W / 'np' / 'any').write_bytes(spec.write([(1, b'secret', b'protected', 8, date, b'')])[0])
 
 script, n = [], 0
 
@@ -115,7 +119,7 @@ skip = do('RESTORE pc TST:k LONGNAMES SKIP', 10)
 over = do('RESTORE pc TST:s LONGNAMES SHORTEN OVERWRITE', 10)
 do('BACKUP TST:s arcs NOASK', 0)
 do('BACKUP TST:k arck NOASK', 0)
-do('BACKUP src TST:deep/er/arc SHORTNAMES EXCLUDE text random INCLUDECONFIG', 0)
+do('BACKUP src TST:deep/er/arc SHORTNAMES EXCLUDE text random', 0)
 do('RESTORE TST:deep/er/arc back4', 0)
 do('RESTORE nx TST:f', 0)
 cutf = do('RESTORE nl TST:f LONGNAMES SKIP OVERWRITE NOASK', 10)
@@ -129,6 +133,10 @@ do('RESTORE arc one2 text nosuch', 5)
 case = do('RESTORE ns TST:case OVERWRITE', 10)
 do('RESTORE ns TST:case OVERWRITE', 10)
 do('BACKUP TST:case arccase', 0)
+do('RESTORE np TST:prot', 0)
+do('BACKUP TST:prot arcp', 0)               # the protection is lifted ...
+protected = do('BACKUP TST:prot arcp2 SKIPPROTECTED', 5)        # ... and was put back
+nocfg = do('BACKUP src arcnc EXCLUDECONFIG', 0)
 
 env = dict(os.environ)
 r = subprocess.run([str(Path(__file__).resolve().parent.parent / 'tools' / 'emu.sh'), machine, str(W),
@@ -150,6 +158,10 @@ assert 'exists, skipped: sub/deeper/x' in text[again]
 pc('extract', W / 'arc', W / 'host')
 assert tree(W / 'host') == want
 assert 'Saved from: ' in pc('list', W / 'arc') and 'sub/keep.bak' in text[listing]
+pc('extract', W / 'arcp', W / 'hp')
+assert tree(W / 'hp') == {'secret': b'protected'} and 'secret' in text[protected], text[protected]
+assert spec.read([(W / 'arcp/backup_0001.arca').read_bytes()])[0], 'spec'
+assert 'amiarca.cfg' in text[listing] and 'amiarca.cfg' not in pc('list', W / 'arcnc')
 got = tree(W / 'back3')
 assert 'segment 2 is missing' in text[bad] and all(want[k] == v for k, v in got.items())
 report = (W / 'report').read_text('latin-1')

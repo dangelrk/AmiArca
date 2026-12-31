@@ -236,11 +236,13 @@ assert (S2 / 'backup' / 'ARCA0001.ACA').exists() and 'does not fit the Amiga: œ
 files, dirs, *_ = spec.read([(S2 / 'backup' / 'ARCA0001.ACA').read_bytes()])
 names = {k.decode() for k in files}
 # case folding of patterns covers ASCII only outside the Amiga
-assert names - {'Ä.tmp'} == {'keep.bak', 'd/T', 'ok', 'œuvre'} and set(dirs) == {b'd'}
+assert names - {'Ä.tmp'} == {'keep.bak', 'd/T', 'ok', 'œuvre', 'amiarca.cfg'} and set(dirs) == {b'd'}
+run('create', '--exclude-config', S2, W / 'nocfg', rc=5)
+assert 'amiarca.cfg' not in run('list', W / 'nocfg')
 run('create', S2, S2 / 'backup', rc=20)
 run('create', S2, S2, rc=20)
 run('create', W / 'missing', W / 'b', rc=20)
-run('create', '--exclude', '*', '--config', S2 / 'ok', '--include-config', S2, W / 'b2')
+run('create', '--exclude', '*', '--config', S2 / 'ok', S2, W / 'b2')
 run('create', '--segment-size', '5', S2, W / 'b3', rc=20)
 run('verify', S2 / 'backup' / 'backup.sum')
 run('verify', S2 / 'd', rc=20)

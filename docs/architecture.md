@@ -151,9 +151,9 @@ script (`s`), pure (`p`), archive (`a`), hold (`h`) and the group/other bits. Fo
 - Replacing a file: clear its protection first; if that fails or the
   replacement fails, the old file stays with its old bits (tested in the core).
 - Files with a forbidden `r` are never skipped quietly. Some file systems refuse to
-  open them, FFS only refuses reading. The default is to report them; `FORCEREAD`
-  lifts the bit while the file is being read and puts it back, the archive keeping
-  the original bits. On PFS3 the folder of such a file gets a new date.
+  open them, FFS only refuses reading. The bit is lifted
+  while the file is being read and put back, the archive keeps the original bits.
+  With `SKIPPROTECTED` such files are only reported. On PFS3 the folder of such a file gets a new date.
 - The `a` bit is set as saved, so other backup programs keep working.
 
 ## File system layer for PCs

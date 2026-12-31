@@ -316,7 +316,7 @@ static int usage(int rc)
 "  --block-size KB      16, 32 or 64 (default)\n"
 "  --exclude PATTERN    leave out, like a simple .gitignore; may be repeated\n"
 "  --config FILE        exclusion file instead of amiarca.cfg in SOURCE\n"
-"  --include-config     also save amiarca.cfg\n"
+"  --exclude-config     do not save amiarca.cfg itself\n"
 "  --short-names        segments named ARCA0001.ACA (8.3)\n"
 "  --no-verify          do not read the archive back afterwards\n"
 #endif
@@ -604,7 +604,7 @@ static int run(int ac, char **av)
             }
         } else if (ARG("--exclude")) { if ((e = add_rule(av[++i])) != AA_OK) { rc = failed(e); goto end; } }
         else if (ARG("--config")) config = av[++i];
-        else if (OPT("--include-config")) b.save_config = 1;
+        else if (OPT("--exclude-config")) b.no_config = 1;
         else if (OPT("--short-names")) b.name83 = 1;
         else if (OPT("--no-verify")) b.no_verify = 1;
 #endif

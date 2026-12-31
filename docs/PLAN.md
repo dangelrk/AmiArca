@@ -88,7 +88,7 @@ Plain text, one rule per line, a subset of the `.gitignore` syntax (no `**`, no 
 - **Upper and lower case** are the same, as in AmigaDOS (on a PC for ASCII only).
 - **Encoding:** ASCII; ISO-8859-1 or, on a PC, also UTF-8 for other characters.
   Line ends of Amiga and Windows are both accepted.
-- `amiarca.cfg` itself is not saved unless requested.
+- `amiarca.cfg` itself is saved, too, unless excluded.
 
 ```text
 # example

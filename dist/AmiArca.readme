@@ -1,5 +1,5 @@
-Short:        File backup, archives also for PC
-Kurz:         Dateibackup, Archive auch am PC lesbar
+Short:        File backup with documented format
+Kurz:         Dateibackup mit offenem Format
 Author:       Ronny Krueger
 Uploader:     amitools@planet-rk.de (Ronny Krueger)
 Type:         disk/bakup
@@ -8,8 +8,9 @@ Architecture: m68k-amigaos >= 2.0.4
 Distribution: Aminet
 
 AmiArca saves a partition or a drawer into an archive made of segment
-files, checks it and restores it. The format is documented, and a program
-for the PC reads and writes the same archives.
+files, checks it and restores it. The format is documented. A program for
+the PC can list and check the archives; it can unpack those made with LZ4,
+Arca, PowerPacker, XPK RAKE and XPK NUKE, but not other XPK modules.
 
 - two programs: AmiArca with a window (GadTools), AmiArcaCLI for the Shell
 - runs on a 68000 with 1 MB; versions for the 68020 and better included
@@ -57,9 +58,11 @@ Deutsch
 -------
 AmiArca sichert Partitionen oder Schubladen in ein Archiv aus einzelnen
 Teildateien, prueft es und stellt es wieder her. Schutzbits, Kommentare,
-Datum und leere Schubladen bleiben erhalten. Die Archive lassen sich auch
-am PC lesen und schreiben. Es gibt ein Programm mit Fenster (AmiArca) und
-eines fuer die Shell (AmiArcaCLI). Laeuft ab OS 2.04 und 68000 mit 1 MB.
+Datum und leere Schubladen bleiben erhalten. Ein Programm fuer den PC
+zeigt und prueft die Archive; auspacken kann es die mit LZ4, Arca,
+PowerPacker, XPK RAKE und XPK NUKE, andere XPK-Module nicht. Es
+gibt ein Programm mit Fenster (AmiArca) und eines fuer die Shell
+(AmiArcaCLI). Laeuft ab OS 2.04 und 68000 mit 1 MB.
 Die Programme sind englisch, die Anleitung gibt es deutsch und englisch.
 Sichern und Pruefen laufen auf einem echten A1200 mit 68030; das
 Wiederherstellen ist bisher nur in Emulatoren getestet.

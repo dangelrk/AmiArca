@@ -7,8 +7,8 @@
 @node Main "AmiArca - Contents"
 
                                AmiArca
-              Backups that can also be unpacked on a PC
-             -------------------------------------------
+              Backups for AmigaOS in a documented format
+             --------------------------------------------
 
 AmiArca saves a partition or a drawer into an archive made of
 segment files, checks it and restores it. Protection bits, file
@@ -55,8 +55,10 @@ You choose the size of the segments, so that they fit on floppy
 disks, FAT media or a CD. Every segment has its own checksums. If one
 is lost or damaged, only the files in it are affected.
 
-The format is documented. The program for a PC reads and writes the
-same archives, so a backup is not lost when the Amiga is.
+The format is documented. A program for the PC can list and check the
+archives. Whether it can also unpack them depends on the compression:
+it can with LZ4, Arca, PowerPacker, XPK RAKE and XPK NUKE, but not with
+other XPK modules. See @{"Compression" link Pack}.
 
 What AmiArca is not:
 
@@ -211,8 +213,8 @@ in the drawer of the program.
   Save messages    writes the list to a file
 
 @{b}Menu Options@{ub}
-  Read protected files too    see FORCEREAD under @{"BACKUP" link Backup}
-  Save amiarca.cfg too        see INCLUDECONFIG
+  Read protected files too    on; off: see SKIPPROTECTED under @{"BACKUP" link Backup}
+  Save amiarca.cfg too        on; off: see EXCLUDECONFIG
   8.3 names for segments      see SHORTNAMES
   Keep damaged files          see KEEPDAMAGED under @{"RESTORE" link Restore}
   Write a log file            AmiArca.log on or off
@@ -282,12 +284,12 @@ BACKUP source target
                    KB; smaller ones need less memory. Default 64
   EXCLUDE p ...    @{"leave out files" link Exclude}
   CONFIG file      pattern file instead of amiarca.cfg
-  INCLUDECONFIG    also save amiarca.cfg
+  EXCLUDECONFIG    do not save amiarca.cfg itself
   SHORTNAMES       segments named ARCA0001.ACA, for media with 8.3
                    names
-  FORCEREAD        lift the read protection of a file while it is
-                   read. Without it such files are reported and
-                   left out
+  SKIPPROTECTED    leave out read-protected files and report them.
+                   Without it, the protection of such a file is
+                   lifted while it is read, then put back
   NOVERIFY         do not read the archive back
 
 An archive that exists is never overwritten.
@@ -375,7 +377,7 @@ doubled there:
 
     EXCLUDE *.bak "My text**"
 
-amiarca.cfg itself is not saved, unless you choose INCLUDECONFIG.
+amiarca.cfg itself is saved, too, unless you choose EXCLUDECONFIG.
 
 @endnode
 
@@ -488,8 +490,9 @@ last one. It then asks "Is there a segment 5?".
 
 ON A PC
 
-The program amiarca for the command line reads and writes the same
-archives:
+The program amiarca for the command line can list, check, unpack and
+create archives. It cannot unpack those made with other XPK modules than
+RAKE and NUKE, see @{"Compression" link Pack}.
 
     amiarca list Backup
     amiarca verify Backup
@@ -567,7 +570,8 @@ PROBLEMS
   Type the path, or copy the library to LIBS:.
 
 @{b}A file could not be read@{ub}
-  It is in use or read protected. For the latter use FORCEREAD.
+  It is in use, or it is read protected and the protection could not be
+  lifted, for example because the disk is write protected.
   Everything else has been saved; the return code is 5.
 
 @{b}"this archive needs xpkmaster.library"@{ub}

@@ -58,8 +58,8 @@ static struct NewMenu newmenu[] = {
     { NM_ITEM, NM_BARLABEL, 0, 0, 0, 0 },
     { NM_ITEM, (STRPTR)"Quit", (STRPTR)"Q", 0, 0, (APTR)M_QUIT },
     { NM_TITLE, (STRPTR)"Options", 0, 0, 0, 0 },
-    { NM_ITEM, (STRPTR)"Backup: read protected files too", 0, CHECKIT | MENUTOGGLE, 0, (APTR)M_FORCEREAD },
-    { NM_ITEM, (STRPTR)"Backup: save amiarca.cfg too", 0, CHECKIT | MENUTOGGLE, 0, (APTR)M_CONFIG },
+    { NM_ITEM, (STRPTR)"Backup: read protected files too", 0, CHECKIT | MENUTOGGLE | CHECKED, 0, (APTR)M_FORCEREAD },
+    { NM_ITEM, (STRPTR)"Backup: save amiarca.cfg too", 0, CHECKIT | MENUTOGGLE | CHECKED, 0, (APTR)M_CONFIG },
     { NM_ITEM, (STRPTR)"Backup: 8.3 names for segments", 0, CHECKIT | MENUTOGGLE, 0, (APTR)M_SHORT },
     { NM_ITEM, (STRPTR)"Restore: keep damaged files", 0, CHECKIT | MENUTOGGLE, 0, (APTR)M_DAMAGED },
     { NM_ITEM, (STRPTR)"Write a log file (AmiArca.log)", 0, CHECKIT | MENUTOGGLE | CHECKED, 0, (APTR)M_LOG },
@@ -375,7 +375,7 @@ static int backup(void)
     memset(&o, 0, sizeof o);
     o.segsize = job_size(sizearg[sizesel]);
     o.blocksize = 65536;
-    o.save_config = option(M_CONFIG); o.name83 = option(M_SHORT);
+    o.no_config = !option(M_CONFIG); o.name83 = option(M_SHORT);
     o.no_verify = !(gad[G_CHECK]->Flags & GFLG_SELECTED);
     afs->forceread = option(M_FORCEREAD);
     if (packsel == P_XPK && strlen(pack) != 4) return complain("please choose an XPK module");
@@ -709,7 +709,7 @@ static void menupick(UWORD code)
         UWORD next = m->NextSelect;
         switch ((int)GTMENUITEM_USERDATA(m)) {
         case M_ABOUT:
-            request(AA_NAME " " AA_VERSION " (" AA_DATE ")\nBackups that can also be unpacked on a PC\n\n"
+            request(AA_NAME " " AA_VERSION " (" AA_DATE ")\nBackups in a documented format\n\n"
                     "Copyright 2026 Ronny Krueger\nGNU General Public License, version 3", "Ok", 0, 0);
             break;
         case M_SAVE: save(); break;

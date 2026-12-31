@@ -120,9 +120,10 @@ TITLE "\n\n",
 "  EXCLUDE pattern ...         leave out, syntax as in .gitignore;\n"
 "                              inside quotes write ** for *\n",
 "  CONFIG file                 exclusion file instead of amiarca.cfg in the source\n",
-"  INCLUDECONFIG               also save amiarca.cfg\n",
+"  EXCLUDECONFIG               do not save amiarca.cfg itself\n",
 "  SHORTNAMES                  segments named ARCA0001.ACA\n",
-"  FORCEREAD                   lift read protection while reading a file\n",
+"  SKIPPROTECTED               leave out read-protected files instead of lifting\n"
+"                              the protection while they are read\n",
 "  NOVERIFY                    do not read the archive back afterwards\n\nRESTORE:\n",
 "  OVERWRITE | SKIP            existing files: replace or keep; default: ask\n",
 "  KEEPDAMAGED                 keep readable parts of damaged files as NAME.damaged\n",
@@ -168,14 +169,14 @@ static int selections(char **files, struct aa_extract_opt *x, const char ***list
 }
 
 #define COMMON ",REPORT/K,NOASK/S,QUIET/S,STATS/S"
-enum { B_FROM, B_TO, B_PACK, B_LEVEL, B_SEGSIZE, B_BLOCKSIZE, B_EXCLUDE, B_CONFIG, B_INCLUDECONFIG,
-       B_SHORTNAMES, B_NOVERIFY, B_FORCEREAD, B_COMMON };
+enum { B_FROM, B_TO, B_PACK, B_LEVEL, B_SEGSIZE, B_BLOCKSIZE, B_EXCLUDE, B_CONFIG, B_EXCLUDECONFIG,
+       B_SHORTNAMES, B_NOVERIFY, B_SKIPPROTECTED, B_COMMON };
 enum { X_ARCHIVE, X_TO, X_FILES, X_OVERWRITE, X_SKIP, X_KEEPDAMAGED, X_LONGNAMES, X_COMMON };
 enum { C_BACKUP, C_RESTORE, C_VERIFY, C_LIST, COMMANDS };
 static const char *const command[COMMANDS] = { "BACKUP", "RESTORE", "VERIFY", "LIST" };
 static const char *const template[COMMANDS] = {
-    "FROM/A,TO/A,PACK/K,LEVEL/K/N,SEGSIZE/K,BLOCKSIZE/K/N,EXCLUDE/K/M,CONFIG/K,INCLUDECONFIG/S,"
-        "SHORTNAMES/S,NOVERIFY/S,FORCEREAD/S" COMMON,
+    "FROM/A,TO/A,PACK/K,LEVEL/K/N,SEGSIZE/K,BLOCKSIZE/K/N,EXCLUDE/K/M,CONFIG/K,EXCLUDECONFIG/S,"
+        "SHORTNAMES/S,NOVERIFY/S,SKIPPROTECTED/S" COMMON,
     "ARCHIVE/A,TO/A,FILES/M,OVERWRITE/S,SKIP/S,KEEPDAMAGED/S,LONGNAMES/K" COMMON,
     "ARCHIVE/A" COMMON, "ARCHIVE/A" COMMON };
 static const UBYTE common[COMMANDS] = { B_COMMON, X_COMMON, 1, 1 };
@@ -194,8 +195,8 @@ static int run(int cmd, LONG *a)
         memset(&o, 0, sizeof o);
         o.segsize = a[B_SEGSIZE] ? job_size((char *)a[B_SEGSIZE]) : 100UL * 1024 * 1024;
         o.blocksize = (ULONG)bs * 1024;
-        o.save_config = a[B_INCLUDECONFIG] != 0; o.name83 = a[B_SHORTNAMES] != 0; o.no_verify = a[B_NOVERIFY] != 0;
-        afs->forceread = a[B_FORCEREAD] != 0;
+        o.no_config = a[B_EXCLUDECONFIG] != 0; o.name83 = a[B_SHORTNAMES] != 0; o.no_verify = a[B_NOVERIFY] != 0;
+        afs->forceread = !a[B_SKIPPROTECTED];
         if (!o.segsize) return complain("invalid segment size");
         if (bs != 16 && bs != 32 && bs != 64) return complain("BLOCKSIZE must be 16, 32 or 64");
         if (job_pack(&o, (char *)a[B_PACK], (LONG *)a[B_LEVEL], module)) return RC_FAIL;

@@ -279,7 +279,7 @@ static int walk(struct job *j)
         }
         if ((e = poll(j)) != AA_OK) return e;
         if (aa_ignore_match(o->ignore, j->rel, j->info.kind == AF_KIND_DIR, j->info.enc)) continue;
-        if (!d && !o->save_config && aa_path_equal(j->rel, "amiarca.cfg", AF_ENC_UTF8)) continue;
+        if (!d && o->no_config && aa_path_equal(j->rel, "amiarca.cfg", AF_ENC_UTF8)) continue;
         if (j->info.kind == AA_KIND_DIRLINK) {
             note(j, AA_N_SKIPPED_LINK, j->rel, 0); j->res->warnings++;
             continue;

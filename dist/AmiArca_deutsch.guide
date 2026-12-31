@@ -7,8 +7,8 @@
 @node Main "AmiArca - Inhalt"
 
                                AmiArca
-             Backups, die sich auch am PC auspacken lassen
-            -----------------------------------------------
+             Backups für AmigaOS in einem offenen Format
+            ---------------------------------------------
 
 AmiArca sichert eine Partition oder eine Schublade in ein Archiv aus
 Segmentdateien, prüft es und stellt es wieder her. Schutzbits,
@@ -59,9 +59,10 @@ FAT-Medien oder eine CD passen. Jedes Segment hat eigene Prüfsummen.
 Geht eines verloren oder kaputt, sind nur die Dateien darin
 betroffen.
 
-Das Format ist offengelegt. Das Programm für den PC liest und
-schreibt dieselben Archive. Ein Backup ist also nicht verloren, wenn
-der Amiga es ist.
+Das Format ist offengelegt. Ein Programm für den PC kann den Inhalt der
+Archive zeigen und sie prüfen. Ob es sie auch auspacken kann, hängt von
+der Komprimierung ab: Es geht mit LZ4, Arca, PowerPacker, XPK RAKE und
+XPK NUKE, mit anderen XPK-Modulen nicht. Siehe @{"Komprimierung" link Pack}.
 
 Was AmiArca nicht macht:
 
@@ -226,9 +227,10 @@ der Schublade des Programms angehängt.
 @{u}Menü Options@{uu}
 
     Backup: read protected files too
-                     auch lesegeschützte Dateien, siehe FORCEREAD
+                     auch lesegeschützte Dateien; ist an.
+                     Aus: siehe SKIPPROTECTED
     Backup: save amiarca.cfg too
-                     siehe INCLUDECONFIG
+                     ist an. Aus: siehe EXCLUDECONFIG
     Backup: 8.3 names for segments
                      siehe SHORTNAMES
     Restore: keep damaged files
@@ -299,12 +301,13 @@ KEYMAP Datei lädt eine. Die Bootdiskette benutzt das.
                   Speicher. Voreinstellung 64
     EXCLUDE m ... Dateien auslassen
     CONFIG Datei  Musterdatei statt amiarca.cfg
-    INCLUDECONFIG amiarca.cfg mitsichern
+    EXCLUDECONFIG amiarca.cfg selbst nicht sichern
     SHORTNAMES    Segmente heißen ARCA0001.ACA, für Medien mit
                   8.3-Namen
-    FORCEREAD     Leseschutz einer Datei aufheben, solange sie
-                  gelesen wird. Ohne diese Option werden solche
-                  Dateien gemeldet und ausgelassen
+    SKIPPROTECTED Lesegeschützte Dateien auslassen und melden. Ohne
+                  diese Option wird der Leseschutz aufgehoben,
+                  solange die Datei gelesen wird, und danach
+                  wieder gesetzt
     NOVERIFY      Archiv danach nicht zurücklesen
 
 Mehr zu den Mustern unter @{"Dateien auslassen" link Exclude}, zu PACK unter
@@ -396,7 +399,7 @@ muss dort doppelt stehen:
 
     EXCLUDE *.bak "Mein Text**"
 
-amiarca.cfg selbst wird nur mit INCLUDECONFIG gesichert.
+amiarca.cfg selbst wird mitgesichert, außer mit EXCLUDECONFIG.
 
 @endnode
 
@@ -510,8 +513,9 @@ gesehen hat. Bis dahin fragt es "Is there a segment 5?".
 @next Damage
 @{b}AM PC@{ub}
 
-Das Kommandozeilenprogramm amiarca liest und schreibt dieselben
-Archive:
+Das Kommandozeilenprogramm amiarca kann Archive anzeigen, prüfen,
+auspacken und erstellen. Nicht auspacken kann es Archive mit anderen
+XPK-Modulen als RAKE und NUKE, siehe @{"Komprimierung" link Pack}.
 
     amiarca list Backup
     amiarca verify Backup
@@ -591,8 +595,9 @@ Tippe den Pfad ein oder kopiere die Library nach LIBS:.
 
 @{u}Eine Datei konnte nicht gelesen werden@{uu}
 
-Sie ist in Benutzung oder lesegeschützt. Gegen den Leseschutz hilft
-FORCEREAD. Alles andere wurde gesichert, der Rückgabewert ist 5.
+Sie ist in Benutzung, oder sie ist lesegeschützt und der Schutz ließ
+sich nicht aufheben, etwa weil die Diskette schreibgeschützt ist.
+Alles andere wurde gesichert, der Rückgabewert ist 5.
 
 @{u}"this archive needs xpkmaster.library"@{uu}
 

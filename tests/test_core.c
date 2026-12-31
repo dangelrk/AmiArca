@@ -331,11 +331,11 @@ static void t_select(void)
     mfind("S/d1/f2")->badfrom = 5000; mfind("S/d1/f2")->badto = 99999; mfind("S/d1/f3")->noopen = 1; mfind("S/d1/f4")->grow = 1;
     { struct aa_ignore ig; aa_ignore_init(&ig); aa_ignore_line(&ig, &menv, "/d2/", 4); bo.ignore = &ig; bo.dst = "S/A"; xo.src = "S/A";
       e = aa_backup(&mfs, &menv, &bo, &res); aa_ignore_free(&ig, &menv); }
-    CHECK(e == AA_OK && res.verified && res.warnings == 4 && res.files == 12); clean();
+    CHECK(e == AA_OK && res.verified && res.warnings == 4 && res.files == 13); clean();
     CHECK(notes[AA_N_READERR] == 1 && notes[AA_N_UNREADABLE] == 1 && notes[AA_N_CHANGED] == 1 && notes[AA_N_SKIPPED_LINK] == 1 && notes[AA_N_SKIPPED_TARGET] == 1);
     reset(); xo.overwrite = 0; emptydir("R"); e = aa_extract(&mfs, &menv, &xo, &res);
     CHECK(e == AA_OK && AA_CLEAN(&res) && notes[AA_N_INCOMPLETE_SRC] == 3 && res.warnings == 3 && !mfind("R/d1/f2") && !mfind("R/d1/f3") && mfind("R/d1/f4"));
-    CHECK(!mfind("R/d2") && !mfind("R/amiarca.cfg") && !mfind("R/A")); clean();
+    CHECK(!mfind("R/d2") && mfind("R/amiarca.cfg") && !mfind("R/A")); clean();
     /* second archive into the same folder: rejected, nothing damaged */
     { int c = mcount("S/A"); CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_E_EXISTS); CHECK(mcount("S/A") == c); } clean();
 }
