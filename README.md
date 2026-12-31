@@ -49,3 +49,7 @@ without `create`.
 Copyright (C) 2026 Ronny Krueger, licensed under the GNU General Public License,
 version 3 (GPLv3), see
 [LICENSE](LICENSE). This program comes without any warranty.
+
+The unpackers for XPK and PowerPacker in the PC program are based on
+[ancient](https://github.com/temisu/ancient), Copyright (c) 2017-2026 Teemu Suutari, BSD 2-Clause
+License; its text is in [src/host/unxpk.c](src/host/unxpk.c).

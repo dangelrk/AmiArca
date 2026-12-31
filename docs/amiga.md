@@ -72,8 +72,8 @@ as the file requester. Without it only the log file is missing.
 | `FORCEREAD` | lift the read protection of a file while reading it |
 | `NOVERIFY` | do not read the archive back |
 
-Archives made with `PP` or an XPK module can only be unpacked on an Amiga that has
-the library. A PC can still list them.
+On an Amiga, archives made with `PP` or an XPK module need the library for unpacking.
+On a PC, `amiarca` unpacks `PP`, `RAKE` and `NUKE`; it can only list the ones made with other modules.
 
 ## AmiArcaCLI RESTORE archive target [path ...]
 

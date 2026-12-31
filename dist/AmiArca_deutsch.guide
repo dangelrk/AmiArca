@@ -413,10 +413,14 @@ amiarca.cfg selbst wird nur mit INCLUDECONFIG gesichert.
 
 Daten, die nicht kleiner werden, werden unverändert gespeichert.
 
-@{b}Archive mit PP oder XPK lassen sich nur auf einem Amiga auspacken,
-der die Library hat.@{ub} Ein PC kann nur ihren Inhalt anzeigen. Für
-Backups, die in vielen Jahren noch lesbar sein sollen, und für die
-Systempartition nimm FAST, BEST oder STORE.
+@{b}Ein Amiga kann Archive mit PP oder XPK nur auspacken, wenn er die
+Library hat.@{ub} Am PC packt amiarca PP, RAKE und NUKE aus. Von Archiven
+mit anderen Modulen kann es nur den Inhalt anzeigen.
+
+Für Backups, die in vielen Jahren noch lesbar sein sollen, und für die
+Systempartition nimm FAST, BEST oder STORE. Für alles andere ist RAKE
+eine gute Wahl: Auf einem 68030 war es schneller als BEST und packte
+kleiner.
 
 @endnode
 

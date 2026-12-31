@@ -16,6 +16,7 @@
 #include <string.h>
 #include <time.h>
 #include "hostfs.h"
+#include "unxpk.h"
 #include "version.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -122,7 +123,9 @@ static void note(void *c, int code, const char *path, aa_u32 num)
         if (num == AF_NONE) t = "damaged block"; else { sprintf(b, "block %lu is damaged", (unsigned long)num); t = b; }
         path = 0; break;
     case AA_N_METHOD:
-        sprintf(b, "compression method %lu is not available in this program", (unsigned long)num); path = 0; t = b; break;
+        sprintf(b, "compression method %lu is not available in this program", (unsigned long)num); path = 0;
+        t = num == AF_XPK ? "this XPK module cannot be unpacked here, only RAKE and NUKE can; use the Amiga program" : b;
+        break;
     case AA_N_NOCATALOG:      t = "catalog missing: the list of missing files may be incomplete"; path = 0; break;
     case AA_N_NOEND:          t = "end of the archive is missing"; path = 0; break;
     }
@@ -524,6 +527,7 @@ static int run(int ac, char **av)
     memset(&b, 0, sizeof b);
     b.segsize = 100 * 1024 * 1024; b.blocksize = 65536; b.codec = AF_LZ4;
 #endif
+    aa_codec_loader(unxpk_load);
     memset(&x, 0, sizeof x);
     hostfs_init(&fs, &hfs);
     hfs.renamed = renamed;

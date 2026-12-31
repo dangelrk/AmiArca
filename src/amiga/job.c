@@ -516,9 +516,11 @@ int job_pack(struct aa_backup_opt *o, const char *pack, const LONG *level, char 
             if (o->level < 0 || o->level > 100) return complain("XPK has the levels 1 to 100");
             if (!amicodec_check_xpk(module)) return complain("this XPK module or xpkmaster.library is not available");
         } else return complain("unknown value for PACK");
-        if (o->codec >= AF_XPK)
-            say("Note: this archive can only be unpacked on an Amiga with %s.\n",
-                 (ULONG)(o->codec == AF_XPK ? "xpkmaster.library and this module" : "powerpacker.library"));
+        if (o->codec >= AF_XPK) {
+            int pc = o->codec == AF_POWERPACKER || job_same(module, "RAKE") || job_same(module, "NUKE");
+            say("Note: unpacking needs %s", (ULONG)(o->codec == AF_XPK ? "xpkmaster.library and this module" : "powerpacker.library"));
+            say(pc ? " on an Amiga, or amiarca on a PC.\n" : " on an Amiga; not possible on a PC.\n");
+        }
     }
     if (level && o->codec < AF_XPK) return complain("LEVEL is only for PP and XPK modules");
     return RC_OK;

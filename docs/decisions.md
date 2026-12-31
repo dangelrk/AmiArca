@@ -33,6 +33,7 @@ the appendix.
 | E26 | The log file is written when a job is done | it may be inside of what is being saved and would change while being read |
 | E27 | The checksum file is called `backup.sum`, no longer `backup.info`; the program never creates a `.info` that is not an icon | client. The Workbench hides `.info` files: after moving an archive the file stayed behind unseen and blocked the next backup |
 | E28 | The two LZ4 levels are called fast and best; in the window they are levels of the method LZ4 | client; the usual words. Archives store a number, so older ones show the new name too |
+| E29 | The PC program unpacks XPK RAKE, XPK NUKE and PowerPacker | client. RAKE and NUKE were the best methods on the real A1200. Rewritten in C from "ancient" (BSD-2-Clause), about 200 lines; checked with archives from the real machine. SQSH and other modules are named, not unpacked |
 
 ## Appendix: compression measurements
 

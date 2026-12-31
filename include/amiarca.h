@@ -151,6 +151,8 @@ struct aa_env {
 /* ---- checksum, compression --------------------------------------------- */
 aa_u32 aa_crc32(aa_u32 crc, const void *p, long n);     /* start with crc = 0 */
 
+#define AA_UNPACK_OTHER (-2L)
+
 /* A compression method. Built-in ones are in codec.c; external ones (XPK or
  * powerpacker.library on the Amiga) are added with aa_codec_register(). */
 struct aa_codec {
@@ -166,7 +168,8 @@ struct aa_codec {
      * method, for XPK the module ("NUKE"), else 0 */
     long (*pack)(const aa_u8 *src, long n, aa_u8 *dst, long cap, void *work,
                  int level, const char *param);
-    /* raw length, -1 = damaged; never writes beyond cap + slack */
+    /* raw length, -1 = damaged, AA_UNPACK_OTHER = intact, but not possible with
+     * this program; never writes beyond cap + slack */
     long (*unpack)(const aa_u8 *src, long n, aa_u8 *dst, long cap, void *work);
 };
 const struct aa_codec *aa_codec_find(int id);           /* 0 = not available */

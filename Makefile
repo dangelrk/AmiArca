@@ -47,22 +47,27 @@ build/test_faults: tests/test_faults.c tests/test_core.c tests/memfs.h $(CORE) $
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOSTFLAGS) $(SAN) -o $@ tests/test_faults.c $(CORE)
 
-test: core build/test_core build/test_faults spec-test xtest host-test
+build/test_unxpk: tests/test_unxpk.c src/host/unxpk.c src/host/unxpk.h $(CORE) $(HDR)
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOSTFLAGS) $(SAN) -o $@ tests/test_unxpk.c $(CORE)
+
+test: core build/test_core build/test_faults build/test_unxpk spec-test xtest host-test
+	build/test_unxpk tests/data/rake.arca tests/data/nuke.arca tests/data/pp.arca
 	build/test_core
 	build/test_faults
 
 # programs for macOS and Linux; Windows: see docs/building.md
 HOSTSRC  = $(wildcard src/host/*.c) $(CORE)
 host: bin/host/amiarca bin/host/amiarca-extract
-bin/host/amiarca: $(HOSTSRC) $(HDR) src/host/hostfs.h
+bin/host/amiarca: $(HOSTSRC) $(HDR) src/host/hostfs.h src/host/unxpk.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations $(INC) -DAA_BUILD_DATE=$(DATE) -o $@ $(HOSTSRC)
-bin/host/amiarca-extract: $(HOSTSRC) $(HDR) src/host/hostfs.h
+bin/host/amiarca-extract: $(HOSTSRC) $(HDR) src/host/hostfs.h src/host/unxpk.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations $(INC) -DAA_BUILD_DATE=$(DATE) -DAA_EXTRACT_ONLY -o $@ $(HOSTSRC)
 
 # the same program with sanitizers
-build/host/amiarca: $(HOSTSRC) $(HDR) src/host/hostfs.h
+build/host/amiarca: $(HOSTSRC) $(HDR) src/host/hostfs.h src/host/unxpk.h
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOSTFLAGS) $(SAN) -o $@ $(HOSTSRC)
 host-test: build/host/amiarca host

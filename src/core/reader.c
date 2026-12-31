@@ -500,18 +500,18 @@ int rd_block(struct reader *r)
         n = (long)b.stored;
         if (b.method != AF_STORE) {
             c = aa_codec_find(b.method);
-            if (!c) {
+            if (c && c->external) {
+                if (n < 5 || get32(src) != aa_crc32(0, src + 4, n - 4)) n = -1;
+                else { src += 4; n -= 4; }
+            }
+            if (c && n > 0) n = c->unpack(src, n, r->raw, (long)b.raw, r->work);
+            if (!c || n == AA_UNPACK_OTHER) {
                 r->damage = 1;
                 if (r->methnoted >> (b.method & 31) & 1) { if (!r->quiet) r->res->defects++; }
                 else defect(r, AA_N_METHOD, 0, b.method);
                 if (!r->quiet) r->methnoted |= 1u << (b.method & 31);
                 continue;
             }
-            if (c->external) {
-                if (n < 5 || get32(src) != aa_crc32(0, src + 4, n - 4)) n = -1;
-                else { src += 4; n -= 4; }
-            }
-            if (n > 0) n = c->unpack(src, n, r->raw, (long)b.raw, r->work);
         }
         if (n != (long)b.raw || aa_crc32(0, r->raw, n) != b.crc) {
             r->damage = 1;

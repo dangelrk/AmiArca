@@ -392,10 +392,13 @@ COMPRESSION
 
 Data that does not get smaller is stored as it is.
 
-@{b}Archives made with PP or XPK can only be unpacked on an Amiga that
-has the library.@{ub} A PC can still list them. For backups that must be
-readable in many years, and for the system partition, use FAST,
-BEST or STORE.
+@{b}On an Amiga, archives made with PP or XPK can only be unpacked if it
+has the library.@{ub} On a PC, amiarca unpacks PP, RAKE and NUKE; it can
+only list archives made with other modules.
+
+For backups that must be readable in many years, and for the system
+partition, use FAST, BEST or STORE. A good choice for everything else
+is RAKE: on a 68030 it was faster and packed better than BEST.
 
 @endnode
 

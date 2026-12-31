@@ -103,8 +103,8 @@ the blocks of an AmiArca archive that was itself *saved* as a file.
 | 0 | stored, stored length = raw length | everywhere |
 | 1 | one block in LZ4 block format, without LZ4 frame and without reference to earlier blocks | everywhere |
 | 2 | reserved (Deflate) | - |
-| 3 | XPK | Amiga with `xpkmaster.library` and the same module |
-| 4 | PowerPacker | Amiga with `powerpacker.library` |
+| 3 | XPK | Amiga with `xpkmaster.library` and the same module; `amiarca` on a PC for `RAKE` and `NUKE` |
+| 4 | PowerPacker | Amiga with `powerpacker.library`; `amiarca` on a PC |
 | 5-31 | free | - |
 
 - **Methods 3 and 4** store a `u32` CRC32 of all following stored bytes first. It

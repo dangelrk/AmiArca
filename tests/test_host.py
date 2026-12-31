@@ -232,4 +232,15 @@ if os.geteuid():
     (S2 / 'ok').chmod(0)
     assert 'not readable: ok' in run('create', S2, W / 'b4', rc=5)
     (S2 / 'ok').chmod(0o644)
+
+# packed on the Amiga by XPK and PowerPacker (tests/data), the same files as with LZ4
+DATA = pathlib.Path(__file__).resolve().parent / 'data'
+for m, text in (('lz4', 'lz4 fast'), ('rake', 'xpk RAKE'), ('nuke', 'xpk NUKE'), ('pp', 'powerpacker mediocre')):
+    d = W / ('unxpk-' + m); d.mkdir(); shutil.copy(DATA / (m + '.arca'), d)
+    assert 'compression: ' + text in run('verify', d)
+    run('extract', d, W / ('unxpk-out-' + m))
+    got = {p.name: p.read_bytes() for p in (W / ('unxpk-out-' + m)).iterdir()}
+    if m == 'lz4': same = got
+    assert got == same and len(got) == 4, m
+
 print('test_host: %d program runs, ok' % count)
