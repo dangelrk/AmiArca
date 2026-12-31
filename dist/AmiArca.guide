@@ -622,8 +622,9 @@ so, it may contain errors, and media and computers can fail. Nobody
 guarantees that a backup is complete, that it can be read or restored
 later, or that no data is lost or damaged while saving or restoring.
 
-You use AmiArca at your own risk. As far as the law permits, the author
-is not liable for lost or damaged data or for any consequences.
+You use AmiArca at your own risk. The author gives no warranty and
+accepts no liability whatsoever, neither for lost or damaged data nor
+for any other damage.
 
 Therefore:
 

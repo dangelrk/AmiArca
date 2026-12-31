@@ -47,10 +47,11 @@ welcome. Developed with the help of Claude (an AI assistant by Anthropic).
 NO GUARANTEE FOR YOUR DATA
 --------------------------
 There is no guarantee that a backup is complete or can be restored, or that
-no data is lost. You use AmiArca at your own risk; as far as the law
-permits, the author is not liable for lost or damaged data. Never let it be
-your only backup: keep a second one, made with another program, and try to
-restore before you delete or format anything.
+no data is lost. You use AmiArca at your own risk. The author gives no
+warranty and accepts no liability whatsoever, neither for lost or damaged
+data nor for any other damage. Never let it be your only backup: keep a
+second one, made with another program, and try to restore before you delete
+or format anything.
 
 Deutsch
 -------
@@ -65,10 +66,11 @@ Wiederherstellen ist bisher nur in Emulatoren getestet.
 
 KEINE GARANTIE FUER DEINE DATEN: Niemand garantiert, dass ein Backup
 vollstaendig ist, sich wiederherstellen laesst oder dass keine Daten
-verloren gehen. Benutzung auf eigene Gefahr; soweit gesetzlich zulaessig,
-keine Haftung fuer Datenverlust. Behalte immer ein zweites Backup, das mit
-einem anderen Programm gemacht wurde, und probiere das Wiederherstellen
-aus, bevor du etwas loeschst oder formatierst.
+verloren gehen. Benutzung auf eigene Gefahr. Der Autor uebernimmt keinerlei
+Gewaehrleistung und keinerlei Haftung, weder fuer Datenverlust noch fuer
+sonstige Schaeden. Behalte immer ein zweites Backup, das mit einem anderen
+Programm gemacht wurde, und probiere das Wiederherstellen aus, bevor du
+etwas loeschst oder formatierst.
 
 License
 -------

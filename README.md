@@ -10,8 +10,8 @@ Windows, macOS and Linux.
 > on Linux yet.
 
 > **No guarantee for your data.** Nobody guarantees that a backup is complete, that it can
-> be restored, or that no data is lost. You use AmiArca at your own risk; as far as the law
-> permits, the author is not liable for lost or damaged data. Never let it be your only
+> be restored, or that no data is lost. You use AmiArca at your own risk. The author gives no
+> warranty and accepts no liability whatsoever, neither for lost or damaged data nor for any other damage. Never let it be your only
 > backup: keep a second one made with another program, and try to restore before you
 > delete or format anything.
 
