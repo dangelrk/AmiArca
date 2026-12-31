@@ -172,3 +172,20 @@ Saving is calculated from the total time and the speed of testing.
 | PowerPacker, level 4 | 3442571 | 61.6 % | about 9 KB/s | 345 KB/s | 10:07 |
 | XPK SQSH, level Auto | 3414052 | 61.1 % | about 9 KB/s | 296 KB/s | 10:44 |
 | XPK RAKE, level Auto | 3285253 | 58.8 % | about 82 KB/s | 408 KB/s | 1:20 |
+
+### A method of our own: first look (2026-12-31)
+
+`proto/lab.c` on the host, blocks of 64 KB. Exact sums of code lengths and tables, but no real
+packer yet, so **no speed**. As a check it also calculates LZ4: 69.7 and 63.9 % for `C:`, the real
+archives have 69.8 and 64.0 %. All with "repeat" (the last distance costs next to nothing).
+
+| Search | Codes | `C:` of the A1200 | OS 3.2.3, 28.9 MB |
+|---|---|---|---|
+| one try, like LZ4 fast | fixed | 60.5 % | 55.8 % |
+| one try | Huffman for lengths and distances | 57.8 % | 52.9 % |
+| one try | Huffman for everything | 54.9 % | 50.4 % |
+| 4 tries | fixed | 58.0 % | 52.5 % |
+| 4 tries | Huffman for lengths and distances | 55.5 % | 49.8 % |
+| 8 tries, lazy | Huffman for everything | 52.1 % | 46.6 % |
+| for comparison | LZ4 fast / best | 69.8 / 64.0 % | 65.8 / 57.9 % |
+| for comparison | XPK RAKE / NUKE | 58.8 / 58.3 % | not measured |
