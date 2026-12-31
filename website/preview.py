@@ -27,7 +27,7 @@ build.LHA['amiarca'] = '/files/ami/AmiArca.lha'
 build.GITHUB['amiarca'] = 'https://github.com/dangelrk/AmiArca'
 build.HANDBUCH_BILDER['amiarca'] = {
     'node-window': [('ar-laeuft', 'AmiArca sichert eine Partition.')],
-    'node-restore': [('ar-frage', 'Rückfrage bei einer vorhandenen Datei.')],
+    'node-restore': [('ar-frage', 'Rückfrage vor dem Wiederherstellen.')],
     'node-verify': [('ar-cli', 'AmiArcaCLI LIST zeigt den Inhalt eines Archivs.')],
 }
 build.SRC, build.IMG, build.DIST = HERE, HERE / 'img', OUT
