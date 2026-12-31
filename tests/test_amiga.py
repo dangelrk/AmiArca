@@ -132,7 +132,7 @@ do('BACKUP TST:case arccase', 0)
 
 env = dict(os.environ)
 r = subprocess.run([str(Path(__file__).resolve().parent.parent / 'tools' / 'emu.sh'), machine, str(W),
-                    '\n'.join(script), '500'], env=env, capture_output=True, text=True)
+                    '\n'.join(script), os.environ.get('AA_TIME', '500')], env=env, capture_output=True, text=True)
 got = (W / 'rc.txt').read_text().split()
 text = {i: (W / ('%d.txt' % i)).read_text('latin-1') if (W / ('%d.txt' % i)).exists() else '' for i in range(1, n + 1)}
 if '-v' in sys.argv:
@@ -145,6 +145,7 @@ assert len(got) == n and not bad_rc, (len(got), n, bad_rc, r.stdout, [text[i] fo
 assert tree(W / 'back') == want and tree(W / 'back2') == want
 assert tree(W / 'one') == {k: want[k] for k in ('sub', 'sub/deeper', 'sub/deeper/x', 'text')}
 assert 'still in use 0' in text[backup] and 'Archive verified' in text[backup]
+assert 'compression: ' + ('lz4 fast' if machine == 'a500' else 'arca fast') in text[backup], text[backup]      # the preset
 assert 'exists, skipped: sub/deeper/x' in text[again]
 pc('extract', W / 'arc', W / 'host')
 assert tree(W / 'host') == want

@@ -4,9 +4,20 @@ A small, file-based backup program for AmigaOS (68000, 1 MB RAM) with a
 documented, platform-independent archive format, and command line tools for
 Windows, macOS and Linux.
 
-> **Status:** the Amiga program works in the Shell and with a window (phase 5), so
-> far tested in emulators only. The PC tools are tested on macOS and Windows. They have
-> not been built or tested on Linux yet.
+> **Status:** version 0.1, the first one. Saving and checking are tested on a real A1200
+> with 68030 and AmigaOS 3.2; restoring, the boot disk and the A500 in emulators only.
+> Kickstart 2.04 to 3.1 is untested. The PC tools are tested on macOS and Windows, not
+> on Linux yet.
+
+> **No guarantee for your data.** Nobody guarantees that a backup is complete, that it can
+> be restored, or that no data is lost. You use AmiArca at your own risk; as far as the law
+> permits, the author is not liable for lost or damaged data. Never let it be your only
+> backup: keep a second one made with another program, and try to restore before you
+> delete or format anything.
+
+**Download:** [Releases](https://github.com/dangelrk/AmiArca/releases) or
+[Aminet](https://aminet.net/package/disk/bakup/AmiArca) (`disk/bakup/AmiArca.lha`), manual in
+German: [planet-rk.de](https://planet-rk.de/ami/amiarca.html).
 
 AmiArca saves an Amiga partition or any folder into an archive made of segment
 files (`.arca`) and restores it, including protection bits, file comments and
@@ -36,7 +47,7 @@ without `create`.
 |---|---|
 | [dist/AmiArca.guide](dist/AmiArca.guide) | manual for the Amiga (AmigaGuide) |
 | [dist/AmiArca_deutsch.guide](dist/AmiArca_deutsch.guide) | the same in German |
-| [website](website/README.md) | draft of the web page, not published |
+| [website](website/README.md) | web page (German) |
 | [docs/archive-format.md](docs/archive-format.md) | archive format, version 1 |
 | [docs/architecture.md](docs/architecture.md) | structure of the program, rules for the Amiga part |
 | [docs/building.md](docs/building.md) | building and testing |
@@ -48,7 +59,7 @@ without `create`.
 
 Copyright (C) 2026 Ronny Krueger, licensed under the GNU General Public License,
 version 3 (GPLv3), see
-[LICENSE](LICENSE). This program comes without any warranty.
+[LICENSE](LICENSE). This program comes without any warranty, also for the safety of your data.
 
 The unpackers for XPK and PowerPacker in the PC program are based on
 [ancient](https://github.com/temisu/ancient), Copyright (c) 2017-2026 Teemu Suutari, BSD 2-Clause

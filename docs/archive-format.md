@@ -1,6 +1,6 @@
 # AmiArca archive format
 
-**Format version 1**, released on 2026-12-30. Changes that a reader of this
+**Format version 1**, released on 2026-12-31. Changes that a reader of this
 version would not understand need a new version number (section 12).
 
 ## 1. Basic rules

@@ -15,7 +15,8 @@ for the PC reads and writes the same archives.
 - runs on a 68000 with 1 MB; versions for the 68020 and better included
 - keeps protection bits, comments, dates, empty drawers and links
 - segments of any size, for floppy disks, FAT media or CD
-- LZ4 built in; PowerPacker and XPK if installed
+- two methods built in: LZ4 (fast) and Arca (much smaller); PowerPacker
+  and XPK if installed
 - damaged archives: everything that is still readable is restored, the rest
   is listed by name
 - never cuts long file names silently
@@ -26,7 +27,8 @@ for the PC reads and writes the same archives.
 Requirements
 ------------
 - AmigaOS 2.04 or newer, 68000 or better
-- about 310 KB of free memory at most, plus the program
+- about 370 KB of free memory at most, 180 KB with LZ4 fast, plus the
+  program
 - optional: asl.library (file requester), powerpacker.library 35,
   xpkmaster.library, Installer (for the boot disk script)
 
@@ -37,11 +39,18 @@ Copy the drawer AmiArca to any place and read AmiArca.guide
 
 Status
 ------
-First version, tested in emulators only so far: A500 with 1 MB, A1200 and
-68030, Kickstart 3.2. Reports about real machines and Kickstart 2.04 to 3.1
-are welcome. Keep a second backup made with another program, and try to
-restore before you rely on it. Developed with the help of Claude (an AI
-assistant by Anthropic).
+First version. Saving and checking work on a real A1200 with 68030 and
+AmigaOS 3.2. Restoring, the boot disk and the A500 with 1 MB have been
+tested in emulators only. Kickstart 2.04 to 3.1 is untested, reports are
+welcome. Developed with the help of Claude (an AI assistant by Anthropic).
+
+NO GUARANTEE FOR YOUR DATA
+--------------------------
+There is no guarantee that a backup is complete or can be restored, or that
+no data is lost. You use AmiArca at your own risk; as far as the law
+permits, the author is not liable for lost or damaged data. Never let it be
+your only backup: keep a second one, made with another program, and try to
+restore before you delete or format anything.
 
 Deutsch
 -------
@@ -51,7 +60,15 @@ Datum und leere Schubladen bleiben erhalten. Die Archive lassen sich auch
 am PC lesen und schreiben. Es gibt ein Programm mit Fenster (AmiArca) und
 eines fuer die Shell (AmiArcaCLI). Laeuft ab OS 2.04 und 68000 mit 1 MB.
 Die Programme sind englisch, die Anleitung gibt es deutsch und englisch.
-Bisher nur in Emulatoren getestet.
+Sichern und Pruefen laufen auf einem echten A1200 mit 68030; das
+Wiederherstellen ist bisher nur in Emulatoren getestet.
+
+KEINE GARANTIE FUER DEINE DATEN: Niemand garantiert, dass ein Backup
+vollstaendig ist, sich wiederherstellen laesst oder dass keine Daten
+verloren gehen. Benutzung auf eigene Gefahr; soweit gesetzlich zulaessig,
+keine Haftung fuer Datenverlust. Behalte immer ein zweites Backup, das mit
+einem anderen Programm gemacht wurde, und probiere das Wiederherstellen
+aus, bevor du etwas loeschst oder formatierst.
 
 License
 -------

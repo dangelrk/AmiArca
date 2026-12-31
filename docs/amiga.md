@@ -60,8 +60,8 @@ as the file requester. Without it only the log file is missing.
 
 | Option | Meaning |
 |---|---|
-| `PACK STORE`, `FAST`, `BEST` | no compression, LZ4 fast (default), LZ4 smaller but slow |
-| `PACK ARCA [LEVEL 1-3]` | our own method, much smaller than `BEST` and faster: 1 fast, 2 normal (default), 3 best |
+| `PACK STORE`, `FAST`, `BEST` | no compression, LZ4 fast (default on a 68000), LZ4 smaller but slow |
+| `PACK ARCA [LEVEL 1-3]` | our own method, much smaller than `BEST` and faster: 1 fast (default from 68020 on), 2 normal, 3 best |
 | `PACK PP [LEVEL 0-4]` | powerpacker.library V35 or newer; default 2 |
 | `PACK NUKE [LEVEL 1-100]` | any XPK module by its four letters; needs xpkmaster.library |
 | `SEGSIZE` | bytes, `k`, `m`, or `dd` (880 KB disk), `720`, `1440` (PC disks); default `100m` |

@@ -495,17 +495,19 @@ ULONG job_size(const char *s)
     return *s || v < (ULONG)AF_SEGMIN || v > (ULONG)AF_SEGMAX ? 0 : (ULONG)v;
 }
 
+int job_fastcpu(void) { return (SysBase->AttnFlags & AFF_68020) != 0; }
+
 int job_pack(struct aa_backup_opt *o, const char *pack, const LONG *level, char *module)
 {
     int i;
-    o->codec = AF_LZ4;
+    o->codec = pack || !job_fastcpu() ? AF_LZ4 : AF_ARCA;
     if (pack && !job_same(pack, "FAST")) {
         if (job_same(pack, "BEST")) o->level = 1;
         else if (job_same(pack, "STORE")) o->codec = AF_STORE;
         else if (job_same(pack, "ARCA")) {
             o->codec = AF_ARCA;
             if (level && (*level < 1 || *level > 3)) return complain("ARCA has the levels 1 to 3");
-            o->level = level ? (int)*level - 1 : 1;
+            o->level = level ? (int)*level - 1 : 0;
             return RC_OK;
         }
         else if (job_same(pack, "PP") || job_same(pack, "POWERPACKER")) {
@@ -528,7 +530,7 @@ int job_pack(struct aa_backup_opt *o, const char *pack, const LONG *level, char 
             say(pc ? " on an Amiga, or amiarca on a PC.\n" : " on an Amiga; not possible on a PC.\n");
         }
     }
-    if (level && o->codec < AF_XPK) return complain("LEVEL is only for ARCA, PP and XPK modules");
+    if (level && o->codec != AF_XPK && o->codec != AF_POWERPACKER) return complain("LEVEL is only for ARCA, PP and XPK modules");
     return RC_OK;
 }
 

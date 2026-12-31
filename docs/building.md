@@ -12,6 +12,8 @@ make host-test   # tests of the command line program with real files
 Without the Amiga compiler, run `make pc-test`. `make test` also compiles the core for
 the 68000.
 
+`tools/mkmac.sh FOLDER` makes the ZIP archive for macOS (Apple and Intel) of a release.
+
 If the sanitizers are not available: `make SAN= pc-test`.
 
 ## Windows
@@ -69,7 +71,7 @@ test_amifs SmartFilesystem 53465300  ; on uaehf.device unit 1
 
 Linux builds are untested so far.
 
-A test may hang now and then (about once in 1000 program starts) while files are written
+A test may hang now and then (up to one run in six when several emulators run at full speed; the same without AmiArca) while files are written
 to a folder of the host. This is the folder emulation of FS-UAE: its file system thread is idle
 while the Amiga waits for the answer. It does not happen on emulated Amiga volumes. Start
 the test again.

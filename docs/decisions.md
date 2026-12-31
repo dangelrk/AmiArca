@@ -15,7 +15,7 @@ the appendix.
 | E8 | CRC32 in assembler | 111.5 instead of 39.7 KB/s |
 | E9 | No record crosses a block | every intact block can be read on its own; carrying on after errors becomes simple |
 | E10 | Archive ID in the block header too | otherwise the search after damage could end up in an archive saved as a file |
-| E11 | **LZ4 fast is the default** on all machines, best is an option, store is possible | client, measured |
+| E11 | **LZ4 fast is the default** on a 68000, best is an option, store is possible; from 68020 on and on a PC see E31 | client, measured |
 | E12 | No SHA-256 | costs a lot of time on the 68000 and does not protect against tampering without a signature |
 | E13 | Interface for further methods | client; see architecture.md |
 | E14 | No grouping by file type | gains 0.3 points at most; needs all files sorted in RAM and breaks the folder order |
@@ -34,7 +34,8 @@ the appendix.
 | E27 | The checksum file is called `backup.sum`, not `backup.info`; the program never creates a `.info` that is not an icon | client. The Workbench hides `.info` files: after moving an archive the file stayed behind unseen and blocked the next backup |
 | E28 | The two LZ4 levels are called fast and best; in the window they are levels of the method LZ4 | client; the usual words.  |
 | E29 | The PC program unpacks XPK RAKE, XPK NUKE and PowerPacker | client. RAKE and NUKE were the best methods on the real A1200. Rewritten in C from "ancient" (BSD-2-Clause), about 200 lines; checked with archives from the real machine. SQSH and other modules are named, not unpacked |
-| E30 | Method of our own, **Arca**, with the levels fast, normal, best | client. Smaller and faster than RAKE and NUKE, no library, unpacks everywhere. LZ4 fast stays the default. Reviewed independently: every assembler instruction simulated, own decoder in Python (`tools/arca_spec.py`) |
+| E30 | Method of our own, **Arca**, with the levels fast, normal, best | client. Smaller and faster than RAKE and NUKE, no library, unpacks everywhere. Reviewed independently: every assembler instruction simulated, own decoder in Python (`tools/arca_spec.py`) |
+| E31 | **Arca fast is the default** from 68020 on and on a PC; a 68000 keeps LZ4 fast; LZ4 best stays | client. On the A1200 12 points smaller for 14 s more per 5.5 MB; on a 68000 it packs at a third of the speed and needs twice the memory |
 
 ## Appendix: compression measurements
 
@@ -173,6 +174,9 @@ Saving is calculated from the total time and the speed of testing.
 | PowerPacker, level 4 | 3442571 | 61.6 % | about 9 KB/s | 345 KB/s | 10:07 |
 | XPK SQSH, level Auto | 3414052 | 61.1 % | about 9 KB/s | 296 KB/s | 10:44 |
 | XPK RAKE, level Auto | 3285253 | 58.8 % | about 82 KB/s | 408 KB/s | 1:20 |
+| Arca fast | 3227122 | 57.7 % | about 125 KB/s | 355 KB/s | 0:59 |
+| Arca normal | 3111810 | 55.7 % | about 98 KB/s | 355 KB/s | 1:11 |
+| Arca best | 2969390 | 53.1 % | about 86 KB/s | 305 KB/s | 1:21 |
 
 ### A method of our own: first look (2026-12-31)
 

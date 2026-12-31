@@ -3,7 +3,8 @@ beschreibung:Schritt für Schritt zu AmiArca {{v:amiarca}}: Partitionen und Schu
 <h1>AmiArca</h1>
 <p><span class="versionsmarke">Version {{v:amiarca}}</span><span class="platforms">Amiga · Mac und PC (Kommandozeile)</span> <a class="download" href="{{lha:amiarca}}">AmiArca {{v:amiarca}} direkt laden (LHA)</a> <a class="download" href="{{dl:amiarca}}">AmiArca auf Aminet</a> <a class="download" href="{{gh:amiarca}}">Quellen auf GitHub</a></p>
 <p class="lead">Backups für den Amiga, die sich auch am PC auspacken lassen: Partition oder Schublade sichern, prüfen und wiederherstellen.</p>
-<p class="hinweis"><strong>Experimentell:</strong> Mit Hilfe von Claude (KI-Assistent von Anthropic) entwickelt, in erster Linie für den Eigengebrauch des Autors, und bisher nur in Emulatoren getestet. Behalte ein zweites Backup, das mit einem anderen Programm gemacht wurde.</p>
+<p class="hinweis"><strong>Experimentell:</strong> Mit Hilfe von Claude (KI-Assistent von Anthropic) entwickelt, in erster Linie für den Eigengebrauch des Autors, und in der ersten Fassung. Sichern und Prüfen laufen auf einem echten A1200 mit 68030, das Wiederherstellen ist bisher nur in Emulatoren getestet.</p>
+<p class="hinweis"><strong>Keine Garantie für deine Daten:</strong> Niemand garantiert, dass ein Backup vollständig ist, sich wiederherstellen lässt oder dass keine Daten verloren gehen. Du benutzt AmiArca auf eigene Gefahr; soweit das Gesetz es zulässt, haftet der Autor nicht für Datenverlust. Behalte immer ein zweites Backup, das mit einem anderen Programm gemacht wurde, und probiere das Wiederherstellen aus, bevor du etwas löschst oder formatierst.</p>
 
 <nav class="inhalt"><strong>In dieser Anleitung</strong><ol>
 <li><a href="#kann">Was es kann</a></li>
@@ -22,7 +23,7 @@ beschreibung:Schritt für Schritt zu AmiArca {{v:amiarca}}: Partitionen und Schu
 <li>Das Archiv besteht aus Teildateien in wählbarer Größe, passend für Disketten, FAT-Medien oder eine CD.</li>
 <li>Ist eine Teildatei beschädigt oder verloren, stellt AmiArca den Rest trotzdem wieder her und nennt, was fehlt.</li>
 <li>Passt ein langer Name nicht auf das Ziel, fragt AmiArca vorher. Kein Name wird stillschweigend gekürzt.</li>
-<li>LZ4 ist eingebaut und schnell genug für einen 68000. Unser eigenes Verfahren Arca packt deutlich kleiner. Wer mag, nimmt PowerPacker oder XPK.</li>
+<li>Zwei Verfahren sind eingebaut: LZ4 ist schnell genug für einen 68000, das eigene Verfahren Arca packt deutlich kleiner und ist ab 68020 voreingestellt. Wer mag, nimmt PowerPacker oder XPK.</li>
 </ul>
 <p>AmiArca macht vollständige Backups, keine inkrementellen. Es kopiert Dateien, keine Blöcke: Eine Partition wird in eine formatierte Partition wiederhergestellt.</p>
 
@@ -62,7 +63,7 @@ AmiArcaCLI RESTORE Backup:Work-1 RAM:Neu Texte/Brief</code></pre>
 {{fig:ar-cli|AmiArcaCLI LIST zeigt den Inhalt eines Archivs.}}
 
 <h2 id="pc">Am PC</h2>
-<p>Das Kommandozeilenprogramm <code>amiarca</code> liest und schreibt dieselben Archive. Du baust es aus den <a href="{{gh:amiarca}}">Quellen</a>; getestet ist es bisher unter macOS.</p>
+<p>Das Kommandozeilenprogramm <code>amiarca</code> liest und schreibt dieselben Archive. Du baust es aus den <a href="{{gh:amiarca}}">Quellen</a>; getestet ist es bisher unter macOS und Windows.</p>
 <pre><code>amiarca list Backup
 amiarca extract Backup Ziel</code></pre>
 <p>Mit PowerPacker oder XPK gepackte Archive brauchen auf dem Amiga die passende Library. Am PC lassen sich PowerPacker, RAKE und NUKE auspacken. Nimm für Backups, die lange lesbar bleiben sollen, das eingebaute LZ4 oder Arca.</p>

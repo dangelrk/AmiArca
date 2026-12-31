@@ -47,7 +47,7 @@ static STRPTR pplevels[] = { (STRPTR)"0", (STRPTR)"1", (STRPTR)"2", (STRPTR)"3",
 static STRPTR xpklevels[] = { (STRPTR)"Auto", (STRPTR)"10", (STRPTR)"20", (STRPTR)"30", (STRPTR)"40", (STRPTR)"50",
                               (STRPTR)"60", (STRPTR)"70", (STRPTR)"80", (STRPTR)"90", (STRPTR)"100", 0 };
 static STRPTR *const levels[P_COUNT] = { lz4levels, arcalevels, nolevel, pplevels, xpklevels };
-static int levelsel[P_COUNT] = { 0, 1, 0, 2, 0 };     /* each method keeps its own */
+static int levelsel[P_COUNT] = { 0, 0, 0, 2, 0 };     /* each method keeps its own */
 static STRPTR exists[] = { (STRPTR)"Ask", (STRPTR)"Replace", (STRPTR)"Keep", 0 };
 static const int existarg[] = { AA_OVER_ASK, AA_OVER_REPLACE, AA_OVER_SKIP };
 
@@ -630,10 +630,10 @@ static int layout(void)                 /* 0 = does not fit with this font, -1 =
         g = make(g, STRING_KIND, i ? G_ARCHIVE : G_FILES, lab, y, w - 14 * cw, h, i ? "_Archive" : "_Files", GTST_MaxChars, 255, TAG_IGNORE, 0);
         g = make(g, BUTTON_KIND, i ? G_ARCHIVE_ASL : G_FILES_ASL, left + w - 4 * cw, y, 4 * cw, h, "...", TAG_IGNORE, 0, TAG_IGNORE, 0);
     }
-    g = make(g, CYCLE_KIND, G_PACK, lab, y, 15 * cw, h, "Pac_k", GTCY_Labels, (ULONG)packs, TAG_IGNORE, 0);
+    g = make(g, CYCLE_KIND, G_PACK, lab, y, 15 * cw, h, "Pac_k", GTCY_Labels, (ULONG)packs, GTCY_Active, (ULONG)packsel);
     g = make(g, STRING_KIND, G_MODULE, left + 29 * cw, y, 13 * cw / 2, h, "XPK", GTST_MaxChars, 4, GA_Disabled, 1);
     g = make(g, BUTTON_KIND, G_MODULE_LIST, left + 71 * cw / 2, y, 3 * cw, h, "...", GA_Disabled, 1, TAG_IGNORE, 0);
-    g = make(g, CYCLE_KIND, G_LEVEL, left + 45 * cw, y, 19 * cw / 2, h, "Level", GTCY_Labels, (ULONG)lz4levels, TAG_IGNORE, 0);
+    g = make(g, CYCLE_KIND, G_LEVEL, left + 45 * cw, y, 19 * cw / 2, h, "Level", GTCY_Labels, (ULONG)levels[packsel], GTCY_Active, (ULONG)levelsel[packsel]);
     g = make(g, CYCLE_KIND, G_SEGSIZE, left + w - 15 * cw, y, 15 * cw, h, "Part_s", GTCY_Labels, (ULONG)sizes, TAG_IGNORE, 0);
     y += step;
     g = make(g, STRING_KIND, G_EXCLUDE, lab, y, 24 * cw, h, "E_xclude", GTST_MaxChars, 255, TAG_IGNORE, 0);
@@ -741,6 +741,7 @@ int main(int argc, char **argv)
         menu = CreateMenusA(newmenu, 0);
         if (vi && dri && menu && LayoutMenus(menu, vi, GTMN_NewLookMenus, 1, TAG_END)) {
             set_font(GfxBase->DefaultFont);     /* the system font always has a fixed width */
+            packsel = job_fastcpu() ? P_ARCA : P_LZ4;
             e = layout();
             if (!e && (topaz = OpenFont(&small)) != 0) { set_font(topaz); e = layout(); }
         }

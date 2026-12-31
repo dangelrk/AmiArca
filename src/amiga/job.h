@@ -49,6 +49,7 @@ int  job_extract(const char *archive, const char *to, struct aa_extract_opt *o, 
 int  job_list(const char *archive);
 
 /* PACK value into o; module: 8 bytes; level 0 = not given. RC_OK or RC_FAIL */
+int  job_fastcpu(void);          /* 68020 or better: Arca is the default instead of LZ4 */
 int  job_pack(struct aa_backup_opt *o, const char *pack, const LONG *level, char *module);
 ULONG job_size(const char *s);          /* segment size, 0 = invalid */
 int  job_same(const char *a, const char *b);    /* case does not matter */

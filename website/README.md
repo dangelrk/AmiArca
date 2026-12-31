@@ -1,13 +1,14 @@
-# Web page (draft)
+# Web page
 
-`amiarca.html` is the page for https://planet-rk.de/ami/, in German like the other pages
-there. **It is not published and nothing links to it.** `python3 website/preview.py` builds it,
-together with the manual made from `dist/AmiArca_deutsch.guide`, into `build/website/`.
-In the preview the links to the other programs and the visitor counter do not work.
+`amiarca.html` is the source of https://planet-rk.de/ami/amiarca.html, in German like the other
+pages there. `python3 website/preview.py` builds a preview, together with the manual made from
+`dist/AmiArca_deutsch.guide`, in `build/website/`. In the preview the links to the other programs
+and the visitor counter do not work.
 
-The site itself is in the AmiCloud repository, which is public. That is why the draft is kept here.
+The site itself is in the AmiCloud repository. Its copy of the page and of the pictures comes from
+here: change them here first.
 
-## Publishing, after the release
+## What was done to publish it
 
 1. AmiArca.lha is on Aminet (`disk/bakup`), and the GitHub repository is public.
 2. PlanetRK: add AmiArca to `PROGRAMME` in `website/tools/ami_archive.py`, put

@@ -307,9 +307,9 @@ static int usage(int rc)
 "  --report FILE        also write all messages to FILE\n"
 #ifndef AA_EXTRACT_ONLY
 "\nCreating:\n"
-"  --fast               LZ4, fast (default)\n"
+"  --fast               LZ4, fast\n"
 "  --best               LZ4, smaller but slower\n"
-"  --arca               Arca, much smaller than --best; also --arca-fast, --arca-best\n"
+"  --arca               Arca, much smaller than LZ4 (default); also --arca-normal, --arca-best\n"
 "  --store              no compression\n"
 "  --segment-size SIZE  bytes, or with k, m; or dd (Amiga 880 KB), 720, 1440 (PC disks);\n"
 "                       default 100m\n"
@@ -556,7 +556,7 @@ static int run(int ac, char **av)
     const char *config = 0;
     int e;
     memset(&b, 0, sizeof b);
-    b.segsize = 100 * 1024 * 1024; b.blocksize = 65536; b.codec = AF_LZ4;
+    b.segsize = 100 * 1024 * 1024; b.blocksize = 65536; b.codec = AF_ARCA;
 #endif
     aa_codec_loader(unxpk_load);
     memset(&x, 0, sizeof x);
@@ -591,8 +591,8 @@ static int run(int ac, char **av)
 #ifndef AA_EXTRACT_ONLY
         else if (OPT("--fast")) { b.codec = AF_LZ4; b.level = 0; }
         else if (OPT("--best")) { b.codec = AF_LZ4; b.level = 1; }
-        else if (OPT("--arca")) { b.codec = AF_ARCA; b.level = 1; }
-        else if (OPT("--arca-fast")) { b.codec = AF_ARCA; b.level = 0; }
+        else if (OPT("--arca")) { b.codec = AF_ARCA; b.level = 0; }
+        else if (OPT("--arca-normal")) { b.codec = AF_ARCA; b.level = 1; }
         else if (OPT("--arca-best")) { b.codec = AF_ARCA; b.level = 2; }
         else if (OPT("--store")) b.codec = AF_STORE;
         else if (ARG("--segment-size")) {

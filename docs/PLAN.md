@@ -1,6 +1,6 @@
 # AmiArca development plan
 
-As of 2026-12-30. Based on the [requirements](../AmiArca_Claude_Code_Anweisung.md)
+As of 2026-12-31. Based on the [requirements](../AmiArca_Claude_Code_Anweisung.md)
 (German). Details are in [archive-format.md](archive-format.md),
 [architecture.md](architecture.md) and [decisions.md](decisions.md).
 
@@ -11,7 +11,7 @@ As of 2026-12-30. Based on the [requirements](../AmiArca_Claude_Code_Anweisung.m
 | 3 PC tools | done on macOS and Windows; Linux not built yet |
 | 4 Amiga CLI | done in the emulator; real hardware and Kickstart 2.04 to 3.1 open |
 | 5 Amiga GUI | done in the emulator; backup and test after it work on a real A1200/030, restoring there is open |
-| 6 Compatibility and release | |
+| 6 Compatibility and release | version 0.1 released on 2026-12-31; open: restoring on real hardware, both A500, Kickstart 2.04 to 3.1, Linux |
 
 ## 1. Target machines
 

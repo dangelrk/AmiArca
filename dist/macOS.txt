@@ -1,0 +1,29 @@
+AmiArca @VERSION@, command line programs for macOS 11 or newer (Apple and Intel)
+
+  amiarca           lists, checks, unpacks and creates archives
+  amiarca-extract   the same without "create"
+
+In the Terminal, in this folder:
+
+  ./amiarca list Backup
+  ./amiarca extract Backup Target
+  ./amiarca --help
+
+The programs are not signed by Apple. If macOS refuses to start them:
+
+  xattr -d com.apple.quarantine amiarca amiarca-extract
+
+NO GUARANTEE FOR YOUR DATA. Nobody guarantees that a backup is complete, that
+it can be restored, or that no data is lost. You use AmiArca at your own risk;
+as far as the law permits, the author is not liable for lost or damaged data.
+Always keep a second backup made with another program.
+
+KEINE GARANTIE FÜR DEINE DATEN. Niemand garantiert, dass ein Backup vollständig
+ist, sich wiederherstellen lässt oder dass keine Daten verloren gehen. Benutzung
+auf eigene Gefahr; soweit gesetzlich zulässig, keine Haftung für Datenverlust.
+Behalte immer ein zweites Backup, das mit einem anderen Programm gemacht wurde.
+
+Copyright (C) 2026 Ronny Krueger, GNU General Public License, version 3 (GPLv3),
+see LICENSE.txt. Source code: https://github.com/dangelrk/AmiArca
+The unpackers for XPK and PowerPacker are based on "ancient" by Teemu Suutari,
+see ancient-LICENSE.txt.

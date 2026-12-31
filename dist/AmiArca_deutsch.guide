@@ -38,6 +38,7 @@ Beschriftungen so, wie sie auf dem Bildschirm stehen.
   @{" Probleme          " link Problems}  Meldungen und Abhilfe
   @{" Grenzen           " link Limits}
 
+  @{" Deine Daten       " link Data}  @{b}Keine Garantie, bitte lesen@{ub}
   @{" Lizenz            " link License}  GNU GPL, keine Gewährleistung
 
 @endnode
@@ -70,9 +71,10 @@ Was AmiArca nicht macht:
   - Es macht nur vollständige Backups, keine inkrementellen.
   - Es verschlüsselt nicht.
 
-@{b}Dies ist Version @VERSION@, bisher nur in Emulatoren getestet.@{ub} Siehe
-@{"Grenzen" link Limits}. Behalte ein zweites Backup, das mit einem anderen
-Programm gemacht wurde.
+@{b}Dies ist Version @VERSION@, die erste. Es gibt keine Garantie, dass deine
+Daten damit sicher sind.@{ub} Behalte ein zweites Backup, das mit einem
+anderen Programm gemacht wurde, und lies @{"Deine Daten" link Data} und
+@{"Grenzen" link Limits}.
 
 @endnode
 
@@ -405,11 +407,11 @@ amiarca.cfg selbst wird nur mit INCLUDECONFIG gesichert.
 @{b}KOMPRIMIERUNG@{ub}
 
     STORE         keine
-    FAST          LZ4, die Voreinstellung
+    FAST          LZ4, die Voreinstellung auf einem 68000
     BEST          LZ4, kleiner, aber viel langsamer
     ARCA          unser eigenes Verfahren: viel kleiner als BEST und
-                  schneller; LEVEL 1 schnell, 2 normal
-                  (Voreinstellung), 3 am kleinsten
+                  schneller; LEVEL 1 schnell (Voreinstellung
+                  ab 68020), 2 normal, 3 am kleinsten
     PP            powerpacker.library ab 35; LEVEL 0 bis 4,
                   Voreinstellung 2
     NUKE, SQSH... jedes XPK-Modul mit seinen vier Buchstaben;
@@ -517,7 +519,9 @@ Archive:
     amiarca create Ordner Backup
 
 Es gehört zum Quellcode (https://github.com/dangelrk/AmiArca) und wird
-mit "make host" gebaut. Getestet ist es bisher nur unter macOS.
+mit "make host" gebaut. Getestet ist es bisher unter macOS und Windows.
+Ohne weitere Angabe packt es mit Arca fast; "amiarca --help" zeigt
+alle Optionen.
 
 Schutzbits und Kommentare kann ein PC nicht speichern. "--metadata
 DATEI" schreibt sie in eine Textdatei.
@@ -613,12 +617,16 @@ Nimm FAST und BLOCKSIZE 16, oder die Bootdiskette.
 @node Limits "Grenzen"
 @toc Main
 @prev Problems
-@next License
+@next Data
 @{b}GRENZEN@{ub}
 
-  - Bisher nur in Emulatoren getestet: A500 (68000, 1 MB), A1200 und
-    68030 mit Kickstart 3.2. Echte Hardware und Kickstart 2.04 bis 3.1
-    stehen noch aus.
+  - Auf echter Hardware getestet: Sichern und Prüfen, auf einem A1200
+    mit 68030 und AmigaOS 3.2. Die Archive wurden auf einem Mac
+    ausgepackt und verglichen.
+  - Nur in Emulatoren getestet: das Wiederherstellen, die Bootdiskette,
+    der A500 (68000, 1 MB) und der A1200 ohne Turbokarte, alles mit
+    Kickstart 3.2.
+  - Nicht getestet: Kickstart 2.04 bis 3.1, 68040 und 68060.
   - Bei einem Assign auf mehrere Schubladen, etwa LIBS:, wird nur die
     erste gesichert, mit einer Warnung.
   - Ein harter Link auf eine Schublade im Ziel wird verfolgt, das
@@ -629,9 +637,41 @@ Nimm FAST und BLOCKSIZE 16, oder die Bootdiskette.
 
 @endnode
 
-@node License "Lizenz"
+@node Data "Deine Daten"
 @toc Main
 @prev Limits
+@next License
+@{b}DEINE DATEN@{ub}
+
+@{b}Es gibt keine Garantie, dass deine Daten sicher sind.@{ub}
+
+AmiArca prüft, was es schreibt, und ist gründlich getestet. Trotzdem
+kann es Fehler enthalten, und Medien und Rechner können ausfallen.
+Niemand garantiert, dass ein Backup vollständig ist, dass es sich
+später lesen oder wiederherstellen lässt, oder dass beim Sichern und
+Wiederherstellen keine Daten verloren gehen oder beschädigt werden.
+
+Du benutzt AmiArca auf eigene Gefahr. Soweit das Gesetz es zulässt,
+haftet der Autor nicht für verlorene oder beschädigte Daten und deren
+Folgen.
+
+Deshalb:
+
+  - Lass ein Archiv von AmiArca nie die einzige Kopie von etwas
+    Wichtigem sein. Behalte ein zweites Backup, mit einem anderen
+    Programm gemacht und auf einem anderen Medium.
+  - Lösche oder formatiere nichts, bevor du das Backup in eine leere
+    Schublade wiederhergestellt und die Dateien verglichen hast.
+  - Lass "Test after" eingeschaltet und prüfe alte Archive ab und zu
+    mit Verify.
+  - Eine erfolgreiche Prüfung zeigt, dass sich das Archiv lesen lässt.
+    Das Ausprobieren ersetzt sie nicht.
+
+@endnode
+
+@node License "Lizenz"
+@toc Main
+@prev Data
 @{b}LIZENZ@{ub}
 
 Copyright (C) 2026 Ronny Krueger
@@ -641,7 +681,8 @@ General Public License weitergeben und verändern, Version 3. Der
 Text steht in der Datei LICENSE.
 
 AmiArca wird in der Hoffnung verteilt, dass es nützlich ist, aber
-@{b}ohne jede Gewährleistung@{ub}. Benutzung auf eigene Gefahr.
+@{b}ohne jede Gewährleistung@{ub}. Das gilt auch für die Sicherheit deiner
+Daten, siehe @{"Deine Daten" link Data}. Benutzung auf eigene Gefahr.
 
 Quellcode: https://github.com/dangelrk/AmiArca
 

@@ -78,8 +78,8 @@ os.utime(S / 'dir1', (1100000000, 1100000000))
 want = tree(S)
 
 # ---- round trips, any part of the archive as argument
-for opts, text in ((['--store'], 'store'), ([], 'lz4 fast'), (['--fast'], 'lz4 fast'), (['--best'], 'lz4 best'),
-                   (['--arca-fast'], 'arca fast'), (['--arca'], 'arca normal'), (['--arca-best'], 'arca best')):
+for opts, text in ((['--store'], 'store'), ([], 'arca fast'), (['--fast'], 'lz4 fast'), (['--best'], 'lz4 best'),
+                   (['--arca'], 'arca fast'), (['--arca-normal'], 'arca normal'), (['--arca-best'], 'arca best')):
     for seg in ('50000', '840k', 'dd'):
         A, R = fresh('a'), W / 'r'
         rmtree(R)

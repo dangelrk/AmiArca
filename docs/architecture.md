@@ -86,8 +86,8 @@ long unpack(src, length, dst, room, work);
 
 plus number, name, names of the levels and memory needs.
 
-- **Built in:** store (no method) and LZ4 with the levels *fast* (default) and
-  *best*, and Arca with *fast*, *normal* and *best*.
+- **Built in:** store (no method) and LZ4 with the levels *fast* and
+  *best*, and Arca with *fast*, *normal* and *best*. Default: Arca fast, on a 68000 LZ4 fast.
 - **External:** the main program registers further methods at start with
   `aa_codec_register()`. Up to four at the same time. The core puts a CRC32 in
   front of their data and checks it before `unpack` is called, because old

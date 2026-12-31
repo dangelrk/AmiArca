@@ -35,6 +35,7 @@ comments, dates, empty drawers and links are kept.
   @{" Problems         " link Problems}  Messages and what to do
   @{" Limits           " link Limits}
 
+  @{" Your data        " link Data}  @{b}No guarantee, please read@{ub}
   @{" License          " link License}  GNU GPL, no warranty
 
 @endnode
@@ -65,8 +66,9 @@ What AmiArca is not:
  - It makes full backups only, no incremental ones.
  - It does not encrypt.
 
-@{b}This is version @VERSION@, and it has been tested in emulators only.@{ub}
-See @{"Limits" link Limits}. Keep a second backup made with another program.
+@{b}This is version @VERSION@, the first one. There is no guarantee that your
+data is safe with it.@{ub} Keep a second backup made with another program,
+and read @{"Your data" link Data} and @{"Limits" link Limits}.
 
 @endnode
 
@@ -385,10 +387,11 @@ amiarca.cfg itself is not saved, unless you choose INCLUDECONFIG.
 COMPRESSION
 
   STORE         none
-  FAST          LZ4, the default
+  FAST          LZ4, the default on a 68000
   BEST          LZ4, smaller, but much slower
   ARCA          our own method: much smaller than BEST and faster;
-                LEVEL 1 fast, 2 normal (default), 3 best
+                LEVEL 1 fast (the default from 68020 on), 2 normal,
+                3 best
   PP            powerpacker.library 35 or newer; LEVEL 0 to 4,
                 default 2
   NUKE, SQSH... any XPK module by its four letters; LEVEL 1 to 100
@@ -494,7 +497,9 @@ archives:
     amiarca create Folder Backup
 
 It is part of the source code (https://github.com/dangelrk/AmiArca) and
-is built with "make host". So far it has been tested on macOS only.
+is built with "make host". So far it has been tested on macOS and
+Windows. Without an option it packs with Arca fast; "amiarca --help"
+shows all options.
 
 A PC cannot store protection bits and comments. "--metadata FILE"
 writes them to a text file.
@@ -583,13 +588,16 @@ PROBLEMS
 @node Limits "Limits"
 @toc Main
 @prev Problems
-@next License
+@next Data
 
 LIMITS
 
- - Tested in emulators only: A500 (68000, 1 MB), A1200, 68030, with
-   Kickstart 3.2. Not yet tested on real hardware and with Kickstart
-   2.04 to 3.1.
+ - Tested on real hardware: saving and checking, on an A1200 with
+   68030 and AmigaOS 3.2. The archives were unpacked on a Mac and
+   compared.
+ - Tested in emulators only: restoring, the boot disk, the A500 (68000,
+   1 MB) and the plain A1200, all with Kickstart 3.2.
+ - Not tested: Kickstart 2.04 to 3.1, 68040 and 68060.
  - An assign to several drawers, LIBS: for example: only the first one
    is saved, with a warning.
  - A hard link to a drawer in the target is followed, the system does
@@ -600,9 +608,40 @@ LIMITS
 
 @endnode
 
-@node License "License"
+@node Data "Your data"
 @toc Main
 @prev Limits
+@next License
+
+YOUR DATA
+
+@{b}There is no guarantee that your data is safe.@{ub}
+
+AmiArca checks what it writes, and it has been tested thoroughly. Even
+so, it may contain errors, and media and computers can fail. Nobody
+guarantees that a backup is complete, that it can be read or restored
+later, or that no data is lost or damaged while saving or restoring.
+
+You use AmiArca at your own risk. As far as the law permits, the author
+is not liable for lost or damaged data or for any consequences.
+
+Therefore:
+
+ - Never let an archive made with AmiArca be the only copy of
+   something important. Keep a second backup, made with another
+   program and on another medium.
+ - Do not delete or format anything before you have restored the
+   backup into an empty drawer and compared the files.
+ - Leave "Test after" on, and check old archives with Verify from time
+   to time.
+ - A successful check shows that the archive can be read. It does not
+   replace trying to restore.
+
+@endnode
+
+@node License "License"
+@toc Main
+@prev Data
 
 LICENSE
 
@@ -615,7 +654,8 @@ LICENSE.
 
 This program is distributed in the hope that it will be useful, but
 @{b}WITHOUT ANY WARRANTY@{ub}; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. This includes the
+safety of your data, see @{"Your data" link Data}.
 
 Source code: https://github.com/dangelrk/AmiArca
 
