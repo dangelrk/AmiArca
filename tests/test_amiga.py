@@ -57,7 +57,7 @@ E = [(2, 'Grüße'.encode(), b'', 0, date, b''), (1, 'Grüße/ä'.encode(), b'um
      (1, ('D' * 40 + '/inside').encode(), b'inside', 0, date, b'')]
 (W / 'pc').mkdir()
 (W / 'pc' / 'any').write_bytes(spec.write(E, utf8=True)[0])
-pc('create', '--thorough', '--segment-size', '40k', S, W / 'pc2')
+pc('create', '--best', '--segment-size', '40k', S, W / 'pc2')
 
 # FFS also cuts names when looking them up: X must not be taken for L
 X, L = b'A name of exactly thirty chars', b'A name of exactly thirty chars and more'

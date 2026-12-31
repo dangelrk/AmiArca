@@ -62,14 +62,14 @@ os.utime(S / 'dir1', (1100000000, 1100000000))
 want = tree(S)
 
 # ---- round trips, any part of the archive as argument
-for opts, text in ((['--store'], 'store'), ([], 'lz4 fast'), (['--fast'], 'lz4 fast'), (['--thorough'], 'lz4 thorough')):
+for opts, text in ((['--store'], 'store'), ([], 'lz4 fast'), (['--fast'], 'lz4 fast'), (['--best'], 'lz4 best')):
     for seg in ('50000', '840k', 'dd'):
         A, R = fresh('a'), W / 'r'
         shutil.rmtree(R, ignore_errors=True)
         assert 'verified' in run('create', *opts, '--segment-size', seg, S, A)
         segs = sorted(A.glob('*.arca'))
         assert all(p.stat().st_size <= 860160 for p in segs)
-        assert 'compression=%s\n' % text in (A / 'backup.info').read_text()
+        assert 'compression=%s\n' % text in (A / 'backup.sum').read_text()
         run('extract', rnd.choice(segs), R)
         assert tree(R) == want
         assert (R / 'Grüße ß').stat().st_mtime == 1000000000 and (R / 'dir1').stat().st_mtime == 1100000000
@@ -222,7 +222,7 @@ run('create', S2, S2, rc=20)
 run('create', W / 'missing', W / 'b', rc=20)
 run('create', '--exclude', '*', '--config', S2 / 'ok', '--include-config', S2, W / 'b2')
 run('create', '--segment-size', '5', S2, W / 'b3', rc=20)
-run('verify', S2 / 'backup' / 'backup.info')
+run('verify', S2 / 'backup' / 'backup.sum')
 run('verify', S2 / 'd', rc=20)
 run('list', W / 'nowhere', rc=20)
 run(rc=20)

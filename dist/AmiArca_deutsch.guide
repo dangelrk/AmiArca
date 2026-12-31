@@ -170,7 +170,12 @@ Dasselbe in der Shell:
     Files           Schublade, die gesichert wird oder in die
                     wiederhergestellt wird
     Archive         Schublade des Backups
-    Pack            Komprimierung; Module und Level gehören dazu
+    Pack            Komprimierung
+    XPK             das Modul, wenn unter Pack XPK steht: eintippen
+                    oder mit "..." oder der Taste M aus der Liste der
+                    installierten wählen
+    Level           für PowerPacker und XPK; bei Auto entscheidet
+                    das Modul
     Parts           Größe der Segmentdateien
     Exclude         Muster für Dateien, die ausgelassen werden,
                     durch Leerzeichen getrennt; "in Anführungs-
@@ -181,7 +186,7 @@ Dasselbe in der Shell:
 
 Backup, Restore, Verify und List starten einen Auftrag. Stop, Esc
 oder das Schließsymbol beenden ihn spätestens nach dem laufenden
-Block. Mit "LZ4 thorough" kann das auf einem 68000 einige Sekunden
+Block. Mit "LZ4 best" kann das auf einem 68000 einige Sekunden
 dauern. Ein unfertiges Archiv wird gelöscht.
 
 Unterstrichene Buchstaben sind Tasten. Ein Pfad darf hier bis zu 255
@@ -190,6 +195,11 @@ Zeichen lang sein, in AmiArcaCLI gilt diese Grenze nicht.
 Während der Arbeit zeigt das Fenster Prozent, KB pro Sekunde,
 verstrichene und restliche Zeit, die Zahl der Probleme und die
 aktuelle Datei. Dafür zählt es vor dem Sichern die Dateien.
+
+Darunter steht die Komprimierung: wie viel gelesen wurde, was im
+Archiv daraus wurde, und die Größe in Prozent (weniger ist besser).
+Der obere Balken zeigt, wie viel geschafft ist, der untere im selben
+Maßstab die Größe des Archivs.
 
 Die Liste zeigt Probleme und Ergebnisse, nicht jede Datei. Sie behält
 bis zu 20000 Zeilen, bei knappem Speicher weniger. Dann fallen die
@@ -270,7 +280,7 @@ KEYMAP Datei lädt eine. Die Bootdiskette benutzt das.
 @next Restore
 @{b}BACKUP Quelle Ziel@{ub}
 
-    PACK          STORE, FAST, THOROUGH, PP oder ein XPK-Modul
+    PACK          STORE, FAST, BEST, PP oder ein XPK-Modul
     LEVEL n       für PP und XPK-Module
     SEGSIZE n     Größe der Segmente: Bytes, mit k oder m, oder
                   dd (Amiga-Diskette), 720, 1440 (PC-Disketten).
@@ -388,7 +398,7 @@ amiarca.cfg selbst wird nur mit INCLUDECONFIG gesichert.
 
     STORE         keine
     FAST          LZ4, die Voreinstellung
-    THOROUGH      LZ4, kleiner, aber viel langsamer
+    BEST          LZ4, kleiner, aber viel langsamer
     PP            powerpacker.library ab 35; LEVEL 0 bis 4,
                   Voreinstellung 2
     NUKE, SQSH... jedes XPK-Modul mit seinen vier Buchstaben;
@@ -399,7 +409,7 @@ Daten, die nicht kleiner werden, werden unverändert gespeichert.
 @{b}Archive mit PP oder XPK lassen sich nur auf einem Amiga auspacken,
 der die Library hat.@{ub} Ein PC kann nur ihren Inhalt anzeigen. Für
 Backups, die in vielen Jahren noch lesbar sein sollen, und für die
-Systempartition nimm FAST, THOROUGH oder STORE.
+Systempartition nimm FAST, BEST oder STORE.
 
 @endnode
 

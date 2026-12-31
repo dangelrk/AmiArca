@@ -23,6 +23,29 @@ int main(void)
     /* backup.new in the way: say so before the work */
     source(3, 3000); opts(); reset(); madd("A/backup.new", AF_KIND_FILE, "x", 1);
     CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_E_EXISTS && !segnode(0) && mfind("A/backup.new"));
+    CHECK(!strcmp(res.exists, "backup.new"));
+
+    /* the segments were moved away, backup.sum stayed behind: not in the way */
+    source(3, 3000); opts(); reset(); CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK && res.verified);
+    CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_E_EXISTS && !strcmp(res.exists, "backup_0001.arca"));
+    CHECK(segnode(0) && mfind("A/backup.sum"));
+    segnode(0)->path[2] = 'X'; CHECK(!mfind("A/backup_0001.arca"));
+    CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_E_EXISTS && mfind("A/backup.sum"));     /* renamed is not moved */
+    for (n = nodes; n; n = n->next) if (!strncmp(n->path, "A/X", 3)) n->path[0] = 'B';
+    CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK && res.verified && !*res.exists);
+    xo.nselect = 0; e = aa_extract(&mfs, &menv, &xo, &res); CHECK(e == AA_OK && AA_CLEAN(&res) && res.verified);
+    /* somebody else's backup.sum is never touched */
+    source(3, 3000); opts(); reset(); madd("A/backup.sum", AF_KIND_FILE, "not from this program", 21);
+    CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_E_EXISTS && !strcmp(res.exists, "backup.sum") && mfind("A/backup.sum")->size == 21);
+    /* an icon called backup.info is not in the way and stays; nothing ending in .info is made */
+    source(3, 3000); opts(); reset(); madd("A/backup.info", AF_KIND_FILE, "an icon", 7);
+    CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK && res.verified && mfind("A/backup.info")->size == 7);
+    for (i = 0, n = nodes; n; n = n->next) if (strlen(n->path) > 5 && !strcmp(n->path + strlen(n->path) - 5, ".info")) i++;
+    CHECK(i == 1);
+    /* archives made before the file was renamed still count as verified */
+    source(3, 3000); opts(); reset(); CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK);
+    strcpy(scratch, "A/backup.info"); n = mfind("A/backup.sum"); n->path = realloc(n->path, 20); strcpy(n->path, scratch);
+    e = aa_extract(&mfs, &menv, &xo, &res); CHECK(e == AA_OK && AA_CLEAN(&res) && res.verified);
 
     /* segment cut off exactly between two catalog blocks */
     {

@@ -153,6 +153,7 @@ static int poll(void *c, const struct aa_progress *p)
     if (quiet || !tty || (n = time(0)) == shown) return 0;
     shown = n;
     fprintf(stderr, CLEAR "%lu entries, %llu KB, segment %lu", (unsigned long)p->entries, p->bytes / 1024, (unsigned long)p->segment);
+    if (p->packed_of) fprintf(stderr, ", packed to %llu%%", p->packed * 100 / p->packed_of);
     fflush(stderr);
     progress_on = 1;
     return 0;
@@ -278,7 +279,7 @@ static int usage(int rc)
 #ifndef AA_EXTRACT_ONLY
 "\nCreating:\n"
 "  --fast               LZ4, fast (default)\n"
-"  --thorough           LZ4, smaller but slower\n"
+"  --best               LZ4, smaller but slower\n"
 "  --store              no compression\n"
 "  --segment-size SIZE  bytes, or with k, m; or dd (Amiga 880 KB), 720, 1440 (PC disks);\n"
 "                       default 100m\n"
@@ -489,11 +490,20 @@ static int cmd_create(struct aa_backup_opt *o, const char *config)
     clear_progress();
     if (e) {
         if (r.has_end) fprintf(stderr, PROG ": the archive was written but could not be verified\n");
+        if (e == AA_E_EXISTS && *r.exists) {
+            char b[2 * sizeof r.exists + 8];
+            name_text(b, sizeof b, r.exists);
+            fprintf(stderr, PROG ": the target folder already contains %s\n"
+                    "Choose an empty folder, or remove what is left of the old archive.\n", b);
+            return RC_FAIL;
+        }
         return failed(e);
     }
     header(&r);
-    printf("%lu files, %lu folders, %lu links, %llu bytes, packed %llu\n", (unsigned long)r.files, (unsigned long)r.dirs,
+    printf("%lu files, %lu folders, %lu links, %llu bytes, packed %llu", (unsigned long)r.files, (unsigned long)r.dirs,
            (unsigned long)r.links, r.bytes, r.packed);
+    if (r.bytes) printf(" (%llu%%)", r.packed * 100 / r.bytes);
+    printf("\n");
     printf(r.verified ? "Archive verified.\n" : "Archive not verified.\n");
     if (strange) printf("%lu name%s cannot be restored unchanged on the Amiga\n", strange, strange == 1 ? "" : "s");
     if (r.warnings) printf("%lu entries not or not completely saved\n", (unsigned long)r.warnings);
@@ -538,7 +548,7 @@ static int run(int ac, char **av)
         else if (ARG("--report")) repname = av[++i];
 #ifndef AA_EXTRACT_ONLY
         else if (OPT("--fast")) { b.codec = AF_LZ4; b.level = 0; }
-        else if (OPT("--thorough")) { b.codec = AF_LZ4; b.level = 1; }
+        else if (OPT("--best")) { b.codec = AF_LZ4; b.level = 1; }
         else if (OPT("--store")) b.codec = AF_STORE;
         else if (ARG("--segment-size")) {
             if (!(b.segsize = parse_size(av[++i]))) { fprintf(stderr, PROG ": invalid segment size\n"); goto end; }

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Ronny Krueger
  *
- * bench_hc.c -- speed of the thorough LZ4 level by search depth (Amiga).
+ * bench_hc.c -- speed of the best LZ4 level by search depth (Amiga).
  *   bench_hc FILE [MAXDEPTH]      64 KB blocks; depth 0 = fast level
  */
 #include <stdio.h>

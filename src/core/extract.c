@@ -41,7 +41,7 @@ struct xj {
     struct aa_info tmpinfo, keepinfo;
     char full[AA_FULLPATH], tmp[AA_FULLPATH], old[AA_FULLPATH], alt[AF_PATHMAX + 16];
     aa_u8 zero[512];
-    /* backup.info */
+    /* backup.sum */
     void *info;
     int  infoerr;
     aa_u32 infocrc;
@@ -678,7 +678,7 @@ static int make_links(struct xj *x)
     return e < 0 ? e : AA_OK;
 }
 
-/* ---- backup.info ----------------------------------------------------------- */
+/* ---- backup.sum ------------------------------------------------------------ */
 static void line(struct xj *x, const char *s)
 {
     long n = (long)strlen(s);
@@ -754,7 +754,7 @@ static int info_begin(struct xj *x)
     if (e) return e;
     if (x->fs->info(x->fs->ctx, x->infopath, &x->tmpinfo) == AA_OK) return AA_E_EXISTS;
     if ((e = x->fs->open(x->fs->ctx, x->infopath, 1, &x->info)) != AA_OK) { x->info = 0; return e; }
-    line(x, "AmiArca-Info 1\nid=");
+    line(x, SUM_MAGIC "\nid=");
     p = hex(b, (aa_u32)(x->r.id >> 32)); p = hex(p, (aa_u32)x->r.id); strcpy(p, "\n");
     line(x, b);
     line(x, "program=" AA_NAME " " AA_VERSION "\ndate=");
@@ -779,7 +779,7 @@ static int info_finish(struct xj *x, int ok)
     if (x->fs->close(x->fs->ctx, x->info) || x->infoerr) e = AA_E_WRITE;
     x->info = 0;
     if (!e && ok) {
-        e = x->fs->join(x->fs->ctx, x->full, AA_FULLPATH, x->o->src, "backup.info", AF_ENC_AMIGA);
+        e = x->fs->join(x->fs->ctx, x->full, AA_FULLPATH, x->o->src, SUM_NAME, AF_ENC_AMIGA);
         if (!e && x->fs->info(x->fs->ctx, x->full, &x->tmpinfo) == AA_OK) x->fs->remove(x->fs->ctx, x->full);
         if (!e) e = x->fs->rename(x->fs->ctx, x->infopath, x->full);
         if (!e) { x->res->verified = 1; return AA_OK; }
@@ -788,8 +788,8 @@ static int info_finish(struct xj *x, int ok)
     return e;
 }
 
-/* does an existing backup.info match this archive? */
-static int info_check(struct xj *x)
+/* does this file match the archive? */
+static int sum_matches(struct xj *x, const char *name)
 {
     char ln[64], id[24], *p;
     aa_u8 b[256];
@@ -797,7 +797,7 @@ static int info_check(struct xj *x)
     long n, i;
     aa_u32 crc = 0, before = 0, fill = 0;
     int idok = 0, crcok = 0, first = 1, magic = 0;
-    if (x->fs->join(x->fs->ctx, x->full, AA_FULLPATH, x->o->src, "backup.info", AF_ENC_AMIGA) ||
+    if (x->fs->join(x->fs->ctx, x->full, AA_FULLPATH, x->o->src, name, AF_ENC_AMIGA) ||
         x->fs->open(x->fs->ctx, x->full, 0, &h)) return 0;
     strcpy(id, "id="); p = hex(id + 3, (aa_u32)(x->r.id >> 32)); p = hex(p, (aa_u32)x->r.id); *p = 0;
     while ((n = x->fs->read(x->fs->ctx, h, b, sizeof b)) > 0)
@@ -805,7 +805,7 @@ static int info_check(struct xj *x)
             crc = aa_crc32(crc, b + i, 1);
             if (b[i] != '\n') { if (fill < sizeof ln - 1) ln[fill++] = (char)b[i]; continue; }
             ln[fill] = 0; fill = 0;
-            if (first) magic = !strcmp(ln, "AmiArca-Info 1");
+            if (first) magic = !strcmp(ln, SUM_MAGIC);
             first = 0;
             if (!strcmp(ln, id)) idok = 1;
             if (!strncmp(ln, "crc=", 4)) { char c[12]; *hex(c, before) = 0; crcok = !strcmp(ln + 4, c); }
@@ -814,6 +814,7 @@ static int info_check(struct xj *x)
     x->fs->close(x->fs->ctx, h);
     return magic && idok && crcok;
 }
+static int info_check(struct xj *x) { return sum_matches(x, SUM_NAME) || sum_matches(x, SUM_OLD); }
 
 /* ---- entry points -------------------------------------------------------- */
 int aa_extract(struct aa_fs *fs, struct aa_env *env, const struct aa_extract_opt *o,
@@ -931,6 +932,7 @@ int aa_list(struct aa_fs *fs, struct aa_env *env, const char *src, aa_u64 id,
         cat = rd_end(&x->r);
         if (cat < 0) { rd_close(&x->r); env->free(env->ctx, x, sizeof *x); return cat; }
         res->has_end = (aa_u8)cat;
+        res->packed = cat ? x->r.end.total : 0;
         if (cat) rd_seek(&x->r, x->r.end.catpos);
         else if (env->note) env->note(env->ctx, AA_N_NOEND, 0, 0);
         while ((e = rd_block(&x->r)) == AA_OK && x->r.type != AF_BLK_END) {

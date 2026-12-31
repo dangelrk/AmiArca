@@ -176,6 +176,7 @@ static int poll(void *c, const struct aa_progress *p)
     /* a backup is followed by reading everything again: now the size is known */
     if (p->bytes < before) part("Testing", before);
     before = p->bytes;
+    if (p->packed_of) { st.raw = p->packed_of; st.packed = p->packed; }
     measure(p->bytes);
     ui->progress(p, &st);
     return 0;
@@ -187,6 +188,11 @@ static void timing(void)
     say("Time: %lu:%02lu", t / 60, t % 60);
     if (kb && st.rate) say(" (%s: %lu KB per second)", st.what, st.rate);
     say("\n");
+}
+ULONG job_percent(aa_u64 part, aa_u64 all)
+{
+    while (all > 0xFFFFF) { all >>= 1; part >>= 1; }
+    return all ? (ULONG)part * 100 / (ULONG)all : 0;
 }
 ULONG job_problems(void) { return st.problems; }
 
@@ -383,7 +389,7 @@ static int names_fit(struct aa_extract_opt *o, const char *how, int *rc)
     e = aa_list(&fs, &env, o->src, o->id, check_names, &n, &r);
     silent = 0;
     if (e == AA_E_MEMORY || e == AA_E_ABORT || stopped) { *rc = failed(stopped ? AA_E_ABORT : e); return 1; }
-    if (!e && !o->nselect) st.total = r.bytes;
+    if (!e && !o->nselect) { st.total = st.raw = r.bytes; st.packed = r.packed; }
     if (e || !n.longest) return AA_OK;  /* the restore will say what is wrong */
     if (r.fstype) {
         aa_u32 there = fs.fstype(fs.ctx, o->dst);
@@ -447,7 +453,7 @@ int job_extract(const char *arg, const char *to, struct aa_extract_opt *o, const
     }
     if (!to && ui->total) {             /* how much is it? */
         silent = 1;
-        if (!aa_list(&fs, &env, path1, o->id, ignore, 0, &r)) st.total = r.bytes;
+        if (!aa_list(&fs, &env, path1, o->id, ignore, 0, &r)) { st.total = st.raw = r.bytes; st.packed = r.packed; }
         silent = 0;
     }
     part(to ? "Restoring" : "Testing", st.total);
@@ -493,7 +499,7 @@ int job_pack(struct aa_backup_opt *o, const char *pack, const LONG *level, char 
     int i;
     o->codec = AF_LZ4;
     if (pack && !job_same(pack, "FAST")) {
-        if (job_same(pack, "THOROUGH")) o->level = 1;
+        if (job_same(pack, "BEST")) o->level = 1;
         else if (job_same(pack, "STORE")) o->codec = AF_STORE;
         else if (job_same(pack, "PP") || job_same(pack, "POWERPACKER")) {
             o->codec = AF_POWERPACKER;
@@ -524,6 +530,7 @@ int job_backup(const char *from, const char *to, struct aa_backup_opt *o, char *
     char b[24];
     void *h;
     int e = amifs_absolute(afs, from, path1, AA_FULLPATH);
+    memset(&r, 0, sizeof r);
     if (!e) e = amifs_absolute(afs, to, path2, AA_FULLPATH);
     if (!e && (e = fs.dir_open(fs.ctx, path1, &h)) == AA_OK) fs.dir_close(fs.ctx, h);
     if (e) return failed(e);
@@ -560,12 +567,19 @@ int job_backup(const char *from, const char *to, struct aa_backup_opt *o, char *
         if (e && r.has_end) complain("the archive was written but could not be verified");
     }
     aa_ignore_free(&rules, &env);
+    if (e == AA_E_EXISTS && *r.exists) {
+        say(AA_NAME ": the target drawer already contains %s\n", (ULONG)name_text(r.exists));
+        say("Choose an empty drawer, or remove what is left of the old archive.\n");
+        return RC_FAIL;
+    }
     if (e) return failed(e);
-    
+
     header(&r);
     say("%lu files, %lu drawers, %lu links, ", r.files, r.dirs, r.links);
     say("%s bytes, ", big(b, r.bytes));
-    say("packed %s\n", big(b, r.packed));
+    say("packed %s", big(b, r.packed));
+    if (r.bytes) say(" (%lu%%)", job_percent(r.packed, r.bytes));
+    say("\n");
     say("%s", (r.verified ? "Archive verified.\n" : "Archive not verified.\n"));
     if (afs->longnames) say("%lu names are longer than 30 characters and do not fit every file system.\n", afs->longnames);
     timing();

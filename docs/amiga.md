@@ -20,7 +20,7 @@ of the backup. The `...` buttons need `asl.library`; without it, type the paths.
 - *Exclude*: patterns separated by spaces, `"in quotes"` if they contain spaces.
 - *Parts*: size of the segment files. *Test after*: read the archive back.
 - Underlined letters are keys. *Stop*, Esc or the close gadget stop a job, at the
-  latest after the current block (some seconds with *LZ4 thorough* on a 68000).
+  latest after the current block (some seconds with *LZ4 best* on a 68000).
 - While working, the window shows percent, KB per second, time, time left, the number
   of problems and the current file. Before a backup it counts the files for this.
 - All problems are listed (the oldest lines are dropped if memory gets short, with a
@@ -60,7 +60,7 @@ as the file requester. Without it only the log file is missing.
 
 | Option | Meaning |
 |---|---|
-| `PACK STORE`, `FAST`, `THOROUGH` | no compression, LZ4 fast (default), LZ4 smaller but slow |
+| `PACK STORE`, `FAST`, `BEST` | no compression, LZ4 fast (default), LZ4 smaller but slow |
 | `PACK PP [LEVEL 0-4]` | powerpacker.library V35 or newer; default 2 |
 | `PACK NUKE [LEVEL 1-100]` | any XPK module by its four letters; needs xpkmaster.library |
 | `SEGSIZE` | bytes, `k`, `m`, or `dd` (880 KB disk), `720`, `1440` (PC disks); default `100m` |

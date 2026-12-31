@@ -56,7 +56,7 @@ test_amifs pfs3aio 50465303          ; on a RAM disk of 9 MB
 test_amifs SmartFilesystem 53465300  ; on uaehf.device unit 1
 ```
 
-`AA_LIBS=FOLDER make emu-gui` also tests the file requester; the folder holds
+`AA_LIBS=FOLDER make emu-gui` also tests the file requester and the list of XPK modules; the folder holds
 `asl.library`, `icon.library` and `workbench.library` of your system.
 
 Linux and Windows builds are untested so far.

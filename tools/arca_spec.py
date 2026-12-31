@@ -379,8 +379,8 @@ def check(d):
     for l in (d / 'contents.txt').read_text('latin-1').splitlines():
         want[l[9:].encode('latin-1')] = int(l[:8], 16)
     assert {p: crc(x) for p, x in files.items()} == want and not prob and not lost and end
-    # backup.info: lines and checksums of the segments
-    b = (d / 'backup.info').read_bytes()
+    # backup.sum: lines and checksums of the segments
+    b = (d / 'backup.sum').read_bytes()
     body, tail = b[:b.rindex(b'crc=')], b[b.rindex(b'crc='):]
     assert int(tail[4:], 16) == crc(body)
     segs = [l[8:].split(b' ', 3) for l in body.splitlines() if l.startswith(b'segment=')]

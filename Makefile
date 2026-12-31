@@ -88,8 +88,8 @@ emu-test: build/emu/core/test_core
 AMISHARED = src/amiga/job.c src/amiga/amifs.c src/amiga/codecs.c
 AMIHDR   = $(HDR) src/amiga/amifs.h src/amiga/job.h
 AMIPROG  = bin/amiga/AmiArca bin/amiga/AmiArcaCLI
-amiga: $(AMIPROG) $(AMIPROG:%=%.020) bin/amiga/AmiArca.info
-bin/amiga/AmiArca.info: tools/mkicon.py
+amiga: $(AMIPROG) $(AMIPROG:%=%.020) bin/amiga/AmiArca.info bin/amiga/AmiArca.020.info
+bin/amiga/AmiArca.info bin/amiga/AmiArca.020.info: tools/mkicon.py
 	@mkdir -p $(@D)
 	python3 tools/mkicon.py $@ chest tool stack=16384
 bin/amiga/AmiArca bin/amiga/AmiArca.020: src/amiga/gui.c

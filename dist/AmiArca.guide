@@ -162,7 +162,10 @@ THE WINDOW
 
 Files          drawer to save, or to restore to
 Archive        drawer of the backup
-Pack           @{"compression" link Pack}; Module and Level belong to it
+Pack           @{"compression" link Pack}
+XPK            the module, if Pack is XPK: type it, or choose it from the
+               list of installed ones with "..." or the key M
+Level          for PowerPacker and XPK; Auto = the module decides
 Parts          size of the segment files
 Exclude        @{"patterns" link Exclude} of files to leave out, separated by
                spaces, "in quotes" if they contain spaces
@@ -171,7 +174,7 @@ Test after     read the archive back after the backup
 
 Backup, Restore, Verify, List start a job. Stop, Esc or the close
 gadget end it at the latest after the current block; that can take
-some seconds with "LZ4 thorough" on a 68000. An unfinished archive is
+some seconds with "LZ4 best" on a 68000. An unfinished archive is
 deleted.
 
 Underlined letters are keys. A path may have up to 255 characters here,
@@ -180,6 +183,11 @@ in AmiArcaCLI there is no such limit.
 While a job runs, the window shows percent, KB per second, the time
 used and left, the number of problems and the current file. Before a
 backup it counts the files for this.
+
+Below that is the compression: how much was read, what became of it in
+the archive, and the size in percent (smaller is better). The upper bar
+shows how much is done, the lower one the size of the archive on the
+same scale.
 
 The list shows problems and results, not every file. It keeps up to
 20000 lines, and fewer if memory gets short; then the oldest ones are
@@ -255,7 +263,7 @@ loads one. The boot disk uses this.
 
 BACKUP source target
 
-  PACK STORE, FAST, THOROUGH, PP or an XPK module; see @{"Compression" link Pack}
+  PACK STORE, FAST, BEST, PP or an XPK module; see @{"Compression" link Pack}
   LEVEL n          for PP and XPK modules
   SEGSIZE n        size of the segments: bytes, with k or m, or
                    dd (Amiga disk), 720, 1440 (PC disks).
@@ -370,7 +378,7 @@ COMPRESSION
 
   STORE         none
   FAST          LZ4, the default
-  THOROUGH      LZ4, smaller, but much slower
+  BEST          LZ4, smaller, but much slower
   PP            powerpacker.library 35 or newer; LEVEL 0 to 4,
                 default 2
   NUKE, SQSH... any XPK module by its four letters; LEVEL 1 to 100
@@ -380,7 +388,7 @@ Data that does not get smaller is stored as it is.
 @{b}Archives made with PP or XPK can only be unpacked on an Amiga that
 has the library.@{ub} A PC can still list them. For backups that must be
 readable in many years, and for the system partition, use FAST,
-THOROUGH or STORE.
+BEST or STORE.
 
 @endnode
 

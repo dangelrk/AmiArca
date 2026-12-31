@@ -46,6 +46,7 @@ static void sh_progress(const struct aa_progress *p, const struct job_stat *s)
     if (d.ds_Tick / 50 == shown) return;
     shown = d.ds_Tick / 50;
     FPrintf(out, "\r\x9bK%s: %lu entries, %lu KB, %lu KB/s, segment %lu", s->what, p->entries, (ULONG)(p->bytes >> 10), s->rate, p->segment);
+    if (p->packed_of) FPrintf(out, ", packed to %lu%%", job_percent(s->packed, s->raw));
     Flush(out);
     progress_on = 1;
 }
@@ -110,7 +111,7 @@ TITLE "\n\n",
 "  " PROG " RESTORE archive target [path ...] [options]\n",
 "  " PROG " VERIFY archive\n",
 "  " PROG " LIST archive\n\nBACKUP:\n",
-"  PACK STORE|FAST|THOROUGH    LZ4 compression, default FAST\n",
+"  PACK STORE|FAST|BEST        LZ4 compression, default FAST\n",
 "  PACK PP [LEVEL 0-4]         powerpacker.library (Amiga only)\n",
 "  PACK NUKE [LEVEL 1-100]     any XPK module by its four letters (Amiga only)\n",
 "  SEGSIZE n|nk|nm|dd|720|1440 size of the segments, default 100m\n",

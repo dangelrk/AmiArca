@@ -396,7 +396,7 @@ static void t_anypart(void)
         { struct node *q, *w; a = segnode(k); for (q = nodes; q; q = w) { w = q->next; if (q != a && !strncmp(q->path, "A/", 2)) mdel(q); } }
         CHECK(aa_identify(&mfs, a->path, &id) == AA_OK && id == e_random(0));
         reset(); xo.id = id; e = aa_extract(&mfs, &menv, &xo, &res); CHECK(e == AA_OK); clean();
-        aa_compression_text(t, res.methods, res.detail); CHECK(!strcmp(t, z == 1 ? "lz4 thorough" : "lz4 fast"));
+        aa_compression_text(t, res.methods, res.detail); CHECK(!strcmp(t, z == 1 ? "lz4 best" : "lz4 fast"));
         for (good = 0, a = nodes; a; a = a->next) if (!strncmp(a->path, "R/", 2) && a->info.kind == AF_KIND_FILE) {
             char p[100]; struct node *m; sprintf(p, "S/%s", a->path + 2); m = mfind(p); CHECK(m && samefile(a, m)); good++; }
         if (z == 1) CHECK(good > 0);
@@ -476,8 +476,8 @@ static void t_inject(void)
         if (c == 3 && !over) CHECK(e == AA_E_MEMORY);
         if (c == 4 && !over) CHECK(e == AA_E_ABORT);
         if (!phase) {
-            /* backup.info only on success; an archive with write errors disappears */
-            CHECK((mfind("A/backup.info") != 0) == (e == AA_OK)); CHECK(!mfind("A/backup.tmp") && !mfind("A/backup.new"));
+            /* backup.sum only on success; an archive with write errors disappears */
+            CHECK((mfind("A/backup.sum") != 0) == (e == AA_OK)); CHECK(!mfind("A/backup.tmp") && !mfind("A/backup.new"));
             if (e == AA_OK && !res.warnings) { CHECK(aa_extract(&mfs, &menv, &xo, &res) == AA_OK && AA_CLEAN(&res) && compare(0) == nfiles); }
         } else {
             struct node *a; char p[100];

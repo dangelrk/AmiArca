@@ -55,6 +55,7 @@ static int flush(struct job *j, int type)
 {
     aa_u8 *b = j->rawmem;
     aa_u32 n = j->used, stored = n, method = AF_STORE;
+    int e;
     const struct aa_codec *c = j->codec;
     /* the catalog stays readable everywhere, so every system can list the files */
     if (c && c->external && type == AF_BLK_CATALOG) c = aa_codec_find(AF_LZ4);
@@ -81,7 +82,10 @@ static int flush(struct job *j, int type)
     put32(b + 28, aa_crc32(0, b, 28));
     j->nblk++;
     j->used = 0;
-    return segw_block(&j->w, b, AF_BLKHEAD + stored, type == AF_BLK_END);
+    if ((e = segw_block(&j->w, b, AF_BLKHEAD + stored, type == AF_BLK_END)) != AA_OK) return e;
+    /* only here both numbers belong together: everything read so far is written */
+    j->prog.packed = j->w.pos; j->prog.packed_of = j->res->bytes;
+    return AA_OK;
 }
 
 /* make room for a record; its position is final afterwards */
@@ -381,6 +385,39 @@ static int inforecord(struct job *j)
     return AA_OK;
 }
 
+static void in_the_way(struct job *j, const char *name)
+{
+    strncpy(j->res->exists, name, sizeof j->res->exists - 1);
+}
+
+/* 1 = the target holds no archive. A backup.sum whose segments were moved away stands
+ * for nothing any more: it is replaced when the new archive has been verified. */
+static int target_free(struct job *j)
+{
+    static const char magic[] = SUM_MAGIC "\n";
+    struct aa_fs *fs = j->fs;
+    char b[sizeof magic - 1];
+    void *h;
+    int r;
+    if (fs->join(fs->ctx, j->full, AA_FULLPATH, j->o->dst, "", AF_ENC_AMIGA) ||
+        fs->dir_open(fs->ctx, j->full, &h)) return 1;       /* writing will say what is wrong */
+    while ((r = fs->dir_next(fs->ctx, h, j->name, &j->after)) > 0) {
+        long n = (long)strlen(j->name);
+        if ((n > 5 && aa_path_equal(j->name + n - 5, ".arca", AF_ENC_AMIGA)) ||
+            (n > 4 && aa_path_equal(j->name + n - 4, ".aca", AF_ENC_AMIGA))) break;
+    }
+    fs->dir_close(fs->ctx, h);
+    if (r > 0) { in_the_way(j, j->name); return 0; }
+    if (fs->join(fs->ctx, j->full, AA_FULLPATH, j->o->dst, SUM_NAME, AF_ENC_AMIGA) ||
+        fs->info(fs->ctx, j->full, &j->after) != AA_OK) return 1;
+    in_the_way(j, SUM_NAME);
+    if (fs->open(fs->ctx, j->full, 0, &h)) return 0;
+    r = fs->read(fs->ctx, h, b, (long)sizeof b) == (long)sizeof b && !memcmp(b, magic, sizeof b);
+    fs->close(fs->ctx, h);
+    if (r) j->res->exists[0] = 0;
+    return r;
+}
+
 /* after an error: leave nothing half finished behind */
 static void cleanup(struct job *j, int failed)
 {
@@ -453,23 +490,24 @@ int aa_backup(struct aa_fs *fs, struct aa_env *env, const struct aa_backup_opt *
         } else if (j->codec) j->w.detail = (aa_u32)o->level;
         res->methods = j->w.methods; res->detail = j->w.detail;
         j->w.id = id;
-        e = fs->join(fs->ctx, j->catpath, AA_FULLPATH, o->dst, "backup.info", AF_ENC_AMIGA);
-        if (!e && fs->info(fs->ctx, j->catpath, &di) == AA_OK) e = AA_E_EXISTS;
+        if (!target_free(j)) e = AA_E_EXISTS;
     }
     if (!e && !o->no_verify) {          /* needed at the very end: complain now */
         e = fs->join(fs->ctx, j->catpath, AA_FULLPATH, o->dst, "backup.new", AF_ENC_AMIGA);
-        if (!e && fs->info(fs->ctx, j->catpath, &di) == AA_OK) e = AA_E_EXISTS;
+        if (!e && fs->info(fs->ctx, j->catpath, &di) == AA_OK) { e = AA_E_EXISTS; in_the_way(j, "backup.new"); }
     }
     if (!e) e = fs->join(fs->ctx, j->catpath, AA_FULLPATH, o->dst, TMPNAME, AF_ENC_AMIGA);
     if (!e) {
         /* left over from an abort: do not delete without asking */
         e = fs->info(fs->ctx, j->catpath, &di) == AA_OK ? AA_E_EXISTS :
             fs->open(fs->ctx, j->catpath, 1, &j->cat);
+        if (e == AA_E_EXISTS) in_the_way(j, TMPNAME);
         if (e) j->cat = 0; else j->catmade = 1;
     }
     if (!e) e = inforecord(j);
     if (!e) e = walk(j);
     if (!e) e = finish(j);
+    if (e == AA_E_EXISTS && !res->exists[0] && !segw_name(&j->w, j->w.n + 1, j->name)) in_the_way(j, j->name);
     cleanup(j, e != AA_OK);
     res->segments = j->w.n; res->packed = j->w.pos; res->id = id;
     res->has_end = e == AA_OK;

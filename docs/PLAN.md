@@ -6,11 +6,11 @@ As of 2026-12-30. Based on the [requirements](../AmiArca_Claude_Code_Anweisung.m
 
 | Phase | State |
 |---|---|
-| 1 Specification and feasibility | done; measurement on a real A1200 still open |
+| 1 Specification and feasibility | done; measured on a real A1200/030, see decisions.md |
 | 2 Portable core | done |
 | 3 PC tools | done on macOS; Linux and Windows not built yet |
 | 4 Amiga CLI | done in the emulator; real hardware and Kickstart 2.04 to 3.1 open |
-| 5 Amiga GUI | done in the emulator; real hardware open |
+| 5 Amiga GUI | done in the emulator; backup and test after it work on a real A1200/030, restoring there is open |
 | 6 Compatibility and release | |
 
 ## 1. Target machines
@@ -127,7 +127,7 @@ tested**; instructions are in [building.md](building.md). Until then the require
 ### Phase 4 - Amiga CLI (done in the emulator)
 
 `AmiArca` with BACKUP, RESTORE, VERIFY and LIST, see [amiga.md](amiga.md). Store,
-LZ4 fast and thorough, XPK modules and powerpacker.library.
+LZ4 fast and best, XPK modules and powerpacker.library.
 
 Tests: `make emu-fs` (file system layer on OFS, FFS, long name FFS, `RAM:` and a host
 folder; PFS3 and SFS by hand), `make emu-cli` (25 calls per CPU version with return

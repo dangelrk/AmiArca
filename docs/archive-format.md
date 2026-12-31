@@ -56,7 +56,7 @@ including header and footer is never larger than the chosen segment size.
 
 **Compression in the header:** the fields at 52 and 56 tell in every segment how
 the archive was packed. The setting is the level for method 1 (0 fast, 1
-thorough) and method 4 (efficiency), and four ASCII characters for method 3 (XPK
+best) and method 4 (efficiency), and four ASCII characters for method 3 (XPK
 module, such as `NUKE`). If no method above 0 is in use, it is 0. If several methods are in use, the setting
 belongs to the one with the highest number: next to methods 3 and 4 there is
 method 1 for the catalog. The setting is for display only; a reader does not need it for unpacking.
@@ -250,10 +250,13 @@ closed early and a new one begun.
 The reader finds it through the footer: flag "last segment", then 96 bytes before
 the footer.
 
-## 8. `backup.info`
+## 8. `backup.sum`
 
 ASCII text file next to the segments, line end `0x0A`. It is created only after the
 finished archive has been verified. It is not needed for reading the archive.
+
+The first archives have this file under the name `backup.info`. Readers accept it, writers
+must not use it: on the Amiga `.info` is an icon, and the Workbench hides such files.
 
 ```text
 AmiArca-Info 1
@@ -275,8 +278,8 @@ CRC32 of all preceding bytes of the file. Unknown lines are ignored.
 | Finding | Meaning |
 |---|---|
 | no end block | incomplete, but what is there can be unpacked |
-| end block, no matching `backup.info` | completely written, no proof of verification |
-| `backup.info` with the same ID | complete and verified after writing |
+| end block, no matching `backup.sum` | completely written, no proof of verification |
+| `backup.sum` with the same ID | complete and verified after writing |
 
 ## 9. Limits
 

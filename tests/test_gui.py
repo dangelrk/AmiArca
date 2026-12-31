@@ -7,13 +7,14 @@ test_gui.py MACHINE AMIARCA GUI_DRIVE HOST_AMIARCA FOLDER
 
 Screenshots end up as PNG in FOLDER. AA_LIBS=folder with
 asl.library, icon.library and workbench.library: tests the file requester, too.
+If there are xpkmaster.library and compressors/xpkNUKE.library, the list of modules, too.
 """
 import os, pathlib, random, shutil, subprocess, sys
 
 machine, prog, drive, host = sys.argv[1], *map(pathlib.Path, sys.argv[2:5])
 W = pathlib.Path(sys.argv[5])
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-FILES, FILES_ASL, ARCHIVE, _, PACK, MODULE, LEVEL, SEGSIZE, EXCLUDE, EXISTING, CHECK, BACKUP, RESTORE, VERIFY, LIST, STOP, LOG = range(1, 18)
+FILES, FILES_ASL, ARCHIVE, _, PACK, MODULE, LEVEL, SEGSIZE, EXCLUDE, EXISTING, CHECK, BACKUP, RESTORE, VERIFY, LIST, STOP, LOG, MODULE_LIST = range(1, 19)
 
 shutil.rmtree(W, ignore_errors=True)
 W.mkdir(parents=True)
@@ -38,9 +39,17 @@ steps = ['open', 'shot start', *field(FILES, 'DH0:src'), *field(ARCHIVE, 'DH0:ar
     'click %d' % RESTORE, 'button 2', 'idle', 'shot cancelled',
     *field(ARCHIVE, 'DH0:bad'), 'type v', 'idle', 'shot damaged',
     *field(FILES, 'DH0:big'), *field(ARCHIVE, 'DH0:cut'), 'type b', 'wait 500', 'shot running', 'click %d' % STOP, 'idle', 'shot stopped']
+LIBS = pathlib.Path(os.environ.get('AA_LIBS') or '/nonexistent')
+xpk = (LIBS / 'compressors/xpkNUKE.library').exists()
 if os.environ.get('AA_LIBS'):
     (W / 'Libs').mkdir(); [shutil.copy(pathlib.Path(os.environ['AA_LIBS']) / l, W / 'Libs') for l in ('asl.library', 'icon.library', 'workbench.library')]
     steps += ['click %d' % FILES_ASL, 'wait 250', 'shot asl', 'asl-cancel']
+    if xpk:
+        shutil.copy(LIBS / 'xpkmaster.library', W / 'Libs'); (W / 'Libs/compressors').mkdir()
+        for m in ('NUKE', 'SQSH', 'HUFF'):
+            if (LIBS / ('compressors/xpk%s.library' % m)).exists(): shutil.copy(LIBS / ('compressors/xpk%s.library' % m), W / 'Libs/compressors')
+        steps += ['type k', 'type k', 'shot powerpacker', 'type k', 'click %d' % MODULE_LIST, 'wait 100', 'shot modules', 'at 40 28', 'wait 50',      # the second one
+            'click %d' % LEVEL, *field(FILES, 'DH0:src'), *field(ARCHIVE, 'DH0:xpk'), 'type b', 'idle', 'shot xpkdone', 'type v', 'idle', 'shot xpkverify']
 steps += ['close']
 text = []
 for s in steps:
@@ -65,5 +74,6 @@ subprocess.run([host, 'extract', W / 'arc', x], check=True, stdout=subprocess.DE
 assert tree(x) == want
 log = (W / 'AmiArca.log').read_text('latin1')
 assert all(t in log for t in ('BACKUP, result 0', 'VERIFY, result 10', 'result 20', 'MISSING: random') + (('KB per second',) if machine == 'a500' else ())), log       # an A1200 is done too soon
+assert not xpk or 'compression: xpk NUKE' in log, log
 assert not list((W / 'cut').glob('*.arca')), 'a stopped backup must leave nothing behind'
 print('test_gui (%s): ok, screenshots in %s' % (machine, W))

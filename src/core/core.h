@@ -44,6 +44,11 @@ struct seg {
     char  *path;
     long   pathsize;
 };
+/* checksums next to the segments. Never .info: on the Amiga that is an icon, and the
+ * Workbench hides it. Archives made before have SUM_OLD, it is only read. */
+#define SUM_NAME  "backup.sum"
+#define SUM_OLD   "backup.info"
+#define SUM_MAGIC "AmiArca-Info 1"
 struct aa_end {
     aa_u64 catpos, catlen, total, bytes;
     aa_u32 ncat, ndata, entries, segments, bad;

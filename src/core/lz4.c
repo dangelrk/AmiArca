@@ -116,7 +116,7 @@ long aa_lz4_unpack_c(const u8 *ip, long n, u8 *dst, long cap)
     }
 }
 
-/* ---- thorough level: hash chains, every position ----------------------- */
+/* ---- best level: hash chains, every position ----------------------- */
 #define NIL 0xFFFFu     /* position 65535 can never start a match */
 
 struct best { const u8 *m; long len; };

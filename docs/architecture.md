@@ -33,7 +33,7 @@ A backup requests everything it needs at the start and nothing later. While
 reading, about 100 bytes per segment and one bit per entry are added. If memory
 runs out in the middle, the job ends with an error.
 
-Measured in the tests with 64 KB blocks: at most 296 KB (LZ4 thorough); the fast
+Measured in the tests with 64 KB blocks: at most 296 KB (LZ4 best); the fast
 level needs 128 KB less.
 
 **Stack:** no recursion, no large local variables; all buffers for paths and
@@ -52,7 +52,7 @@ with XPK and PowerPacker.
 2. One catalog record per entry goes to a temporary file in the target.
 3. Append the catalog as blocks, then the end block; close the last segment.
 4. Read everything back and check it.
-5. Write `backup.info` under a temporary name and rename it.
+5. Write `backup.sum` under a temporary name and rename it.
 
 Writing never seeks back.
 
@@ -87,7 +87,7 @@ long unpack(src, length, dst, room, work);
 plus number, name, names of the levels and memory needs.
 
 - **Built in:** store (no method) and LZ4 with the levels *fast* (default) and
-  *thorough*.
+  *best*.
 - **External:** the main program registers further methods at start with
   `aa_codec_register()`. Up to four at the same time. The core puts a CRC32 in
   front of their data and checks it before `unpack` is called, because old
@@ -108,7 +108,7 @@ GUI and CLI state when such a method is chosen: the archive cannot be unpacked
 on a PC (for now), and the boot disk needs the library too.
 
 Method and setting are stored in the header of **every** segment, and the method
-again in every block. `list`, `verify` and `backup.info` show them.
+again in every block. `list`, `verify` and `backup.sum` show them.
 
 ## Amiga file system layer (`src/amiga/amifs.c`)
 

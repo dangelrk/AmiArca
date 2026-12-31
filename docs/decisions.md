@@ -7,15 +7,15 @@ the appendix.
 |---|---|---|
 | E1 | Repository of its own, without AmiCloudCore | that core brings networking, JSON and floating point and targets the 68020 |
 | E2 | Kickstart 2.04 or newer | client; GadTools and `ReadArgs()` exist from 2.0 on |
-| E3 | Compression can be chosen: store, LZ4 fast, LZ4 thorough | client; one unpacker for both LZ4 levels |
+| E3 | Compression can be chosen: store, LZ4 fast, LZ4 best | client; one unpacker for both LZ4 levels |
 | E4 | Own LZ4 packer instead of the LZ4 sources | twelve times as fast on the 68000 (52.5 instead of 4.3 KB/s), a few KB instead of 27, same bytes on all platforms. Price: 68.3 instead of 65.3 % archive size |
 | E5 | **No Deflate** (client) | 16 to 22 times slower than LZ4 when packing, almost 3 h per 29 MB on the A500; saves zlib, about 70 KB of RAM and much testing. Number 2 stays reserved in the format |
-| E6 | Block size 16/32/64 KB, **default 64 KB** | 1.6 points smaller than 32 KB (thorough: 2.7), equally fast, costs 64 KB more RAM. LZ4 cannot look back further than 64 KB anyway |
+| E6 | Block size 16/32/64 KB, **default 64 KB** | 1.6 points smaller than 32 KB (best: 2.7), equally fast, costs 64 KB more RAM. LZ4 cannot look back further than 64 KB anyway |
 | E7 | CRC32 over the raw data of each block and over each segment, **none** per file | every pass costs time on the 68000; a checksum per file would find nothing more |
 | E8 | CRC32 in assembler | 111.5 instead of 39.7 KB/s |
 | E9 | No record crosses a block | every intact block can be read on its own; carrying on after errors becomes simple |
 | E10 | Archive ID in the block header too | otherwise the search after damage could end up in an archive saved as a file |
-| E11 | **LZ4 fast is the default** on all machines, thorough is an option, store is possible | client, measured |
+| E11 | **LZ4 fast is the default** on all machines, best is an option, store is possible | client, measured |
 | E12 | No SHA-256 | costs a lot of time on the 68000 and does not protect against tampering without a signature |
 | E13 | Interface for further methods | client; see architecture.md |
 | E14 | No grouping by file type | gains 0.3 points at most; needs all files sorted in RAM and breaks the folder order |
@@ -31,6 +31,8 @@ the appendix.
 | E24 | The archive records the DosType of the source; restoring to another file system gives a note, never a refusal | client. What the target can really store is measured, because the type alone does not tell (PFS3 has a variable name length, FAT depends on the handler) |
 | E25 | The window counts the files before a backup | client wants progress and speed. Counting only reads folders and makes real percentages possible |
 | E26 | The log file is written when a job is done | it may be inside of what is being saved and would change while being read |
+| E27 | The checksum file is called `backup.sum`, no longer `backup.info`; the program never creates a `.info` that is not an icon | client. The Workbench hides `.info` files: after moving an archive the file stayed behind unseen and blocked the next backup |
+| E28 | The two LZ4 levels are called fast and best | client; the usual words. Archives store a number, so older ones show the new name too |
 
 ## Appendix: compression measurements
 
@@ -103,7 +105,7 @@ for `dbra` (8.3 instead of 6) and correct for `mulu.w`. The ratios between the
 methods are reliable, the times only approximate. No measurement on real hardware
 yet.
 
-### LZ4 thorough
+### LZ4 best
 
 Own packer in C (`aa_lz4_pack_hc`), 64 KB blocks, all positions are chained before
 packing. Size over all 28.9 MB on the Mac; speed in the emulator with
@@ -145,3 +147,15 @@ that may refer to the previous 64 KB.
 
 76 % of the data are executables; in folder order, similar files are mostly next to
 each other already.
+
+### Real hardware: A1200, ACA1234 (68030/50 MHz), CF
+
+Reported by the client on 2026-12-31 from the window of version 0.1. System partition
+to another partition: 3941 files, 347 drawers, 75209538 bytes, one segment. Whole run with
+reading and writing, so slower than the computing times above. Source on `aca1234.device`
+(accelerator), target on `scsi.device` (IDE on the mainboard). The time for testing is taken from the dates of the files.
+
+| Level | Archive | Size | Saving | Testing |
+|---|---|---|---|---|
+| fast | 47249659 | 62.8 % | 175 KB/s, about 7 min | about 420 KB/s, 2:54 |
+| best | 41822426 | 55.6 % | 59 KB/s, about 21 min (calculated) | about 440 KB/s, 2:48 |

@@ -34,7 +34,7 @@ static long lz4_unpack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *work)
 #endif
 }
 
-static const char *const lz4_levels[] = { "fast", "thorough", 0 };
+static const char *const lz4_levels[] = { "fast", "best", 0 };
 
 static const struct aa_codec table[] = {
     { AF_LZ4, 0, "lz4", lz4_levels, 0, lz4_work, none_work, lz4_pack, lz4_unpack },

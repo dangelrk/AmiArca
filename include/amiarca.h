@@ -127,6 +127,7 @@ struct aa_progress {
     const char *path;       /* current archive path */
     aa_u64 bytes;           /* raw data processed */
     aa_u32 entries, segment;
+    aa_u64 packed, packed_of;   /* backup: archive so far, and the raw data in it; else 0 */
 };
 
 struct aa_env {
@@ -218,10 +219,11 @@ struct aa_result {
     aa_u32 skipped;             /* existing, skipped */
     aa_u32 defects;             /* damaged blocks and segments */
     aa_u8  has_end;             /* end block present */
-    aa_u8  verified;            /* backup.info written or matching */
+    aa_u8  verified;            /* backup.sum written or matching */
     aa_u64 id;
     aa_u32 methods, detail;     /* from the segment headers, see aa_compression_text() */
     aa_u32 fstype;              /* aa_list: file system of the source, 0 = unknown */
+    char   exists[64];          /* aa_backup, AA_E_EXISTS: the file in the way, may be cut */
 };
 #define AA_CLEAN(r) (!(r)->damaged && !(r)->lost && !(r)->failed && !(r)->defects && (r)->has_end)
 
@@ -239,7 +241,7 @@ struct aa_extract_opt {
     aa_u64 id;                  /* 0 = the only archive there */
     const char *dst;            /* 0 = verify only */
     int overwrite, keep_damaged;
-    int write_info;             /* verify only: create backup.info */
+    int write_info;             /* verify only: create backup.sum */
     const char *const *select;  /* archive paths, 0 = everything */
     int nselect;
     const char *select_alt;     /* 0 or: [i] != 0 = other spelling of select[i - 1] */
