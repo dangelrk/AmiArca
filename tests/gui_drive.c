@@ -15,6 +15,7 @@
 #include <devices/input.h>
 #include <devices/inputevent.h>
 #include <intuition/intuitionbase.h>
+#include <proto/wb.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <proto/intuition.h>
@@ -83,7 +84,7 @@ static int shot(const char *name)
     t.BitMap = AllocBitMap(wide * 8, 1, s->RastPort.BitMap->Depth, 0, 0);
     if (!f || !line || !t.BitMap) return 1;
     FPrintf(f, "%ld %ld\n", (LONG)s->Width, (LONG)s->Height);
-    for (i = 0; i < 8; i++) { ULONG c = GetRGB4(s->ViewPort.ColorMap, i); FPrintf(f, "%ld ", c); }
+    for (i = 0; i < (int)s->ViewPort.ColorMap->Count && i < 256; i++) { ULONG c = GetRGB4(s->ViewPort.ColorMap, i); FPrintf(f, "%ld ", c); }
     FPuts(f, (STRPTR)"\n");
     { struct RastPort r = s->RastPort; r.Layer = 0; (void)pal;
       for (y = 0; y < s->Height; y++) { ReadPixelLine8(&r, 0, y, s->Width, line, &t); FWrite(f, line, s->Width, 1); } }
@@ -113,6 +114,12 @@ int main(int argc, char **argv)
         if (!strcmp(l, "wait")) Delay(atoi(a));
         else if (!strcmp(l, "mem")) { FPrintf(Output(), "%s %ld\n", a, AvailMem(MEMF_ANY)); }
         else if (!strcmp(l, "shot")) bad = shot(a);
+        else if (!strcmp(l, "drawer")) {    /* opens a drawer on the Workbench, OS 3.5 and later */
+            struct Library *WorkbenchBase = OpenLibrary((STRPTR)"workbench.library", 44);
+            static struct TagItem none[] = {{TAG_DONE, 0}};
+            bad = !WorkbenchBase || !OpenWorkbenchObjectA((STRPTR)a, none);
+            if (WorkbenchBase) CloseLibrary(WorkbenchBase);
+        }
         else if (!strcmp(l, "clear")) {     /* right Amiga X empties a string gadget */
             event(IECLASS_RAWKEY, 0x32, IEQUALIFIER_RCOMMAND, 0, 0);
             event(IECLASS_RAWKEY, 0x32 | IECODE_UP_PREFIX, IEQUALIFIER_RCOMMAND, 0, 0);

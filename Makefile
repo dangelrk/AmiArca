@@ -91,7 +91,7 @@ AMIPROG  = bin/amiga/AmiArca bin/amiga/AmiArcaCLI
 amiga: $(AMIPROG) $(AMIPROG:%=%.020) bin/amiga/AmiArca.info
 bin/amiga/AmiArca.info: tools/mkicon.py
 	@mkdir -p $(@D)
-	python3 tools/mkicon.py $@
+	python3 tools/mkicon.py $@ chest tool stack=16384
 bin/amiga/AmiArca bin/amiga/AmiArca.020: src/amiga/gui.c
 bin/amiga/AmiArcaCLI bin/amiga/AmiArcaCLI.020: src/amiga/cli.c src/amiga/bootdisk.c
 $(AMIPROG) $(AMIPROG:%=%.020): $(AMISHARED) $(AMIHDR) $(CORE) src/amiga/aa_68k.s Makefile

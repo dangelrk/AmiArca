@@ -44,6 +44,7 @@ make bootdisk    # bootable disk image, see amiga.md
 make emu-boot    # boots from it and saves and restores a folder
 make emu-make-bootdisk SYSTEM=folder   # runs the Installer script Make-Bootdisk and boots from its disk
 make package SYSTEM=folder   # files for Aminet in build/release-..., nothing is uploaded
+python3 tools/mkicon.py --sheet build/icons.png   # all icons in all three versions, to look at
 make emu-hello   # check of compiler and emulator
 ```
 

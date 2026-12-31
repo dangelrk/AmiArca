@@ -26,8 +26,22 @@ def text(src, dst):
     dst.write_bytes(s.encode('latin-1'))
 
 
-def icon(name, *args):
-    subprocess.run([sys.executable, ROOT / 'tools/mkicon.py', D / (name + '.info'), *args], check=True)
+def mkicon(path, *args):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([sys.executable, ROOT / 'tools/mkicon.py', path, *args], check=True)
+
+
+# name, picture, type and options, position (640x256, then the two sets in the drawer Icons)
+VIEW = 'tool=SYS:Utilities/MultiView'
+ICONS = [
+    ('AmiArca', 'chest', ['tool', 'stack=16384'], '45,6', '45,6'),
+    ('AmiArca.020', 'chest', ['tool', 'stack=16384'], '185,6', '185,6'),
+    ('Make-Bootdisk', 'bootdisk', ['project', 'tool=Installer', 'tt=APPNAME=AmiArca', 'tt=MINUSER=AVERAGE', 'tt=DEFUSER=AVERAGE',
+                                   'tt=PRETEND=FALSE', 'tt=LOGFILE=T:AmiArca-install.log'], '325,6', '325,6'),
+    ('AmiArca.guide', 'guide', ['project', VIEW], '52,46', '52,70'),
+    ('AmiArca_deutsch.guide', 'guide', ['project', VIEW], '212,46', '212,70'),
+    ('LICENSE', 'doc', ['project', VIEW], '352,46', '352,70'),
+]
 
 
 for f in ('AmiArca', 'AmiArca.020', 'AmiArcaCLI', 'AmiArcaCLI.020', 'AmiArca-Boot.adf'):
@@ -38,12 +52,18 @@ for f in ('AmiArca', 'AmiArca.020', 'AmiArcaCLI', 'AmiArcaCLI.020', 'AmiArca-Boo
         assert ('AmiArca%s %s (' % ('CLI' if 'CLI' in f else '', version)).encode() in b, f + ' has another version'
     (D / f).write_bytes(b)
 for g in ('AmiArca.guide', 'AmiArca_deutsch.guide'):
-    text('dist/' + g, D / g); icon(g, 'MultiView')
+    text('dist/' + g, D / g)
 text('dist/AmiArca.readme', out / 'AmiArca.readme')
 shutil.copy(ROOT / 'LICENSE', D); shutil.copy(ROOT / 'dist/Make-Bootdisk', D)
-icon('AmiArca'); icon('AmiArca.020')
-icon('Make-Bootdisk', 'Installer', 'APPNAME=AmiArca', 'MINUSER=AVERAGE', 'DEFUSER=AVERAGE', 'PRETEND=FALSE', 'LOGFILE=T:AmiArca-install.log')
-subprocess.run([sys.executable, ROOT / 'tools/mkicon.py', work / 'AmiArca.info', '--drawer'], check=True)
+for name, picture, args, pos, pos2 in ICONS:
+    assert (D / name).exists(), name
+    mkicon(D / (name + '.info'), picture, *args, 'pos=' + pos)
+    mkicon(D / 'Icons/640x512' / (name + '.info'), picture + ':full', *args, 'pos=' + pos2)
+    mkicon(D / 'Icons/RTG' / (name + '.info'), picture + ':rtg', *args, 'pos=' + pos2)
+mkicon(D / 'Icons/640x512.info', 'drawer', 'drawer', 'pos=50,6', 'win=60,40,460,150')
+mkicon(D / 'Icons/RTG.info', 'drawer:rtg', 'drawer', 'pos=170,6', 'win=60,40,460,150')
+mkicon(D / 'Icons.info', 'drawer', 'drawer', 'pos=52,112', 'win=50,30,300,90')
+mkicon(work / 'AmiArca.info', 'drawer', 'drawer', 'win=40,20,480,172')
 shutil.copy(system / 'C/lha', work / 'lha')
 subprocess.run([ROOT / 'tools/emu.sh', 'a1200', work, 'lha >DH0:out.txt -r -e a AmiArca.lha AmiArca.info AmiArca', '300'], check=True)
 lha = work / 'AmiArca.lha'

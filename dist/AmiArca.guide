@@ -113,9 +113,19 @@ program, delete the drawer.
     AmiArca_deutsch.guide  the same in German
     Make-Bootdisk      makes a @{"boot disk" link Boot}
     AmiArca-Boot.adf   a ready one without AmigaOS
+    Icons              the same icons for other resolutions
 
 To use the 68020 versions, rename them to AmiArca and AmiArcaCLI.
 Copy AmiArcaCLI to C: if you want to call it from everywhere.
+
+Icons
+
+The normal icons are drawn for 640x256. The drawer Icons has the same
+ones for 640x512, and in colour (RTG) for graphics cards and other
+screens with many colours, with OS 3.5 or later. To exchange them, in
+the Shell, in the drawer AmiArca:
+
+    Copy Icons/RTG/#?.info ""
 
 @endnode
 

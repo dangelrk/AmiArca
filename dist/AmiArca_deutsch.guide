@@ -117,10 +117,20 @@ alles. Zum Entfernen löschst du die Schublade.
     AmiArca_deutsch.guide dieser Text
     Make-Bootdisk         erstellt eine Bootdiskette
     AmiArca-Boot.adf      fertige Bootdiskette ohne AmigaOS
+    Icons                 dieselben Icons für andere Auflösungen
 
 Willst du die Fassungen für den 68020 benutzen, benenne sie in
 AmiArca und AmiArcaCLI um. Kopiere AmiArcaCLI nach C:, wenn du es
 von überall aufrufen möchtest.
+
+@{u}Icons@{uu}
+
+Die normalen Icons sind für 640x256 gezeichnet. In der Schublade Icons
+liegen dieselben für 640x512 und in Farbe (RTG) für Grafikkarten und
+andere Bildschirme mit vielen Farben, ab OS 3.5. Zum Austauschen in
+der Shell, in der Schublade AmiArca:
+
+    Copy Icons/RTG/#?.info ""
 
 @endnode
 
