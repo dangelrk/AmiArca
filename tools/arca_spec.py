@@ -19,7 +19,7 @@ import sys
 import zlib
 
 NONE32 = 0xFFFFFFFF
-STORE, LZ4 = 0, 1
+STORE, LZ4, ARCA = 0, 1, 2
 crc = zlib.crc32
 
 
@@ -191,12 +191,102 @@ def unlz4(s, cap):
     return bytes(out)
 
 
+def codes(lens, limit):
+    """canonical Huffman codes: {(length, code): symbol}"""
+    used = sorted((l, i) for i, l in enumerate(lens) if l)
+    if not used:
+        return {}
+    if used[-1][0] > limit:
+        raise Bad('arca: code length')
+    if len(used) == 1:
+        if used[0][0] != 1:
+            raise Bad('arca: code length')
+        return {(1, 0): used[0][1], (1, 1): used[0][1]}
+    d, code, last = {}, 0, 0
+    for l, i in used:
+        code <<= l - last
+        last = l
+        d[l, code] = i
+        code += 1
+    if code != 1 << last:
+        raise Bad('arca: incomplete code')
+    return d
+
+
+def unarca(s, cap):
+    """method 2, section 4a"""
+    out, at, dist = bytearray(), 0, 1
+    nib = lambda b: [n for x in b for n in (x >> 4, x & 15)]
+    while at < len(s):
+        nq, words, tail = struct.unpack_from('>HHH', s + bytes(6), at)
+        huff, nq = nq >> 15, nq & 0x7FFF
+        lens = [nib(s[at + 6 + 17 * k:at + 23 + 17 * k]) for k in range(3)]
+        if nq > 4096 or s[at + 57] or any(any(l[32:]) for l in lens):
+            raise Bad('arca: header')
+        tabs = [codes(l, 8) for l in lens]
+        at += 58
+        if huff:
+            lit = codes(nib(s[at:at + 128]), 11)
+            at += 128
+        end = at + 2 * words
+        if end > len(s):
+            raise Bad('arca: bit stream')
+        bits, pos, lp = ''.join(format(x, '08b') for x in s[at:end]), 0, end
+
+        def symbol(t):
+            nonlocal pos
+            for n in range(1, 12):
+                if (n, int(bits[pos:pos + n] or '0', 2)) in t and pos + n <= len(bits):
+                    pos += n
+                    return t[n, int(bits[pos - n:pos], 2)]
+            raise Bad('arca: code')
+
+        def value(t):
+            nonlocal pos
+            v = symbol(t)
+            if v < 4:
+                return v
+            x = v // 2 - 1
+            pos += x
+            if pos > len(bits):
+                raise Bad('arca: bits')
+            return ((2 | v & 1) << x) + int(bits[pos - x:pos], 2)
+
+        def literals(n):
+            nonlocal lp
+            if len(out) + n > cap:
+                raise Bad('arca: length')
+            if huff:
+                out.extend(symbol(lit) for _ in range(n))
+            else:
+                if lp + n > len(s):
+                    raise Bad('arca: literals')
+                out.extend(s[lp:lp + n])
+                lp += n
+
+        for _ in range(nq):
+            literals(value(tabs[0]))
+            n = value(tabs[1]) + 2
+            dist = value(tabs[2]) or dist
+            if dist > len(out) or len(out) + n > cap:
+                raise Bad('arca: copy')
+            for _ in range(n):
+                out.append(out[-dist])
+        literals(tail)
+        if not 17 <= len(bits) - pos <= 32 or '1' in bits[pos:]:
+            raise Bad('arca: end')
+        at = lp + (lp - end & 1)
+    return bytes(out)
+
+
 def unpack(m, s, n):
     try:
         if m == STORE:
             r = s
         elif m == LZ4:
             r = unlz4(s, n)
+        elif m == ARCA:
+            r = unarca(s, n)
         else:
             raise Bad('method')
     except IndexError as e:
@@ -233,7 +323,7 @@ def read(segs):
         ver, hl, crit, _, aid, n, pos, first, b, _, methods, _ = struct.unpack('>HHIIQIQIIIII', s[8:60])
         if ver != 1 or hl != 64 or crit or b not in (16384, 32768, 65536):
             raise Bad('unknown version')
-        if methods & ~3:
+        if methods & ~(1 << STORE | 1 << LZ4 | 1 << ARCA):
             problems.append('archive uses unknown methods')
         ident = ident or aid
         if aid != ident or n in known:

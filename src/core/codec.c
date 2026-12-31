@@ -6,6 +6,7 @@
  */
 #include "core.h"
 #include "lz4.h"
+#include "arca.h"
 
 static long none_work(long bs) { (void)bs; return 0; }
 
@@ -36,8 +37,16 @@ static long lz4_unpack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *work)
 
 static const char *const lz4_levels[] = { "fast", "best", 0 };
 
+static long arca_pack_work(long bs, int level) { (void)level; return aa_arca_work(bs); }
+static long arca_unpack_work(long bs) { (void)bs; return ARCA_UNWORK; }
+static long arca_pack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *work, int level,
+                      const char *param)
+{ (void)param; return aa_arca_pack(s, n, d, cap, work, level); }
+static const char *const arca_levels[] = { "fast", "normal", "best", 0 };
+
 static const struct aa_codec table[] = {
     { AF_LZ4, 0, "lz4", lz4_levels, 0, lz4_work, none_work, lz4_pack, lz4_unpack },
+    { AF_ARCA, 0, "arca", arca_levels, 0, arca_pack_work, arca_unpack_work, arca_pack, aa_arca_unpack },
 };
 
 #define BUILTIN  ((int)(sizeof table / sizeof *table))
@@ -88,7 +97,7 @@ void aa_compression_text(char *out, aa_u32 methods, aa_u32 detail)
     const struct aa_codec *c;
     int m = AF_METHODS - 1, i;
     aa_u8 d[4];
-    /* the highest one; next to an external method, LZ4 only packs the catalog */
+    /* the highest one; next to another method, LZ4 only packs the catalog */
     while (m && !(methods >> m & 1)) m--;
     if (!m) { strcpy(out, "store"); return; }
     c = aa_codec_find(m);

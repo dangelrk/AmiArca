@@ -5,7 +5,7 @@ The manual for users is [dist/AmiArca.guide](../dist/AmiArca.guide) (AmigaGuide)
 
 There are two programs with the same core: `AmiArca` has a window, `AmiArcaCLI` is for
 the Shell and needs neither `icon.library` nor `workbench.library`. Both run on every
-68000 or better, the versions ending in `.020` are for the 68020 and up. They need Kickstart 2.04 and about 310 KB of free memory at most (180 KB for `FAST`
+68000 or better, the versions ending in `.020` are for the 68020 and up. They need Kickstart 2.04 and about 370 KB of free memory at most (310 KB for `BEST`, 180 KB for `FAST`
 or restoring), plus the program itself. The stack need not be set.
 
 An archive is a drawer with segment files. `ARCHIVE` is this drawer or any one of
@@ -61,6 +61,7 @@ as the file requester. Without it only the log file is missing.
 | Option | Meaning |
 |---|---|
 | `PACK STORE`, `FAST`, `BEST` | no compression, LZ4 fast (default), LZ4 smaller but slow |
+| `PACK ARCA [LEVEL 1-3]` | our own method, much smaller than `BEST` and faster: 1 fast, 2 normal (default), 3 best |
 | `PACK PP [LEVEL 0-4]` | powerpacker.library V35 or newer; default 2 |
 | `PACK NUKE [LEVEL 1-100]` | any XPK module by its four letters; needs xpkmaster.library |
 | `SEGSIZE` | bytes, `k`, `m`, or `dd` (880 KB disk), `720`, `1440` (PC disks); default `100m` |

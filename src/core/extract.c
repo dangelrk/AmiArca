@@ -816,7 +816,6 @@ static int sum_matches(struct xj *x, const char *name)
     x->fs->close(x->fs->ctx, h);
     return magic && idok && crcok;
 }
-static int info_check(struct xj *x) { return sum_matches(x, SUM_NAME) || sum_matches(x, SUM_OLD); }
 
 /* ---- entry points -------------------------------------------------------- */
 int aa_extract(struct aa_fs *fs, struct aa_env *env, const struct aa_extract_opt *o,
@@ -850,7 +849,7 @@ int aa_extract(struct aa_fs *fs, struct aa_env *env, const struct aa_extract_opt
         else e = AA_E_MEMORY;
     }
     if (!e && o->write_info) { if (x->hasend) e = info_begin(x); }
-    else if (!e) res->verified = (aa_u8)info_check(x);
+    else if (!e) res->verified = (aa_u8)sum_matches(x, SUM_NAME);
     if (!e) {
         e = o->nselect && x->hasend ? run_selected(x) : run_all(x);
         if (x->out) { fs->close(fs->ctx, x->out); x->out = 0; fs->remove(fs->ctx, x->tmp); }

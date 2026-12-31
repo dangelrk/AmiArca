@@ -309,6 +309,7 @@ static int usage(int rc)
 "\nCreating:\n"
 "  --fast               LZ4, fast (default)\n"
 "  --best               LZ4, smaller but slower\n"
+"  --arca               Arca, much smaller than --best; also --arca-fast, --arca-best\n"
 "  --store              no compression\n"
 "  --segment-size SIZE  bytes, or with k, m; or dd (Amiga 880 KB), 720, 1440 (PC disks);\n"
 "                       default 100m\n"
@@ -590,6 +591,9 @@ static int run(int ac, char **av)
 #ifndef AA_EXTRACT_ONLY
         else if (OPT("--fast")) { b.codec = AF_LZ4; b.level = 0; }
         else if (OPT("--best")) { b.codec = AF_LZ4; b.level = 1; }
+        else if (OPT("--arca")) { b.codec = AF_ARCA; b.level = 1; }
+        else if (OPT("--arca-fast")) { b.codec = AF_ARCA; b.level = 0; }
+        else if (OPT("--arca-best")) { b.codec = AF_ARCA; b.level = 2; }
         else if (OPT("--store")) b.codec = AF_STORE;
         else if (ARG("--segment-size")) {
             if (!(b.segsize = parse_size(av[++i]))) { fprintf(stderr, PROG ": invalid segment size\n"); goto end; }

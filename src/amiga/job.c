@@ -502,6 +502,12 @@ int job_pack(struct aa_backup_opt *o, const char *pack, const LONG *level, char 
     if (pack && !job_same(pack, "FAST")) {
         if (job_same(pack, "BEST")) o->level = 1;
         else if (job_same(pack, "STORE")) o->codec = AF_STORE;
+        else if (job_same(pack, "ARCA")) {
+            o->codec = AF_ARCA;
+            if (level && (*level < 1 || *level > 3)) return complain("ARCA has the levels 1 to 3");
+            o->level = level ? (int)*level - 1 : 1;
+            return RC_OK;
+        }
         else if (job_same(pack, "PP") || job_same(pack, "POWERPACKER")) {
             o->codec = AF_POWERPACKER;
             o->level = level ? (int)*level : 2;
@@ -516,13 +522,13 @@ int job_pack(struct aa_backup_opt *o, const char *pack, const LONG *level, char 
             if (o->level < 0 || o->level > 100) return complain("XPK has the levels 1 to 100");
             if (!amicodec_check_xpk(module)) return complain("this XPK module or xpkmaster.library is not available");
         } else return complain("unknown value for PACK");
-        if (o->codec >= AF_XPK) {
+        if (o->codec == AF_XPK || o->codec == AF_POWERPACKER) {
             int pc = o->codec == AF_POWERPACKER || job_same(module, "RAKE") || job_same(module, "NUKE");
             say("Note: unpacking needs %s", (ULONG)(o->codec == AF_XPK ? "xpkmaster.library and this module" : "powerpacker.library"));
             say(pc ? " on an Amiga, or amiarca on a PC.\n" : " on an Amiga; not possible on a PC.\n");
         }
     }
-    if (level && o->codec < AF_XPK) return complain("LEVEL is only for PP and XPK modules");
+    if (level && o->codec < AF_XPK) return complain("LEVEL is only for ARCA, PP and XPK modules");
     return RC_OK;
 }
 

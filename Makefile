@@ -13,7 +13,7 @@ DATE    := $(shell date +%d.%m.%Y)
 INC      = -Iinclude -Isrc/core
 CORE     = $(wildcard src/core/*.c)
 HDR      = $(wildcard include/*.h src/core/*.h tests/*.h)
-CORE_O   = $(CORE:src/core/%.c=build/m68k/%.o) build/m68k/aa_68k.o
+CORE_O   = $(CORE:src/core/%.c=build/m68k/%.o) build/m68k/aa_68k.o build/m68k/arca_68k.o
 HOSTFLAGS = -std=c99 -g -O1 -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations $(INC) -Itests
 # Windows: Git Bash with MinGW-w64, which has no sanitizers
 ifeq ($(OS),Windows_NT)
@@ -46,7 +46,7 @@ core: $(CORE_O)
 build/m68k/%.o: src/core/%.c $(HDR)
 	@mkdir -p $(@D)
 	$(VC) -cpu=68000 -DAMIGA -DAA_BUILD_DATE=$(DATE) $(INC) -c -o $@ $<
-build/m68k/aa_68k.o: src/amiga/aa_68k.s
+build/m68k/%_68k.o: src/amiga/%_68k.s
 	@mkdir -p $(@D)
 	$(VC) -cpu=68000 -c -o $@ $<
 
@@ -116,7 +116,7 @@ bin/amiga/AmiArca.info bin/amiga/AmiArca.020.info: tools/mkicon.py
 	$(PYTHON) tools/mkicon.py $@ chest tool stack=16384
 bin/amiga/AmiArca bin/amiga/AmiArca.020: src/amiga/gui.c
 bin/amiga/AmiArcaCLI bin/amiga/AmiArcaCLI.020: src/amiga/cli.c src/amiga/bootdisk.c
-$(AMIPROG) $(AMIPROG:%=%.020): $(AMISHARED) $(AMIHDR) $(CORE) src/amiga/aa_68k.s Makefile
+$(AMIPROG) $(AMIPROG:%=%.020): $(AMISHARED) $(AMIHDR) $(CORE) src/amiga/aa_68k.s src/amiga/arca_68k.s Makefile
 	@mkdir -p $(@D) build/obj/$(@F)
 	for f in $(filter %.c %.s,$^); do \
 	  $(VC) -cpu=$(if $(filter %.020,$@),68020,68000) -DAMIGA -DAA_BUILD_DATE=$(DATE) $(INC) -c -o build/obj/$(@F)/$$(basename $$f).o $$f || exit 1; done

@@ -39,7 +39,8 @@ steps = ['open', 'shot start', *field(FILES, 'DH0:src'), *field(ARCHIVE, 'DH0:ar
     'type r', 'button 1', 'wait 50', 'shot ask', 'button 3', 'idle', 'shot kept',       # keep all
     'click %d' % RESTORE, 'button 2', 'idle', 'shot cancelled',
     *field(ARCHIVE, 'DH0:bad'), 'type v', 'idle', 'shot damaged',
-    *field(FILES, 'DH0:big'), *field(ARCHIVE, 'DH0:cut'), 'type s', 'type s', 'type s', 'type b', 'wait 1300', 'shot running', 'click %d' % STOP, 'idle', 'shot stopped']
+    *field(FILES, 'DH0:big'), *field(ARCHIVE, 'DH0:cut'), 'type s', 'type s', 'type s', 'type b', 'wait 1300', 'shot running', 'click %d' % STOP, 'idle', 'shot stopped',
+    *field(FILES, 'DH0:src'), *field(ARCHIVE, 'DH0:own'), 'type k', 'shot arcanormal', 'click %d' % LEVEL, 'type b', 'idle', 'shot arca', 'type v', 'idle', 'shot arcaverify']
 LIBS = pathlib.Path(os.environ.get('AA_LIBS') or '/nonexistent')
 xpk = (LIBS / 'compressors/xpkNUKE.library').exists()
 if os.environ.get('AA_LIBS'):
@@ -76,6 +77,10 @@ assert tree(x) == want
 log = (W / 'AmiArca.log').read_text('latin1')
 assert all(t in log for t in ('BACKUP, result 0', 'VERIFY, result 10', 'result 20', 'MISSING: random') + (('KB per second',) if machine == 'a500' else ())), log       # an A1200 is done too soon
 assert 'compression: lz4 best' in log, log
+assert 'compression: arca best' in log, log
 assert not xpk or 'compression: xpk NUKE' in log, log
 assert not list((W / 'cut').glob('*.arca')), 'a stopped backup must leave nothing behind'
+y = W / 'y'
+subprocess.run([host, 'extract', W / 'own', y], check=True, stdout=subprocess.DEVNULL)
+assert tree(y) == want
 print('test_gui (%s): ok, screenshots in %s' % (machine, W))

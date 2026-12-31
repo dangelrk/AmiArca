@@ -42,10 +42,6 @@ int main(void)
     CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK && res.verified && mfind("A/backup.info")->size == 7);
     for (i = 0, n = nodes; n; n = n->next) if (strlen(n->path) > 5 && !strcmp(n->path + strlen(n->path) - 5, ".info")) i++;
     CHECK(i == 1);
-    /* archives made before the file was renamed still count as verified */
-    source(3, 3000); opts(); reset(); CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK);
-    strcpy(scratch, "A/backup.info"); n = mfind("A/backup.sum"); n->path = realloc(n->path, 20); strcpy(n->path, scratch);
-    e = aa_extract(&mfs, &menv, &xo, &res); CHECK(e == AA_OK && AA_CLEAN(&res) && res.verified);
 
     /* segment cut off exactly between two catalog blocks */
     {

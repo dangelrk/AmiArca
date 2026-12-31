@@ -35,18 +35,19 @@ enum { G_FILES = 1, G_FILES_ASL, G_ARCHIVE, G_ARCHIVE_ASL, G_PACK, G_MODULE, G_L
        G_EXCLUDE, G_EXISTING, G_CHECK, G_BACKUP, G_RESTORE, G_VERIFY, G_LIST, G_STOP, G_LOG, G_MODULE_LIST, G_COUNT };
 enum { M_ABOUT = 1, M_SAVE, M_QUIT, M_DAMAGED, M_FORCEREAD, M_SHORT, M_CONFIG, M_LOG };
 
-enum { P_LZ4, P_STORE, P_PP, P_XPK, P_COUNT };
-static STRPTR packs[] = { (STRPTR)"LZ4", (STRPTR)"Store", (STRPTR)"PowerPacker", (STRPTR)"XPK", 0 };
+enum { P_LZ4, P_ARCA, P_STORE, P_PP, P_XPK, P_COUNT };
+static STRPTR packs[] = { (STRPTR)"LZ4", (STRPTR)"Arca", (STRPTR)"Store", (STRPTR)"PowerPacker", (STRPTR)"XPK", 0 };
 static STRPTR sizes[] = { (STRPTR)"100 MB", (STRPTR)"10 MB", (STRPTR)"650 MB (CD)", (STRPTR)"880 KB disk",
                           (STRPTR)"1440 KB disk", (STRPTR)"720 KB disk", 0 };
 static const char *const sizearg[] = { "100m", "10m", "650m", "dd", "1440", "720" };
 static STRPTR nolevel[] = { (STRPTR)"-", 0 };
 static STRPTR lz4levels[] = { (STRPTR)"Fast", (STRPTR)"Best", 0 };
+static STRPTR arcalevels[] = { (STRPTR)"Fast", (STRPTR)"Normal", (STRPTR)"Best", 0 };
 static STRPTR pplevels[] = { (STRPTR)"0", (STRPTR)"1", (STRPTR)"2", (STRPTR)"3", (STRPTR)"4", 0 };
 static STRPTR xpklevels[] = { (STRPTR)"Auto", (STRPTR)"10", (STRPTR)"20", (STRPTR)"30", (STRPTR)"40", (STRPTR)"50",
                               (STRPTR)"60", (STRPTR)"70", (STRPTR)"80", (STRPTR)"90", (STRPTR)"100", 0 };
-static STRPTR *const levels[P_COUNT] = { lz4levels, nolevel, pplevels, xpklevels };
-static int levelsel[P_COUNT] = { 0, 0, 2, 0 };     /* each method keeps its own */
+static STRPTR *const levels[P_COUNT] = { lz4levels, arcalevels, nolevel, pplevels, xpklevels };
+static int levelsel[P_COUNT] = { 0, 1, 0, 2, 0 };     /* each method keeps its own */
 static STRPTR exists[] = { (STRPTR)"Ask", (STRPTR)"Replace", (STRPTR)"Keep", 0 };
 static const int existarg[] = { AA_OVER_ASK, AA_OVER_REPLACE, AA_OVER_SKIP };
 
@@ -369,8 +370,8 @@ static int backup(void)
     struct aa_backup_opt o;
     static char module[8];
     int sel = levelsel[packsel];
-    const char *pack = packsel == P_XPK ? field(G_MODULE) : packsel == P_PP ? "PP" : packsel == P_STORE ? "STORE" : sel ? "BEST" : "FAST";
-    LONG level = packsel == P_XPK ? sel * 10 : sel;
+    const char *pack = packsel == P_XPK ? field(G_MODULE) : packsel == P_PP ? "PP" : packsel == P_ARCA ? "ARCA" : packsel == P_STORE ? "STORE" : sel ? "BEST" : "FAST";
+    LONG level = packsel == P_XPK ? sel * 10 : packsel == P_ARCA ? sel + 1 : sel;
     memset(&o, 0, sizeof o);
     o.segsize = job_size(sizearg[sizesel]);
     o.blocksize = 65536;
@@ -378,7 +379,7 @@ static int backup(void)
     o.no_verify = !(gad[G_CHECK]->Flags & GFLG_SELECTED);
     afs->forceread = option(M_FORCEREAD);
     if (packsel == P_XPK && strlen(pack) != 4) return complain("please choose an XPK module");
-    if (job_pack(&o, pack, packsel == P_PP || (packsel == P_XPK && level) ? &level : 0, module)) return RC_FAIL;
+    if (job_pack(&o, pack, packsel == P_PP || packsel == P_ARCA || (packsel == P_XPK && level) ? &level : 0, module)) return RC_FAIL;
     return job_backup(field(G_FILES), field(G_ARCHIVE), &o, patterns(), 0);
 }
 static int restore(void)
@@ -631,8 +632,8 @@ static int layout(void)                 /* 0 = does not fit with this font, -1 =
     }
     g = make(g, CYCLE_KIND, G_PACK, lab, y, 15 * cw, h, "Pac_k", GTCY_Labels, (ULONG)packs, TAG_IGNORE, 0);
     g = make(g, STRING_KIND, G_MODULE, left + 29 * cw, y, 13 * cw / 2, h, "XPK", GTST_MaxChars, 4, GA_Disabled, 1);
-    g = make(g, BUTTON_KIND, G_MODULE_LIST, left + 71 * cw / 2, y, 4 * cw, h, "...", GA_Disabled, 1, TAG_IGNORE, 0);
-    g = make(g, CYCLE_KIND, G_LEVEL, left + 93 * cw / 2, y, 7 * cw, h, "Level", GTCY_Labels, (ULONG)lz4levels, TAG_IGNORE, 0);
+    g = make(g, BUTTON_KIND, G_MODULE_LIST, left + 71 * cw / 2, y, 3 * cw, h, "...", GA_Disabled, 1, TAG_IGNORE, 0);
+    g = make(g, CYCLE_KIND, G_LEVEL, left + 45 * cw, y, 19 * cw / 2, h, "Level", GTCY_Labels, (ULONG)lz4levels, TAG_IGNORE, 0);
     g = make(g, CYCLE_KIND, G_SEGSIZE, left + w - 15 * cw, y, 15 * cw, h, "Part_s", GTCY_Labels, (ULONG)sizes, TAG_IGNORE, 0);
     y += step;
     g = make(g, STRING_KIND, G_EXCLUDE, lab, y, 24 * cw, h, "E_xclude", GTST_MaxChars, 255, TAG_IGNORE, 0);

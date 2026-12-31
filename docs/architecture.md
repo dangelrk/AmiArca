@@ -10,7 +10,7 @@ CLI Amiga   GUI Amiga   CLI PC             src/amiga/, src/host/main.c
       \        |        /
  jobs         backup.c   extract.c (verify, extract, list)
  records      record.c   path.c (path checks, exclusion rules)
- blocks       reader.c   codec.c, lz4.c, crc32.c
+ blocks       reader.c   codec.c, lz4.c, arca.c, crc32.c
  segments     segw.c     reader.c
       /                 \
  file system Amiga    file system PC       src/amiga/, src/host/hostfs.c
@@ -33,8 +33,8 @@ A backup requests everything it needs at the start and nothing later. While
 reading, about 100 bytes per segment and one bit per entry are added. If memory
 runs out in the middle, the job ends with an error.
 
-Measured in the tests with 64 KB blocks: at most 296 KB (LZ4 best); the fast
-level needs 128 KB less.
+Measured in the tests with 64 KB blocks: at most 353 KB (Arca), 296 KB with LZ4 best
+and 168 KB with LZ4 fast.
 
 **Stack:** no recursion, no large local variables; all buffers for paths and
 names are on the heap. Measured on the emulated 68000 including the test file
@@ -87,7 +87,7 @@ long unpack(src, length, dst, room, work);
 plus number, name, names of the levels and memory needs.
 
 - **Built in:** store (no method) and LZ4 with the levels *fast* (default) and
-  *best*.
+  *best*, and Arca with *fast*, *normal* and *best*.
 - **External:** the main program registers further methods at start with
   `aa_codec_register()`. Up to four at the same time. The core puts a CRC32 in
   front of their data and checks it before `unpack` is called, because old
@@ -99,7 +99,7 @@ independent of the other:
 | Number | Library | Setting | Remark |
 |---|---|---|---|
 | 3 | `xpkmaster.library` | module, such as `NUKE` or `SQSH` | any installed XPK module |
-| 4 | `powerpacker.library` | efficiency | direct, without XPK; data is a normal `PP20` file, so a PC unpacker can be added later |
+| 4 | `powerpacker.library` | efficiency | direct, without XPK; data is a normal `PP20` file, which `amiarca` unpacks on a PC |
 
 The libraries are only opened when a backup or an archive needs them
 (`aa_codec_loader()`). A missing library is no error: the data blocks concerned are
@@ -178,7 +178,8 @@ ISO-8859-1. Decomposed accents from macOS are joined.
 
 ## Assembler
 
-Only three functions: LZ4 pack, LZ4 unpack, CRC32 (`src/amiga/aa_68k.s`). Each has
+LZ4 pack, LZ4 unpack, CRC32 (`src/amiga/aa_68k.s`) and the four inner loops of Arca
+(`src/amiga/arca_68k.s`; `arca.c` checks its structure offsets when compiling). Each has
 a C version with identical results that is used on the PC and compared in the
 tests.
 

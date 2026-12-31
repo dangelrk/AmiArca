@@ -28,7 +28,7 @@ Beschriftungen so, wie sie auf dem Bildschirm stehen.
   @{"   RESTORE         " link Restore}  Wiederherstellen
   @{"   VERIFY, LIST    " link Verify}  Prüfen, Inhalt zeigen
   @{" Dateien auslassen " link Exclude}  Muster und amiarca.cfg
-  @{" Komprimierung     " link Pack}  LZ4, PowerPacker, XPK
+  @{" Komprimierung     " link Pack}  LZ4, Arca, PowerPacker, XPK
 
   @{" Bootdiskette      " link Boot}  Wiederherstellen ohne Festplatte
   @{" Mehrere Disketten " link Disks}  Disketten und andere Medien
@@ -84,7 +84,7 @@ Programm gemacht wurde.
 
   - Kickstart und AmigaOS 2.04 oder neuer
   - jeder Prozessor ab 68000, keine FPU
-  - höchstens etwa 310 KB freier Speicher, 180 KB mit "LZ4 fast" oder
+  - höchstens etwa 370 KB freier Speicher, 180 KB mit "LZ4 fast" oder
     zum Wiederherstellen, dazu etwa 90 KB für das Programm
 
 AmiArcaCLI braucht auf dem Datenträger nur sich selbst, weder
@@ -174,7 +174,8 @@ Dasselbe in der Shell:
     XPK             das Modul, wenn unter Pack XPK steht: eintippen
                     oder mit "..." oder der Taste M aus der Liste der
                     installierten wählen
-    Level           LZ4: Fast oder Best; PowerPacker: 0 bis 4;
+    Level           LZ4: Fast oder Best; Arca: Fast, Normal, Best;
+                    PowerPacker: 0 bis 4;
                     XPK: 10 bis 100, bei Auto entscheidet das Modul
     Parts           Größe der Segmentdateien
     Exclude         Muster für Dateien, die ausgelassen werden,
@@ -287,8 +288,8 @@ KEYMAP Datei lädt eine. Die Bootdiskette benutzt das.
 @next Restore
 @{b}BACKUP Quelle Ziel@{ub}
 
-    PACK          STORE, FAST, BEST, PP oder ein XPK-Modul
-    LEVEL n       für PP und XPK-Module
+    PACK          STORE, FAST, BEST, ARCA, PP oder XPK-Modul
+    LEVEL n       für ARCA, PP und XPK-Module
     SEGSIZE n     Größe der Segmente: Bytes, mit k oder m, oder
                   dd (Amiga-Diskette), 720, 1440 (PC-Disketten).
                   Voreinstellung 100m
@@ -406,6 +407,9 @@ amiarca.cfg selbst wird nur mit INCLUDECONFIG gesichert.
     STORE         keine
     FAST          LZ4, die Voreinstellung
     BEST          LZ4, kleiner, aber viel langsamer
+    ARCA          unser eigenes Verfahren: viel kleiner als BEST und
+                  schneller; LEVEL 1 schnell, 2 normal
+                  (Voreinstellung), 3 am kleinsten
     PP            powerpacker.library ab 35; LEVEL 0 bis 4,
                   Voreinstellung 2
     NUKE, SQSH... jedes XPK-Modul mit seinen vier Buchstaben;
@@ -418,9 +422,9 @@ Library hat.@{ub} Am PC packt amiarca PP, RAKE und NUKE aus. Von Archiven
 mit anderen Modulen kann es nur den Inhalt anzeigen.
 
 Für Backups, die in vielen Jahren noch lesbar sein sollen, und für die
-Systempartition nimm FAST, BEST oder STORE. Für alles andere ist RAKE
-eine gute Wahl: Auf einem 68030 war es schneller als BEST und packte
-kleiner.
+Systempartition nimm FAST, BEST, ARCA oder STORE. ARCA packt am
+kleinsten und braucht keine Library; FAST ist am schnellsten, vor allem
+auf einem 68000.
 
 @endnode
 

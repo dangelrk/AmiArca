@@ -22,7 +22,7 @@ beschreibung:Schritt für Schritt zu AmiArca {{v:amiarca}}: Partitionen und Schu
 <li>Das Archiv besteht aus Teildateien in wählbarer Größe, passend für Disketten, FAT-Medien oder eine CD.</li>
 <li>Ist eine Teildatei beschädigt oder verloren, stellt AmiArca den Rest trotzdem wieder her und nennt, was fehlt.</li>
 <li>Passt ein langer Name nicht auf das Ziel, fragt AmiArca vorher. Kein Name wird stillschweigend gekürzt.</li>
-<li>LZ4 ist eingebaut und schnell genug für einen 68000. Wer mag, nimmt PowerPacker oder XPK.</li>
+<li>LZ4 ist eingebaut und schnell genug für einen 68000. Unser eigenes Verfahren Arca packt deutlich kleiner. Wer mag, nimmt PowerPacker oder XPK.</li>
 </ul>
 <p>AmiArca macht vollständige Backups, keine inkrementellen. Es kopiert Dateien, keine Blöcke: Eine Partition wird in eine formatierte Partition wiederhergestellt.</p>
 
@@ -65,7 +65,7 @@ AmiArcaCLI RESTORE Backup:Work-1 RAM:Neu Texte/Brief</code></pre>
 <p>Das Kommandozeilenprogramm <code>amiarca</code> liest und schreibt dieselben Archive. Du baust es aus den <a href="{{gh:amiarca}}">Quellen</a>; getestet ist es bisher unter macOS.</p>
 <pre><code>amiarca list Backup
 amiarca extract Backup Ziel</code></pre>
-<p>Mit PowerPacker oder XPK gepackte Archive brauchen auf dem Amiga die passende Library. Am PC lassen sich PowerPacker, RAKE und NUKE auspacken. Nimm für Backups, die lange lesbar bleiben sollen, das eingebaute LZ4.</p>
+<p>Mit PowerPacker oder XPK gepackte Archive brauchen auf dem Amiga die passende Library. Am PC lassen sich PowerPacker, RAKE und NUKE auspacken. Nimm für Backups, die lange lesbar bleiben sollen, das eingebaute LZ4 oder Arca.</p>
 
 <h2 id="weiter">Mehr erfahren</h2>
 <p>Alle Optionen, Muster zum Auslassen, Backups auf mehreren Disketten und die Hilfe bei Problemen stehen im <a href="amiarca-handbuch.html">vollständigen Handbuch zu AmiArca {{v:amiarca}}</a>. Dem Archiv liegt es als AmigaGuide auf Deutsch und Englisch bei.</p>

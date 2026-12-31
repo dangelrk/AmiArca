@@ -9,7 +9,7 @@ the appendix.
 | E2 | Kickstart 2.04 or newer | client; GadTools and `ReadArgs()` exist from 2.0 on |
 | E3 | Compression can be chosen: store, LZ4 fast, LZ4 best | client; one unpacker for both LZ4 levels |
 | E4 | Own LZ4 packer instead of the LZ4 sources | twelve times as fast on the 68000 (52.5 instead of 4.3 KB/s), a few KB instead of 27, same bytes on all platforms. Price: 68.3 instead of 65.3 % archive size |
-| E5 | **No Deflate** (client) | 16 to 22 times slower than LZ4 when packing, almost 3 h per 29 MB on the A500; saves zlib, about 70 KB of RAM and much testing. Number 2 stays reserved in the format |
+| E5 | **No Deflate** (client) | 16 to 22 times slower than LZ4 when packing, almost 3 h per 29 MB on the A500; saves zlib, about 70 KB of RAM and much testing |
 | E6 | Block size 16/32/64 KB, **default 64 KB** | 1.6 points smaller than 32 KB (best: 2.7), equally fast, costs 64 KB more RAM. LZ4 cannot look back further than 64 KB anyway |
 | E7 | CRC32 over the raw data of each block and over each segment, **none** per file | every pass costs time on the 68000; a checksum per file would find nothing more |
 | E8 | CRC32 in assembler | 111.5 instead of 39.7 KB/s |
@@ -31,9 +31,10 @@ the appendix.
 | E24 | The archive records the DosType of the source; restoring to another file system gives a note, never a refusal | client. What the target can really store is measured, because the type alone does not tell (PFS3 has a variable name length, FAT depends on the handler) |
 | E25 | The window counts the files before a backup | client wants progress and speed. Counting only reads folders and makes real percentages possible |
 | E26 | The log file is written when a job is done | it may be inside of what is being saved and would change while being read |
-| E27 | The checksum file is called `backup.sum`, no longer `backup.info`; the program never creates a `.info` that is not an icon | client. The Workbench hides `.info` files: after moving an archive the file stayed behind unseen and blocked the next backup |
-| E28 | The two LZ4 levels are called fast and best; in the window they are levels of the method LZ4 | client; the usual words. Archives store a number, so older ones show the new name too |
+| E27 | The checksum file is called `backup.sum`, not `backup.info`; the program never creates a `.info` that is not an icon | client. The Workbench hides `.info` files: after moving an archive the file stayed behind unseen and blocked the next backup |
+| E28 | The two LZ4 levels are called fast and best; in the window they are levels of the method LZ4 | client; the usual words.  |
 | E29 | The PC program unpacks XPK RAKE, XPK NUKE and PowerPacker | client. RAKE and NUKE were the best methods on the real A1200. Rewritten in C from "ancient" (BSD-2-Clause), about 200 lines; checked with archives from the real machine. SQSH and other modules are named, not unpacked |
+| E30 | Method of our own, **Arca**, with the levels fast, normal, best | client. Smaller and faster than RAKE and NUKE, no library, unpacks everywhere. LZ4 fast stays the default. Reviewed independently: every assembler instruction simulated, own decoder in Python (`tools/arca_spec.py`) |
 
 ## Appendix: compression measurements
 
@@ -189,3 +190,21 @@ archives have 69.8 and 64.0 %. All with "repeat" (the last distance costs next t
 | 8 tries, lazy | Huffman for everything | 52.1 % | 46.6 % |
 | for comparison | LZ4 fast / best | 69.8 / 64.0 % | 65.8 / 57.9 % |
 | for comparison | XPK RAKE / NUKE | 58.8 / 58.3 % | not measured |
+
+### Arca (2026-12-31)
+
+14 blocks of `C:` (917504 bytes), computing time only, KB/s. The packed data is identical on both
+machines and on the Mac.
+
+| Method | Size | A1200, 68030/50: pack | unpack | emulated 68030/50: pack | unpack |
+|---|---|---|---|---|---|
+| LZ4 fast | 70.1 % | 724 | 1984 | 939 | 2403 |
+| LZ4 best | 64.1 % | 74 | 1895 | 104 | 2292 |
+| XPK NUKE | 59.1 % | 65 | 1464 | 108 | 2348 |
+| XPK RAKE | 59.2 % | 91 | 1391 | 178 | 2168 |
+| Arca fast | 57.6 % | 252 | 771 | 314 | 829 |
+| Arca normal | 55.8 % | 164 | 751 | 249 | 808 |
+| Arca best | 53.8 % | 143 | 581 | 212 | 660 |
+
+Emulated A500 (128 KB, another sample): Arca packs 20, 16 and 13 KB/s and unpacks 61, 60 and 45;
+LZ4 fast 57 and 131, LZ4 best 5 and 128. All of `C:`: 57.5, 55.5 and 52.9 %; OS 3.2.3: 52.6, 50.0 and 47.9 %.

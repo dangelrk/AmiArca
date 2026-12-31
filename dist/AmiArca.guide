@@ -25,7 +25,7 @@ comments, dates, empty drawers and links are kept.
   @{"   RESTORE        " link Restore}
   @{"   VERIFY, LIST   " link Verify}
   @{" Leaving out files" link Exclude}  Patterns and amiarca.cfg
-  @{" Compression      " link Pack}  LZ4, PowerPacker, XPK
+  @{" Compression      " link Pack}  LZ4, Arca, PowerPacker, XPK
 
   @{" Boot disk        " link Boot}  Restoring without a hard disk
   @{" Several disks    " link Disks}  Floppies and other media
@@ -79,7 +79,7 @@ REQUIREMENTS
 
  - Kickstart and AmigaOS 2.04 or newer
  - any processor from the 68000 up, no FPU
- - at most about 310 KB of free memory, 180 KB with "LZ4 fast" or for
+ - at most about 370 KB of free memory, 180 KB with "LZ4 fast" or for
    restoring, plus about 90 KB for the program
 
 AmiArcaCLI needs nothing on the disk except itself, neither
@@ -165,8 +165,9 @@ Archive        drawer of the backup
 Pack           @{"compression" link Pack}
 XPK            the module, if Pack is XPK: type it, or choose it from the
                list of installed ones with "..." or the key M
-Level          LZ4: Fast or Best; PowerPacker: 0 to 4; XPK: 10 to 100, or
-               Auto = the module decides
+Level          LZ4: Fast or Best; Arca: Fast, Normal or Best;
+               PowerPacker: 0 to 4; XPK: 10 to 100, or Auto =
+               the module decides
 Parts          size of the segment files
 Exclude        @{"patterns" link Exclude} of files to leave out, separated by
                spaces, "in quotes" if they contain spaces
@@ -270,8 +271,8 @@ loads one. The boot disk uses this.
 
 BACKUP source target
 
-  PACK STORE, FAST, BEST, PP or an XPK module; see @{"Compression" link Pack}
-  LEVEL n          for PP and XPK modules
+  PACK STORE, FAST, BEST, ARCA, PP or an XPK module; see @{"Compression" link Pack}
+  LEVEL n          for ARCA, PP and XPK modules
   SEGSIZE n        size of the segments: bytes, with k or m, or
                    dd (Amiga disk), 720, 1440 (PC disks).
                    Default 100m
@@ -386,6 +387,8 @@ COMPRESSION
   STORE         none
   FAST          LZ4, the default
   BEST          LZ4, smaller, but much slower
+  ARCA          our own method: much smaller than BEST and faster;
+                LEVEL 1 fast, 2 normal (default), 3 best
   PP            powerpacker.library 35 or newer; LEVEL 0 to 4,
                 default 2
   NUKE, SQSH... any XPK module by its four letters; LEVEL 1 to 100
@@ -397,8 +400,8 @@ has the library.@{ub} On a PC, amiarca unpacks PP, RAKE and NUKE; it can
 only list archives made with other modules.
 
 For backups that must be readable in many years, and for the system
-partition, use FAST, BEST or STORE. A good choice for everything else
-is RAKE: on a 68030 it was faster and packed better than BEST.
+partition, use FAST, BEST, ARCA or STORE. ARCA packs best of all
+and needs no library; FAST is the quickest, above all on a 68000.
 
 @endnode
 

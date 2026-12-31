@@ -25,6 +25,7 @@
 #define AF_ENDSIZE        64
 #define AF_STORE          0
 #define AF_LZ4            1
+#define AF_ARCA           2             /* our own, src/core/arca.c */
 #define AF_XPK            3             /* Amiga only, xpkmaster.library */
 #define AF_POWERPACKER    4             /* PP20 data, powerpacker.library */
 #define AF_METHODS        32

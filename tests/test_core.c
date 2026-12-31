@@ -10,6 +10,7 @@
 #include "memfs.h"
 #include "core.h"
 #include "lz4.h"
+#include "arca.h"
 
 /* on 1 MB source, archive and result are in memory at the same time */
 #ifdef AMIGA
@@ -81,6 +82,60 @@ static void t_codec(void)
         }
     }
     free(c); free(d); free(e); free(w);
+}
+
+/* The packed bytes must be the same everywhere: C on the PC, assembler on the 68000. */
+static void t_arca(void)
+{
+    static const long big[] = { 255, 1000, 16384, 65535, 65536 };
+    static const aa_u32 want[2] = { 0x9BCA1067u, 0xCBA8AB84u };
+    enum { G = 16 };
+    aa_u8 *a = scratch, *c = malloc(65536 + 2 * G), *d = malloc(65536 + 2 * G), *e = malloc(65536);
+    long ws = aa_arca_work(65536) , wu = ARCA_UNWORK;
+    void *w = malloc((size_t)ws), *u = malloc((size_t)wu);
+    aa_u32 crc[2] = { 0, 0 };
+    int s, k, lv, b, i;
+    CHECK(c && d && e && w && u);
+    if (!c || !d || !e || !w || !u) return;
+    seed = 5;
+    for (s = 0; s < 45; s++) for (k = 0; k < 6; k++) {
+        long n = s < 40 ? s + 1 : big[s - 40], r, cut, z;
+        pattern(a, n, k);
+        for (lv = 0; lv < 3; lv++) {
+            int part = s >= 43;
+            if (SMALL && part && (k == 1 || lv == 1)) continue;
+            memset(c, 0xA5, 65536 + 2 * G); memset(w, 0x5A, (size_t)ws);
+            r = aa_arca_pack(a, n, c + G, n - 1, w, lv);
+            for (i = 0; i < G; i++) if (c[i] != 0xA5 || c[G + n - 1 + i] != 0xA5) { CHECK(!"pack overruns"); break; }
+            CHECK(r >= 0 && r < n);
+            if (!r) { CHECK(k == 1 || n < 20000); continue; }
+            if (!part) crc[0] = aa_crc32(crc[0], c + G, r);
+            else if (k != 1 && lv != 1) crc[1] = aa_crc32(crc[1], c + G, r);
+            memcpy(e, c + G, (size_t)r);
+            CHECK(aa_arca_pack(a, n, c + G, r, w, lv) == r);           /* exactly enough room, one too few */
+            CHECK(aa_arca_pack(a, n, c + G, r - 1, w, lv) == 0);
+            memcpy(c + G, e, (size_t)r);
+            for (b = 0; b < (SMALL ? 3 : 60); b++) {
+                aa_u32 keep = seed;
+                memcpy(e, c + G, (size_t)r); cut = r;
+                seed = keep ^ (aa_u32)(b * 77777);
+                if (b) for (i = 0; i < b % 3 + 1; i++) e[rnd32() % (aa_u32)(b & 1 && r > 60 ? 60 : r)] ^= (aa_u8)(1 << rnd() % 8);
+                if (b % 5 == 4) cut = 1 + (long)(rnd32() % (aa_u32)r);
+                memset(d, 0xA5, 65536 + 2 * G);
+                z = aa_arca_unpack(e, cut, d + G, n, u);
+                if (!b) CHECK(z == n && !memcmp(a, d + G, (size_t)n));
+                CHECK(z <= n);
+                for (i = 0; i < G; i++) if (d[i] != 0xA5 || d[G + n + i] != 0xA5) { CHECK(!"unpack overruns"); break; }
+                seed = keep;
+            }
+            c[G + 57] = 1;              /* marks a later extension */
+            CHECK(aa_arca_unpack(c + G, r, d + G, n, u) == AA_UNPACK_OTHER);
+        }
+    }
+    CHECK(crc[0] == want[0]); CHECK(crc[1] == want[1]);
+    if (crc[0] != want[0] || crc[1] != want[1]) printf("  arca: 0x%08Xu, 0x%08Xu\n", (unsigned)crc[0], (unsigned)crc[1]);
+    CHECK(aa_arca_pack(a, 65537, c, 65536, w, 0) == 0 && aa_arca_unpack(c, 100, d, 65537, u) == -1);
+    free(c); free(d); free(e); free(w); free(u);
 }
 
 static void t_path(void)
@@ -219,6 +274,27 @@ static void t_round(void)
         if (g < (int)(sizeof golden / sizeof *golden) - 1) CHECK(c == golden[g]);
         else printf("0x%08Xu, /* %d %d %d */\n", (unsigned)c, b, s, m);
         g++;
+        e = aa_extract(&mfs, &menv, &xo, &res);
+        CHECK(e == AA_OK && AA_CLEAN(&res) && res.verified && compare(0) == nfiles);
+        clean();
+    }
+}
+
+/* whole archives with the method arca */
+static void t_arcafile(void)
+{
+    static const aa_u32 bs[] = { 16384, 32768, 65536 };
+    int b, lv, e; char t[40];
+    for (b = 0; b < 3; b++) for (lv = 0; lv < 3; lv++) {
+        if (SMALL && b != lv) continue;
+        source(6, 9000); opts(); reset();
+        bo.blocksize = bs[b]; bo.segsize = 40000; bo.codec = AF_ARCA; bo.level = lv;
+        e = aa_backup(&mfs, &menv, &bo, &res);
+        CHECK(e == AA_OK && res.verified && !res.warnings && res.files == (aa_u32)nfiles);
+        CHECK(res.methods == (1u | 1u << AF_ARCA));
+        aa_compression_text(t, res.methods, res.detail);
+        CHECK(!strcmp(t, lv == 0 ? "arca fast" : lv == 1 ? "arca normal" : "arca best"));
+        clean();
         e = aa_extract(&mfs, &menv, &xo, &res);
         CHECK(e == AA_OK && AA_CLEAN(&res) && res.verified && compare(0) == nfiles);
         clean();
@@ -608,8 +684,8 @@ int main(int ac, char **av)
         rc = aa_backup(&mfs, &menv, &bo, &res) ? 20 : spill(av[2]);
     } else if (ac == 3 && !strcmp(av[1], "load")) rc = slurp(av[2]);
     else {
-        t_crc(); printf("CRC\n"); t_codec(); printf("LZ4\n"); t_path(); t_ignore(); printf("Paths, rules\n");
-        t_round(); printf("Round trip\n"); t_select(); printf("Selection\n"); t_damage(); t_anypart(); printf("Any part\n"); t_long(); printf("Long paths, protection\n"); t_stack(); t_deliver(); t_disks(); printf("Supplying segments\n");
+        t_crc(); printf("CRC\n"); t_codec(); t_arca(); printf("LZ4\n"); t_path(); t_ignore(); printf("Paths, rules\n");
+        t_round(); printf("Round trip\n"); t_arcafile(); t_select(); printf("Selection\n"); t_damage(); t_anypart(); printf("Any part\n"); t_long(); printf("Long paths, protection\n"); t_stack(); t_deliver(); t_disks(); printf("Supplying segments\n");
         t_external(); printf("External method\n"); t_inject();
         printf("Peak memory of the core: %ld bytes\n", mempeak); t_fuzz();
         printf("%ld checks, %ld failures\n", checks, fails);

@@ -56,7 +56,7 @@ including header and footer is never larger than the chosen segment size.
 
 **Compression in the header:** the fields at 52 and 56 tell in every segment how
 the archive was packed. The setting is the level for method 1 (0 fast, 1
-best) and method 4 (efficiency), and four ASCII characters for method 3 (XPK
+best), method 2 (0 fast, 1 normal, 2 best) and method 4 (efficiency), and four ASCII characters for method 3 (XPK
 module, such as `NUKE`). If no method above 0 is in use, it is 0. If several methods are in use, the setting
 belongs to the one with the highest number: next to methods 3 and 4 there is
 method 1 for the catalog. The setting is for display only; a reader does not need it for unpacking.
@@ -102,7 +102,7 @@ the blocks of an AmiArca archive that was itself *saved* as a file.
 |---|---|---|
 | 0 | stored, stored length = raw length | everywhere |
 | 1 | one block in LZ4 block format, without LZ4 frame and without reference to earlier blocks | everywhere |
-| 2 | reserved (Deflate) | - |
+| 2 | Arca, see section 4a | everywhere |
 | 3 | XPK | Amiga with `xpkmaster.library` and the same module; `amiarca` on a PC for `RAKE` and `NUKE` |
 | 4 | PowerPacker | Amiga with `powerpacker.library`; `amiarca` on a PC |
 | 5-31 | free | - |
@@ -116,7 +116,44 @@ the blocks of an AmiArca archive that was itself *saved* as a file.
 - If packing does not make a block smaller, method 0 **must** be used. All methods
   may occur mixed in one archive.
 - Unpacking must give exactly the raw length, and the CRC32 must match.
-- **Every reader must support methods 0 and 1 and all block sizes.**
+- **Every reader must support methods 0, 1 and 2 and all block sizes.**
+
+### 4a. Method 2, Arca
+
+LZ77 with Huffman codes. A block consists of one or more *parts*, one after the other, up to the end
+of the stored data. All numbers are big endian.
+
+| Size | Field |
+|---|---|
+| u16 | bits 0-14: number of sequences, 0 to 4096; bit 15: the literals have Huffman codes |
+| u16 | length of the bit stream in words of 16 bits |
+| u16 | *tail*: literals after the last sequence |
+| 51 | code lengths of three alphabets with 34 entries each, 4 bits per entry, high half first: number of literals, copy length, distance |
+| u8 | 0. Any other value marks a later extension: the block is intact, but needs a newer program |
+| 128 | only with bit 15: code lengths of the 256 literals, 4 bits each |
+| | bit stream |
+| | only without bit 15: all literals of the part, then one byte 0 if their number is odd |
+
+**Codes** are canonical: shorter ones first, those of the same length in the order of the
+symbols; the first code is all zeros. Length 0 = the symbol does not occur. At most 8 bits in the three alphabets, 11 for literals.
+The set of codes must be complete, with two exceptions: a single symbol has length 1 and takes one
+bit, and an alphabet that is not used has only zeros. Symbols 32 and 33 are not allowed.
+
+**Bit stream:** words of 16 bits, highest bit first. After the last code there are 17 to 32
+bits of 0; they are required, because the unpacker reads ahead.
+
+**Values** of the three alphabets: symbol *s* below 4 is the value itself. Otherwise
+*x = s / 2 - 1* extra bits follow the code (highest first), and the value is *((2 | (s & 1)) << x) + extra bits*.
+
+**A sequence:** the number of literals; these literals (from the bit stream with bit 15, else the
+next ones after it); then the copy length minus 2; then the distance. Distance 0 means the same one as in
+the sequence before, also across parts; at the start of the block that is 1. The copy is taken from the output
+*distance* bytes back, byte by byte, so it may overlap itself. The tail follows after all sequences.
+
+A reader must check that no distance goes back beyond the start of the block, that the output does
+not exceed the raw length, and that nothing is read beyond the stored data. The longest copy is 65537, a block has at most 65536 bytes.
+
+The level (0 fast, 1 normal, 2 best) only changes how the packer searches; *best* uses bit 15.
 
 **Further methods** can get a number later without changing the rest of the
 format. A reader that does not know one can tell from the segment header, treats
@@ -208,8 +245,8 @@ it is skipped; otherwise the entry is reported as not readable.
 ## 6. Catalog blocks
 
 They follow the data blocks. For every entry they hold one record of kind 16, in
-the same order and with the same entry number. They are always stored or packed
-with LZ4, even if the data blocks use an external method, so that every reader can
+the same order and with the same entry number. If the data blocks use an external
+method (3 or 4), the catalog is packed with LZ4, so that every reader can
 list the archive.
 
 | At | Type | Field |
@@ -254,9 +291,6 @@ the footer.
 
 ASCII text file next to the segments, line end `0x0A`. It is created only after the
 finished archive has been verified. It is not needed for reading the archive.
-
-The first archives have this file under the name `backup.info`. Readers accept it, writers
-must not use it: on the Amiga `.info` is an icon, and the Workbench hides such files.
 
 ```text
 AmiArca-Info 1
