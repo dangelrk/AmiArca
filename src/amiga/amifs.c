@@ -273,7 +273,7 @@ static int add_seen(struct amifs *c, ULONG key)
 {
     ULONG *p;
     if (!key) return AA_OK;
-    if (c->nseen * 2 >= c->capseen) {
+    if (c->nseen * 4 >= c->capseen * 3) {
         ULONG n = c->capseen ? c->capseen * 2 : 512, i;
         ULONG *t = AllocMem(n * 4, MEMF_ANY | MEMF_CLEAR);
         if (!t) return AA_E_MEMORY;
@@ -459,7 +459,9 @@ static int f_rename(void *v, const char *from, const char *to)
         Rename((STRPTR)b, (STRPTR)a);
         return e ? e : AA_E_PATH;
     }
-    if (c->utf8 && c->fib->fib_DirEntryType < 0 && add_seen(c, (ULONG)c->fib->fib_DiskKey)) return AA_E_MEMORY;
+    /* names from a PC or from a file system that tells a and A apart may be the same
+     * here: remember what is new, so that it is never taken for an old file */
+    if (c->fib->fib_DirEntryType < 0 && add_seen(c, (ULONG)c->fib->fib_DiskKey)) return AA_E_MEMORY;
     tell(c, to);
     return AA_OK;
 }
@@ -653,11 +655,18 @@ struct amifs *amifs_new(struct aa_fs *fs)
     return c;
 }
 
+/* Before every restore: what was restored earlier is old now */
+void amifs_forget(struct amifs *c)
+{
+    if (c->seen) FreeMem(c->seen, c->capseen * 4);
+    c->seen = 0; c->nseen = c->capseen = 0;
+}
+
 void amifs_free(struct amifs *c)
 {
     if (!c) return;
     amifs_leave(c);
-    if (c->seen) FreeMem(c->seen, c->capseen * 4);
+    amifs_forget(c);
     FreeDosObject(DOS_FIB, c->fib);
     FreeMem(c, sizeof *c);
 }

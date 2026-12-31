@@ -34,6 +34,14 @@ static void note(void *v, int code, const char *p, aa_u32 n) { (void)v; (void)n;
 static void now(void *v, struct aa_date *d) { (void)v; d->days = 10000; d->mins = 1; d->ticks = 2; }
 static aa_u64 rnd(void *v) { static aa_u64 n = 77; (void)v; return ++n; }
 static struct aa_env env = { 0, mem, unmem, 0, note, 0, now, rnd };
+static int fresh_extract(struct aa_fs *f, struct aa_env *v, struct aa_extract_opt *o, struct aa_result *r)
+{
+    int e;
+    amifs_forget(f->ctx);
+    e = aa_extract(f, v, o, r);
+    amifs_forget(f->ctx);       /* the comparison wants to see the new files as ordinary ones */
+    return e;
+}
 static void renamed(const char *f, const char *t) { (void)f; (void)t; renames++; }
 static void unrestored(const char *p) { Printf("unrestored %s\n", p); fails++; }
 
@@ -202,7 +210,7 @@ static void test(const char *vol, int names, int links)
     UNLOCKED;
     CHECK(!fs.info(c, at(a, "Src/d/file-05"), &in) && in.prot == 15);   /* put back after reading */
     xo.src = arc; xo.dst = back;
-    e = aa_extract(&fs, &env, &xo, &r);
+    e = fresh_extract(&fs, &env, &xo, &r);
     CHECK(e == AA_OK && AA_CLEAN(&r) && !notes[AA_N_META] && !notes[AA_N_CREATE]);
     /* PFS3 gives a folder a new date when the protection of a file in it changes (FORCEREAD) */
     memset(&in, 0, sizeof in); in.date.days = 4000; in.date.mins = 3;
@@ -215,7 +223,7 @@ static void test(const char *vol, int names, int links)
     UNLOCKED;
     /* again over the protected files */
     xo.overwrite = AA_OVER_REPLACE;
-    e = aa_extract(&fs, &env, &xo, &r);
+    e = fresh_extract(&fs, &env, &xo, &r);
     CHECK(e == AA_OK && AA_CLEAN(&r) && r.files && !notes[AA_N_LEFTOVER]);
     CHECK(!fs.set_info(c, at(a, "Src/d"), &in, AA_SET_DATE));
     CHECK(compare(s, t) == i);
@@ -227,7 +235,7 @@ static void test(const char *vol, int names, int links)
         strcpy(s, back); strcat(s, "/d"); wipe(s);
         CHECK(!fs.makelink(c, at(a, "Back/d"), "/Src/d"));
         y.select = sel; y.nselect = 1;
-        e = aa_extract(&fs, &env, &y, &r);
+        e = fresh_extract(&fs, &env, &y, &r);
         CHECK(e == AA_OK && r.failed == 1 && !r.files);
     }
 

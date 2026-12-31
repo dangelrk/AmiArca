@@ -404,6 +404,39 @@ static void t_anypart(void)
     }
 }
 
+/* every segment in its own folder: one that is lost must not cost the others */
+static void t_disks(void)
+{
+    aa_u32 start, lost, segs, i;
+    long worst = 1000000;
+    source(6, BIG); opts(); reset(); bo.segsize = 5000;
+    CHECK(aa_backup(&mfs, &menv, &bo, &res) == AA_OK);
+    segs = res.segments; CHECK(segs >= 4 && segs < 60);
+    for (i = 1; i <= segs; i++) {
+        char from[60], to[60], dir[20];
+        sprintf(dir, "disk%lu", (unsigned long)i); emptydir(dir);
+        sprintf(from, "A/backup_%04lu.arca", (unsigned long)i); sprintf(to, "%s/seg", dir);
+        CHECK(f_rename(0, from, to) == AA_OK);
+    }
+    for (start = 1; start <= segs; start++) for (lost = 0; lost <= segs; lost++) {
+        char dir[20]; long good = 0;
+        if (lost == start) continue;
+        sprintf(dir, "disk%lu", (unsigned long)start);
+        emptydir("R"); xo.src = dir; shelf = segs; lostseg = lost; nask = 0;
+        CHECK(aa_extract(&mfs, &menv, &xo, &res) == AA_OK);
+        if (!lost) CHECK(AA_CLEAN(&res));
+        else CHECK(!AA_CLEAN(&res));
+        good = (long)res.files;
+        CHECK(good >= nfiles - 12);              /* the files in one segment */
+        if (good < worst) worst = good;
+        for (i = 0; i < (aa_u32)nask; i++) { int k, n = 0; for (k = 0; k < nask; k++) n += asked[k] == asked[i]; CHECK(n == 1); }
+        CHECK(nask >= (int)segs - 1);
+        clean();
+    }
+    printf("%lu segments, %d files, at least %ld restored\n", (unsigned long)segs, nfiles, worst);
+    shelf = lostseg = 0;
+}
+
 static void t_deliver(void)
 {
     int e; struct node *n;
@@ -576,7 +609,7 @@ int main(int ac, char **av)
     } else if (ac == 3 && !strcmp(av[1], "load")) rc = slurp(av[2]);
     else {
         t_crc(); printf("CRC\n"); t_codec(); printf("LZ4\n"); t_path(); t_ignore(); printf("Paths, rules\n");
-        t_round(); printf("Round trip\n"); t_select(); printf("Selection\n"); t_damage(); t_anypart(); printf("Any part\n"); t_long(); printf("Long paths, protection\n"); t_stack(); t_deliver(); printf("Supplying segments\n");
+        t_round(); printf("Round trip\n"); t_select(); printf("Selection\n"); t_damage(); t_anypart(); printf("Any part\n"); t_long(); printf("Long paths, protection\n"); t_stack(); t_deliver(); t_disks(); printf("Supplying segments\n");
         t_external(); printf("External method\n"); t_inject();
         printf("Peak memory of the core: %ld bytes\n", mempeak); t_fuzz();
         printf("%ld checks, %ld failures\n", checks, fails);

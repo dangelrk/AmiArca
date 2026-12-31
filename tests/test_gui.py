@@ -64,6 +64,6 @@ x = W / 'x'
 subprocess.run([host, 'extract', W / 'arc', x], check=True, stdout=subprocess.DEVNULL)
 assert tree(x) == want
 log = (W / 'AmiArca.log').read_text('latin1')
-assert all(t in log for t in ('BACKUP, result 0', 'VERIFY, result 10', 'result 20', 'MISSING: random', 'KB per second')), log
+assert all(t in log for t in ('BACKUP, result 0', 'VERIFY, result 10', 'result 20', 'MISSING: random') + (('KB per second',) if machine == 'a500' else ())), log       # an A1200 is done too soon
 assert not list((W / 'cut').glob('*.arca')), 'a stopped backup must leave nothing behind'
 print('test_gui (%s): ok, screenshots in %s' % (machine, W))

@@ -33,15 +33,17 @@ Copy `local.mk.example` to `local.mk` and enter the paths of vbcc and of the
 emulator and Kickstart files. XPK and PowerPacker need no developer files.
 
 ```sh
-make amiga       # bin/amiga/AmiArca (68000) and AmiArca.020
+make amiga       # AmiArca (window) and AmiArcaCLI in bin/amiga/, for 68000 and .020
 make core        # archive core for the 68000
 make emu-test    # core tests on an emulated A500 with 1 MB
 make emu-fs      # file system layer on real OFS/FFS volumes, RAM: and a host folder
 make emu-cli     # the program from the Shell, exchange with the PC program
+make emu-console # questions of AmiArcaCLI, answered by the keyboard
 make emu-gui     # the window, on an A500; screenshots in build/emu/gui
 make bootdisk    # bootable disk image, see amiga.md
 make emu-boot    # boots from it and saves and restores a folder
 make emu-make-bootdisk SYSTEM=folder   # runs the Installer script Make-Bootdisk and boots from its disk
+make package SYSTEM=folder   # files for Aminet in build/release-..., nothing is uploaded
 make emu-hello   # check of compiler and emulator
 ```
 
@@ -57,3 +59,8 @@ test_amifs SmartFilesystem 53465300  ; on uaehf.device unit 1
 `asl.library`, `icon.library` and `workbench.library` of your system.
 
 Linux and Windows builds are untested so far.
+
+A test may hang now and then (about once in 1000 program starts) while files are written
+to a folder of the host. This is the folder emulation of FS-UAE: its file system thread is idle
+while the Amiga waits for the answer. It does not happen on emulated Amiga volumes. Start
+the test again.

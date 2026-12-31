@@ -1,0 +1,58 @@
+Short:        File backup, archives also for PC
+Kurz:         Dateibackup, Archive auch am PC lesbar
+Author:       Ronny Krueger
+Uploader:     amitools@planet-rk.de (Ronny Krueger)
+Type:         disk/bakup
+Version:      @VERSION@
+Architecture: m68k-amigaos >= 2.0.4
+Distribution: Aminet
+
+AmiArca saves a partition or a drawer into an archive made of segment
+files, checks it and restores it. The format is documented, and a program
+for the PC reads and writes the same archives.
+
+- two programs: AmiArca with a window (GadTools), AmiArcaCLI for the Shell
+- runs on a 68000 with 1 MB; versions for the 68020 and better included
+- keeps protection bits, comments, dates, empty drawers and links
+- segments of any size, for floppy disks, FAT media or CD
+- LZ4 built in; PowerPacker and XPK if installed
+- damaged archives: everything that is still readable is restored, the rest
+  is listed by name
+- never cuts long file names silently
+- leaves out files by patterns like a simple .gitignore
+- boot disk for restoring the system partition: a free disk image, and a
+  script that makes a more comfortable one from your AmigaOS
+
+Requirements
+------------
+- AmigaOS 2.04 or newer, 68000 or better
+- about 310 KB of free memory at most, plus the program
+- optional: asl.library (file requester), powerpacker.library 35,
+  xpkmaster.library, Installer (for the boot disk script)
+
+Installation
+------------
+Copy the drawer AmiArca to any place and read AmiArca.guide.
+
+Status
+------
+First version, tested in emulators only so far: A500 with 1 MB, A1200 and
+68030, Kickstart 3.2. Reports about real machines and Kickstart 2.04 to 3.1
+are welcome. Keep a second backup made with another program, and try to
+restore before you rely on it. Developed with the help of Claude (an AI
+assistant by Anthropic).
+
+Deutsch
+-------
+AmiArca sichert Partitionen oder Schubladen in ein Archiv aus einzelnen
+Teildateien, prueft es und stellt es wieder her. Schutzbits, Kommentare,
+Datum und leere Schubladen bleiben erhalten. Die Archive lassen sich auch
+am PC lesen und schreiben. Es gibt ein Programm mit Fenster (AmiArca) und
+eines fuer die Shell (AmiArcaCLI). Laeuft ab OS 2.04 und 68000 mit 1 MB.
+Oberflaeche und Anleitung sind englisch. Bisher nur in Emulatoren getestet.
+
+License
+-------
+GNU General Public License, version 3 or later. No warranty of any kind, use
+at your own risk. The source code is in the drawer Source.
+Keine Gewaehrleistung, Benutzung auf eigene Gefahr.

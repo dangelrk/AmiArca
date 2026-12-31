@@ -313,6 +313,9 @@ static void seg_end(struct reader *r)
     r->off = AF_NONE;       /* the file position is behind the footer */
 }
 
+static int is_gone(struct reader *r, aa_u32 no)
+{ return no < sizeof r->gone * 8 ? r->gone[no >> 3] >> (no & 7) & 1 : no == r->skipped; }
+
 /* No segment at pos. 1: supplied now, else the reason is in r->err */
 static int missing(struct reader *r, aa_u64 pos)
 {
@@ -329,22 +332,32 @@ static int missing(struct reader *r, aa_u64 pos)
         if (prev && !prev->noted && !r->quiet) { prev->noted = 1; defect(r, AA_N_SEGMENT_CRC, prev->path, prev->no); }
         return 0;
     }
-    if (want == r->skipped || r->quiet) return 0;
-    if (r->env->ask) {
-        char *b = r->env->alloc(r->env->ctx, AA_FULLPATH);
-        while (b && r->env->ask(r->env->ctx, AA_ASK_SEGMENT, r->dir, want, b, AA_FULLPATH) == AA_YES) {
-            aa_u32 had = r->nseg;
-            seg_leave(r);           /* sort() moves the entries */
-            if (!scan_dir(r, b, want, 1) && r->nseg > had) {
-                r->env->free(r->env->ctx, b, AA_FULLPATH);
-                return 1;
+    if (r->quiet) return 0;
+    if (!r->env->ask) r->nomore = 1;
+    /* one after the other: the next ones may be there even if this one is lost */
+    for (i = want; !next || i < next->no; i++) {
+        if (!next && r->nomore && i > want) break;
+        if (is_gone(r, i)) continue;
+        if (!r->nomore) {
+            char *b = r->env->alloc(r->env->ctx, AA_FULLPATH);
+            int k = AA_NOMORE;
+            seg_leave(r);           /* its disk may be changed; sort() moves the entries */
+            while (b && (k = r->env->ask(r->env->ctx, next || i == want ? AA_ASK_SEGMENT : AA_ASK_MORE, r->dir, i, b, AA_FULLPATH)) == AA_YES) {
+                aa_u32 had = r->nseg;
+                if (!scan_dir(r, b, i, 1) && r->nseg > had) {
+                    r->env->free(r->env->ctx, b, AA_FULLPATH);
+                    return 1;
+                }
+            }
+            if (b) r->env->free(r->env->ctx, b, AA_FULLPATH);
+            if (k == AA_NOMORE) {
+                r->nomore = 1;
+                if (!next && i > want) break;       /* it probably never existed */
             }
         }
-        if (b) r->env->free(r->env->ctx, b, AA_FULLPATH);
+        if (i < sizeof r->gone * 8) r->gone[i >> 3] |= (aa_u8)(1 << (i & 7)); else r->skipped = i;
+        defect(r, AA_N_SEGMENT_MISSING, 0, i);
     }
-    r->skipped = want;
-    if (next) for (i = want; i < next->no; i++) defect(r, AA_N_SEGMENT_MISSING, 0, i);
-    else defect(r, AA_N_SEGMENT_MISSING, 0, want);
     return 0;
 }
 
@@ -402,10 +415,17 @@ static int head_ok(struct reader *r, const aa_u8 *h, struct head *b)
 static int next_start(struct reader *r, aa_u64 *pos)
 {
     aa_u32 i;
-    for (i = 0; i < r->nseg; i++) {
-        struct seg *s = &r->segs[i];
-        if (s->pos > *pos && s->first < s->len) { *pos = s->pos + s->first; return 1; }
-    }
+    struct seg *s;
+    do {
+        for (i = 0; i < r->nseg; i++) {
+            s = &r->segs[i];
+            /* do not jump over missing ones without asking for them */
+            if (i && s->no > s[-1].no + 1 && s[-1].pos + s[-1].len >= *pos && missing(r, s[-1].pos + s[-1].len)) { i = (aa_u32)-1; continue; }
+            if (s->pos > *pos && s->first < s->len) { *pos = s->pos + s->first; return 1; }
+        }
+        /* a block may cover several segments: the ones behind the last known one count too */
+        s = r->nseg ? &r->segs[r->nseg - 1] : 0;
+    } while (s && !s->last && missing(r, s->pos + s->len));
     return 0;
 }
 

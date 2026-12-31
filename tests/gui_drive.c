@@ -137,7 +137,7 @@ int main(int argc, char **argv)
                 else click(w, g->LeftEdge + g->Width / 2, g->TopEdge + g->Height / 2);
                 Delay(20);
             }
-        } else if (!(w = find(0))) bad = 1;
+        } else if (strcmp(l, "type") && !(w = find(0))) bad = 1;
         else if (!strcmp(l, "click")) {
             if (!(g = gadget(w, atoi(a)))) bad = 1;
             else click(w, g->LeftEdge + g->Width / 2, g->TopEdge + g->Height / 2);

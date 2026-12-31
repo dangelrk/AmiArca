@@ -18,10 +18,10 @@ HOSTCC  ?= cc
 HOSTFLAGS = -std=c99 -g -O1 -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations $(INC) -Itests
 SAN     ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
 
-.PHONY: help amiga host host-test core test xtest emu-test emu-fs emu-cli emu-gui emu-boot emu-make-bootdisk bootdisk hello emu-hello proto spec-test clean
+.PHONY: help amiga host host-test core test xtest emu-test emu-fs emu-cli emu-gui emu-console emu-boot emu-make-bootdisk bootdisk package hello emu-hello proto spec-test clean
 help:
 	@echo "make host       amiarca and amiarca-extract for this computer (bin/host/)"
-	@echo "make amiga      AmiArca for the Amiga, 68000 and 68020 (bin/amiga/)"
+	@echo "make amiga      AmiArca and AmiArcaCLI for the Amiga, 68000 and 68020 (bin/amiga/)"
 	@echo "make core       compile the archive core for the 68000"
 	@echo "make test       compile the core for the 68000, then run all host tests"
 	@echo "make emu-test   core tests on the emulated A500 (1 MB)"
@@ -83,18 +83,22 @@ build/emu/core/test_core: tests/test_core.c $(CORE_O) $(HDR)
 emu-test: build/emu/core/test_core
 	tools/emu.sh a500 build/emu/core "test_core >DH0:out.txt" 1500
 
-# the Amiga program: 68000 (runs everywhere) and 68020 or better
-AMISRC   = src/amiga/main.c src/amiga/job.c src/amiga/gui.c src/amiga/amifs.c src/amiga/codecs.c src/amiga/keymap.c
+# two Amiga programs with the same core: AmiArca (window) and AmiArcaCLI (Shell),
+# each for the 68000 (runs everywhere) and for the 68020 or better
+AMISHARED = src/amiga/job.c src/amiga/amifs.c src/amiga/codecs.c
 AMIHDR   = $(HDR) src/amiga/amifs.h src/amiga/job.h
-amiga: bin/amiga/AmiArca bin/amiga/AmiArca.020 bin/amiga/AmiArca.info
+AMIPROG  = bin/amiga/AmiArca bin/amiga/AmiArcaCLI
+amiga: $(AMIPROG) $(AMIPROG:%=%.020) bin/amiga/AmiArca.info
 bin/amiga/AmiArca.info: tools/mkicon.py
 	@mkdir -p $(@D)
 	python3 tools/mkicon.py $@
-bin/amiga/AmiArca bin/amiga/AmiArca.020: $(AMISRC) $(AMIHDR) $(CORE) src/amiga/aa_68k.s Makefile
-	@mkdir -p $(@D) build/$(@F)
-	for f in $(AMISRC) $(CORE) src/amiga/aa_68k.s; do \
-	  $(VC) -cpu=$(if $(filter %.020,$@),68020,68000) -DAMIGA -DAA_BUILD_DATE=$(DATE) $(INC) -c -o build/$(@F)/$$(basename $$f).o $$f || exit 1; done
-	$(VC) -cpu=$(if $(filter %.020,$@),68020,68000) -o $@ build/$(@F)/*.o -lamiga
+bin/amiga/AmiArca bin/amiga/AmiArca.020: src/amiga/gui.c
+bin/amiga/AmiArcaCLI bin/amiga/AmiArcaCLI.020: src/amiga/cli.c src/amiga/bootdisk.c
+$(AMIPROG) $(AMIPROG:%=%.020): $(AMISHARED) $(AMIHDR) $(CORE) src/amiga/aa_68k.s Makefile
+	@mkdir -p $(@D) build/obj/$(@F)
+	for f in $(filter %.c %.s,$^); do \
+	  $(VC) -cpu=$(if $(filter %.020,$@),68020,68000) -DAMIGA -DAA_BUILD_DATE=$(DATE) $(INC) -c -o build/obj/$(@F)/$$(basename $$f).o $$f || exit 1; done
+	$(VC) -cpu=$(if $(filter %.020,$@),68020,68000) -o $@ $(patsubst %,build/obj/$(@F)/%.o,$(notdir $(filter %.c %.s,$^))) -lamiga
 
 build/emu/fs/test_amifs: tests/test_amifs.c src/amiga/amifs.c $(AMIHDR) $(CORE_O)
 	@mkdir -p $(@D)
@@ -108,20 +112,28 @@ build/emu/gui_drive: tests/gui_drive.c
 emu-gui: amiga build/emu/gui_drive bin/host/amiarca
 	python3 tests/test_gui.py a500 bin/amiga/AmiArca build/emu/gui_drive bin/host/amiarca build/emu/gui
 
-emu-boot: bin/amiga/AmiArca build/emu/gui_drive bin/host/amiarca
+emu-boot: amiga build/emu/gui_drive bin/host/amiarca
 	python3 tests/test_boot.py a500 bin/amiga/AmiArca build/emu/gui_drive bin/host/amiarca build/emu/boot
 
 # needs SYSTEM=folder of an installed AmigaOS
-emu-make-bootdisk: bin/amiga/AmiArca build/emu/gui_drive bin/host/amiarca
+emu-make-bootdisk: amiga build/emu/gui_drive bin/host/amiarca
 	python3 tests/test_make_bootdisk.py bin/amiga/AmiArca build/emu/gui_drive bin/host/amiarca build/emu/mb "$(SYSTEM)" $(KEYMAP)
 
 emu-cli: amiga build/emu/fs/test_amifs bin/host/amiarca
-	python3 tests/test_amiga.py a1200 bin/amiga/AmiArca.020 build/emu/fs/test_amifs bin/host/amiarca build/emu/cli20
-	python3 tests/test_amiga.py a1200 bin/amiga/AmiArca build/emu/fs/test_amifs bin/host/amiarca build/emu/cli00
+	python3 tests/test_amiga.py a1200 bin/amiga/AmiArcaCLI.020 build/emu/fs/test_amifs bin/host/amiarca build/emu/cli20
+	python3 tests/test_amiga.py a1200 bin/amiga/AmiArcaCLI build/emu/fs/test_amifs bin/host/amiarca build/emu/cli00
+
+# questions in a real console; a new folder every time
+emu-console: amiga build/emu/gui_drive bin/host/amiarca
+	python3 tests/test_console.py a1200 bin/amiga/AmiArcaCLI build/emu/gui_drive bin/host/amiarca build/emu/console-$$(date +%m%d%H%M%S)
 
 # free of files of AmigaOS, may be passed on
-bootdisk: bin/amiga/AmiArca
-	python3 tools/mkbootdisk.py bin/amiga/AmiArca-Boot.adf $< docs/amiga.md
+bootdisk: amiga
+	python3 tools/mkbootdisk.py bin/amiga/AmiArca-Boot.adf bin/amiga/AmiArca bin/amiga/AmiArcaCLI docs/amiga.md
+
+# files for Aminet in a new folder below build/; SYSTEM=folder of an installed AmigaOS with C/lha
+package: amiga bootdisk
+	python3 tools/mkpackage.py "$(SYSTEM)"
 
 hello: bin/amiga/hello.000 bin/amiga/hello.020
 

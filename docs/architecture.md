@@ -184,7 +184,7 @@ tests.
 
 ## Shell and window
 
-`job.c` runs backup, restore, verify and list with all messages. `main.c` (Shell) and
-`gui.c` (window) only supply a `struct ui` with functions for text, progress and
+`job.c` runs backup, restore, verify and list with all messages. `cli.c` (AmiArcaCLI) and
+`gui.c` (AmiArca, the window) are two programs that only supply a `struct ui` with functions for text, progress and
 questions. The window uses GadTools and has no task of its own: the core calls
 `stopped()` for every block, and this also serves the window.

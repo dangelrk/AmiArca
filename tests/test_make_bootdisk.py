@@ -24,7 +24,7 @@ for d in ('AmiArca', 'T', 'Env'): (A / d).mkdir(parents=True)
 for f in ('Libs/asl.library', 'Libs/icon.library', 'Libs/workbench.library', 'C/Install', 'C/Dir', 'C/Copy', 'C/Assign', 'C/SetClock', 'C/Wait',
           'C/SetKeyboard', 'System/Format', 'System/Installer', 'Devs/Keymaps/' + keymap):
     (A / f).parent.mkdir(parents=True, exist_ok=True); shutil.copy(OS / f, A / f)
-shutil.copy(prog, A / 'AmiArca/AmiArca'); shutil.copy(ROOT / 'dist/Make-Bootdisk', A / 'AmiArca'); shutil.copy(drive, A / 'gui_drive')
+shutil.copy(prog, A / 'AmiArca/AmiArca'); shutil.copy(prog.with_name('AmiArcaCLI'), A / 'AmiArca/AmiArcaCLI'); shutil.copy(ROOT / 'dist/Make-Bootdisk', A / 'AmiArca'); shutil.copy(drive, A / 'gui_drive')
 new, wb = W / 'new.adf', W / 'wb.adf'
 new.write_bytes(bytes(901120))
 d = mk.Disk('Workbench3.2'); d.file(d.folder(mk.ROOT, 'C'), 'Info', (OS / 'C/Info').read_bytes()); wb.write_bytes(d.finish()); before = wb.read_bytes()
@@ -50,7 +50,7 @@ b = new.read_bytes()
 for f in ('Libs/asl.library', 'C/Info', 'Devs/Keymaps/' + keymap):
     assert (OS / f).read_bytes()[:512] in b, f + ' is missing'
 old = b'Echo "AmiArca is being loaded..."'
-assert b.count(old) == 1 and ('AmiArca KEYMAP SYS:Keymaps/%s\n' % keymap).encode() in b, 'no Startup-Sequence'
+assert b.count(old) == 1 and ('AmiArcaCLI KEYMAP SYS:Keymaps/%s\n' % keymap).encode() in b, 'no Startup-Sequence'
 assert b[12:16] != bytes(4), 'no boot block'
 print('disk made')
 

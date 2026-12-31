@@ -20,13 +20,13 @@ bin/host/amiarca list Backup
 bin/host/amiarca extract Backup/backup_0001.arca Restored
 ```
 
-On the Amiga (Kickstart 2.04 or newer; `make amiga` builds both versions), start
-`AmiArca` from the Workbench or without arguments for the window, or use the Shell:
+On the Amiga (Kickstart 2.04 or newer; built by `make amiga`) there are two programs with
+the same core: `AmiArca` opens a window, `AmiArcaCLI` is for the Shell:
 
 ```text
-AmiArca BACKUP Work: Backup:Work SEGSIZE dd
-AmiArca LIST Backup:Work
-AmiArca RESTORE Backup:Work Work:Restored
+AmiArcaCLI BACKUP Work: Backup:Work SEGSIZE dd
+AmiArcaCLI LIST Backup:Work
+AmiArcaCLI RESTORE Backup:Work Work:Restored
 ```
 
 [docs/amiga.md](docs/amiga.md) explains the options. On a PC, `amiarca --help` lists them. `amiarca-extract` is the same program
@@ -34,6 +34,7 @@ without `create`.
 
 | Document | Contents |
 |---|---|
+| [dist/AmiArca.guide](dist/AmiArca.guide) | manual for the Amiga (AmigaGuide) |
 | [docs/archive-format.md](docs/archive-format.md) | archive format, version 1 |
 | [docs/architecture.md](docs/architecture.md) | structure of the program, rules for the Amiga part |
 | [docs/building.md](docs/building.md) | building and testing |

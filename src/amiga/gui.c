@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Ronny Krueger
  *
- * gui.c -- the window: GadTools only, fits on 640 x 200 with 4 colours. One
+ * gui.c -- AmiArca, the program with the window: GadTools only, fits on 640 x 200 with 4 colours. One
  * task: the core calls stopped() for every block, which also serves the window.
  */
 #include <exec/memory.h>
@@ -20,6 +20,11 @@
 #include <string.h>
 #include "job.h"
 #include "version.h"
+
+/* The vbcc startup code switches to a stack of this size before main() */
+unsigned long __stack = 16384;
+
+const char version_tag[] = "$VER: " AA_NAME " " AA_VERSION " (" AA_DATE ")";
 
 struct IntuitionBase *IntuitionBase;
 struct GfxBase *GfxBase;
@@ -102,7 +107,7 @@ static void add(const char *s, int n, int more)
     AddTail(&fresh, &x->n);
     jobline++;
     /* a long list must not take the memory the program needs */
-    while ((nlines > 20000 || AvailMem(MEMF_ANY) < 120000) && lines.lh_Head->ln_Succ) {
+    while (nlines > 20000 || (nlines > 100 && AvailMem(MEMF_ANY) < 120000)) {
         GT_SetGadgetAttrs(gad[G_LOG], win, 0, GTLV_Labels, ~0UL, TAG_END);
         for (size = 0; size < 50 && lines.lh_Head->ln_Succ; size++) { drop(&lines); nlines--; dropped++; }
         GT_SetGadgetAttrs(gad[G_LOG], win, 0, GTLV_Labels, (ULONG)&lines, TAG_END);
@@ -192,34 +197,31 @@ static int choose(const char *title, const char *drawer, const char *file, char 
         ASLFR_InitialDrawer, (ULONG)drawer, file ? ASLFR_InitialFile : TAG_IGNORE, (ULONG)file,
         ASLFR_Flags1, file ? (ULONG)FRF_DOSAVEMODE : 0UL, ASLFR_Flags2, file ? 0UL : (ULONG)FRF_DRAWERSONLY, TAG_END);
     if (!r) return 0;
-    if (AslRequest(r, 0) && (long)strlen((char *)r->fr_Drawer) < cap) {
-        strcpy(buf, (char *)r->fr_Drawer);
-        ok = !file || (*r->fr_File && AddPart((STRPTR)buf, r->fr_File, cap));
+    if (AslRequest(r, 0)) {
+        if ((long)strlen((char *)r->fr_Drawer) < cap) {
+            strcpy(buf, (char *)r->fr_Drawer);
+            ok = !file || (*r->fr_File && AddPart((STRPTR)buf, r->fr_File, cap));
+        } else request("This path is too long for the window.\nPlease use " AA_NAME "CLI or an assign.", "Ok", 0, 0);
     }
     FreeAslRequest(r);
     return ok;
 }
 static const char *field(int g) { return (const char *)((struct StringInfo *)gad[g]->SpecialInfo)->Buffer; }
 
-static int g_segment(ULONG num, char *buf, long cap)
+static int g_segment(ULONG num, int more, const char *dir, char *buf, long cap)
 {
-    char t[80];
-    const char *a = field(G_ARCHIVE);
+    char t[100];
     LONG k;
-    format(t, "Segment %lu is missing.\nInsert its disk or choose the drawer.", num);
-    k = request("%s", "Look again|Choose...|Continue without it", t, 0);
-    if (k == 2) return choose("Drawer with the missing segment", a, 0, buf, cap);
-    if (k != 1 || (long)strlen(a) >= cap) return 0;
-    strcpy(buf, a);
-    {                                   /* one of the segments may have been given */
-        BPTR l = Lock((STRPTR)buf, ACCESS_READ);
-        struct FileInfoBlock *f = AllocDosObject(DOS_FIB, 0);
-        if (l && f && Examine(l, f) && f->fib_DirEntryType < 0) *PathPart((STRPTR)buf) = 0;
-        if (f) FreeDosObject(DOS_FIB, f);
-        if (l) UnLock(l);
+    format(t, more ? "Is there a segment %lu?\nInsert its disk or choose the drawer." : "Segment %lu is missing.\nInsert its disk or choose the drawer.", num);
+    for (;;) {
+        k = request("%s", "Look again|Choose...|Not available|No more segments", t, 0);
+        if (k != 2) break;
+        if (choose("Drawer with the missing segment", dir, 0, buf, cap)) return UI_YES;
     }
-    if (!*buf) return NameFromLock(((struct Process *)FindTask(0))->pr_CurrentDir, (STRPTR)buf, cap) != 0;
-    return 1;
+    if (k == 3) return UI_NO;
+    if (k != 1 || (long)strlen(dir) >= cap) return UI_NONE;
+    strcpy(buf, dir);
+    return UI_YES;
 }
 
 /* ---- while a job runs ------------------------------------------------------- */
@@ -260,7 +262,7 @@ static void g_progress(const struct aa_progress *p, const struct job_stat *k)
     if (total) {
         aa_u64 done = p->bytes;
         ULONG pc;
-        while (total > 0x3FFFFF) { total >>= 1; done >>= 1; }
+        while (total > 0xFFFFF) { total >>= 1; done >>= 1; }
         if (done > total) done = total;
         pc = (ULONG)done * 100 / (ULONG)total;
         bar((LONG)((ULONG)done * (ULONG)bw / (ULONG)total));
@@ -423,6 +425,11 @@ static void start(int what)
         job_end();
     } else g_text(AA_NAME ": not enough memory\n");
     if (ncur) g_text("\n");
+    if (dropped) {
+        char b[120];
+        format(b, "%lu older lines were dropped to save memory. " AA_NAME "CLI with REPORT keeps them all.\n", dropped);
+        g_text(b);
+    }
     if (rc && job_problems()) { char b[60]; format(b, "%lu problems, listed above.\n", job_problems()); g_text(b); }
     show();
     if (what != G_LIST && option(M_LOG)) logfile(what, rc);
@@ -560,13 +567,18 @@ static void menupick(UWORD code)
     }
 }
 
-int gui(void)
+int main(int argc, char **argv)
 {
     struct Process *me = (struct Process *)FindTask(0);
     APTR oldwin = me->pr_WindowPtr;
     struct TextFont *topaz = 0;
     static struct TextAttr small = { (STRPTR)"topaz.font", 8, 0, FPF_ROMFONT };
     int rc = RC_FAIL, e = 0;
+    (void)argv;
+    if (argc > 1) {                     /* only in the Shell */
+        FPrintf(Output(), "%s\nThis program has a window and no arguments. For the Shell there is " AA_NAME "CLI.\n", version_tag + 6);
+        return RC_FAIL;
+    }
     newlist(&lines); newlist(&fresh);
     IntuitionBase = (struct IntuitionBase *)OpenLibrary((STRPTR)"intuition.library", 37);
     GfxBase = (struct GfxBase *)OpenLibrary((STRPTR)"graphics.library", 37);

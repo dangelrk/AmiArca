@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Ronny Krueger
  *
- * main.c -- AmiArca in the Shell: BACKUP, RESTORE, VERIFY, LIST. Without
- * arguments the window opens (gui.c). No stdio, only dos.library.
+ * cli.c -- AmiArcaCLI, the program for the Shell: BACKUP, RESTORE, VERIFY, LIST.
+ * The window is a program of its own (gui.c). No stdio, only dos.library.
  */
 #include <exec/memory.h>
 #include <exec/tasks.h>
@@ -13,10 +13,13 @@
 #include "job.h"
 #include "version.h"
 
+#define PROG AA_NAME "CLI"
+#define TITLE PROG " " AA_VERSION " (" AA_DATE ")"
+
 /* The vbcc startup code switches to a stack of this size before main() */
 unsigned long __stack = 16384;
 
-const char version_tag[] = "$VER: " AA_NAME " " AA_VERSION " (" AA_DATE ")";
+const char version_tag[] = "$VER: " TITLE;
 
 static BPTR out, report;
 static int badreport;
@@ -70,11 +73,14 @@ static int sh_replace(const char *path)
         }
     }
 }
-static int sh_segment(ULONG num, char *buf, long cap)
+static int sh_segment(ULONG num, int more, const char *dir, char *buf, long cap)
 {
+    (void)dir;
     clear_progress();
-    FPrintf(out, "Segment %lu is missing. Folder where it is (Return = continue without it): ", num);
-    return read_line(buf, cap);
+    FPrintf(out, more ? "Is there a segment %lu?" : "Segment %lu is missing.", num);
+    FPuts(out, (STRPTR)" Drawer where it is (Return = not available, - = no more segments): ");
+    if (!read_line(buf, cap) || !strcmp(buf, "-")) return UI_NONE;
+    return *buf ? UI_YES : UI_NO;
 }
 static int sh_names(void)
 {
@@ -98,13 +104,12 @@ static int usage(int rc)
 {
     /* in pieces: dos.library formats at most a few hundred bytes at once */
     static const char *const t[] = {
-AA_NAME " " AA_VERSION " (" AA_DATE ")\n\n",
+TITLE "\n\n",
 "ARCHIVE is the drawer with the segment files or any one of these files.\n\n",
-"  " AA_NAME "                         opens the window\n",
-"  " AA_NAME " BACKUP source target [options]\n",
-"  " AA_NAME " RESTORE archive target [path ...] [options]\n",
-"  " AA_NAME " VERIFY archive\n",
-"  " AA_NAME " LIST archive\n\nBACKUP:\n",
+"  " PROG " BACKUP source target [options]\n",
+"  " PROG " RESTORE archive target [path ...] [options]\n",
+"  " PROG " VERIFY archive\n",
+"  " PROG " LIST archive\n\nBACKUP:\n",
 "  PACK STORE|FAST|THOROUGH    LZ4 compression, default FAST\n",
 "  PACK PP [LEVEL 0-4]         powerpacker.library (Amiga only)\n",
 "  PACK NUKE [LEVEL 1-100]     any XPK module by its four letters (Amiga only)\n",
@@ -198,7 +203,7 @@ static int run(int cmd, LONG *a)
         struct aa_extract_opt x;
         const char **list = 0, *how = 0;
         long size = 0;
-        int i;
+        int i = 0;
         memset(&x, 0, sizeof x);
         if (cmd == C_VERIFY) return job_extract((char *)a[X_ARCHIVE], 0, &x, 0);
         if (a[X_OVERWRITE] && a[X_SKIP]) return complain("OVERWRITE and SKIP exclude each other");
@@ -209,9 +214,8 @@ static int run(int cmd, LONG *a)
             return complain("LONGNAMES must be SHORTEN, SKIP or STOP");
         if (a[X_FILES] && *(char **)a[X_FILES]) {
             i = selections((char **)a[X_FILES], &x, &list, &size);
-            if (i) return failed(i);
         }
-        rc = job_extract((char *)a[X_ARCHIVE], (char *)a[X_TO], &x, how);
+        rc = i ? failed(i) : job_extract((char *)a[X_ARCHIVE], (char *)a[X_TO], &x, how);
         for (i = 0; i < x.nselect; i++) {       /* the UTF-8 versions are ours */
             char **f = (char **)a[X_FILES];
             while (*f && *f != list[i]) f++;
@@ -234,14 +238,14 @@ int main(int argc, char **argv)
     long n;
     int cmd, i, rc = RC_FAIL, stats = 0;
     (void)argv;
-    if (!argc) return gui();            /* started from the Workbench */
+    if (!argc) return RC_FAIL;          /* started from the Workbench: no Shell to talk to */
     out = Output();
     tty = IsInteractive(out);
     shell.asking = tty && IsInteractive(Input());
     while (*line == ' ' || *line == '\t') line++;
     for (i = 0; line[i] > ' ' && i < 11; i++) word[i] = line[i];
     word[i] = 0;
-    if (!i) return gui();
+    if (!i) return usage(RC_OK);
     if (!strcmp(word, "?") || job_same(word, "HELP")) return usage(RC_OK);
     if (job_same(word, "VERSION")) { FPrintf(out, "%s\n", version_tag + 6); return RC_OK; }
     if (job_same(word, "KEYMAP")) {
@@ -253,6 +257,7 @@ int main(int argc, char **argv)
         f[n] = 0;
         return keymap(f);
     }
+    if (job_same(word, "SAMEDRIVE")) return same_drive();
     for (cmd = 0; cmd < COMMANDS && !job_same(word, command[cmd]); cmd++) ;
     if (cmd == COMMANDS) return usage(RC_FAIL);
     /* everything below this function: how deep does the stack get? */
@@ -268,8 +273,11 @@ int main(int argc, char **argv)
         rd->RDA_Source.CS_Length = (LONG)strlen(buf);
         rd->RDA_Flags = RDAF_NOPROMPT;
         ra = ReadArgs((STRPTR)template[cmd], args, rd);
+        /* The command line still waits in the buffer of Input(), where it would answer
+         * the first question */
+        if (shell.asking) Flush(Input());
         if (!ra) {
-            PrintFault(IoErr(), (STRPTR)AA_NAME);
+            PrintFault(IoErr(), (STRPTR)PROG);
             FPrintf(out, "%s %s\n", command[cmd], template[cmd]);
         }
     }
@@ -277,11 +285,12 @@ int main(int argc, char **argv)
         stats = args[common[cmd] + 3] != 0;
         if (job_begin(&shell)) {
             if (args[common[cmd] + 1]) ((struct Process *)me)->pr_WindowPtr = (APTR)-1;    /* no requesters */
+            if (!args[common[cmd] + 2]) FPuts(out, (STRPTR)TITLE "\n");
             rc = run(cmd, args);
             ((struct Process *)me)->pr_WindowPtr = window;
             clear_progress();
             job_end();
-        } else rc = PrintFault(ERROR_NO_FREE_STORE, (STRPTR)AA_NAME) ? RC_FAIL : RC_FAIL;
+        } else rc = PrintFault(ERROR_NO_FREE_STORE, (STRPTR)PROG) ? RC_FAIL : RC_FAIL;
         FreeArgs(ra);
         if (report && (!Close(report) || badreport)) { FPuts(out, (STRPTR)"The report is incomplete.\n"); rc = RC_FAIL; }
     }

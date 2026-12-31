@@ -1,7 +1,10 @@
 # AmiArca on the Amiga
 
-`AmiArca` runs on every 68000 or better, `AmiArca.020` is for the 68020 and up.
-Both need Kickstart 2.04 and about 310 KB of free memory at most (180 KB for `FAST`
+The manual for users is [dist/AmiArca.guide](../dist/AmiArca.guide) (AmigaGuide).
+
+There are two programs with the same core: `AmiArca` has a window, `AmiArcaCLI` is for
+the Shell and needs neither `icon.library` nor `workbench.library`. Both run on every
+68000 or better, the versions ending in `.020` are for the 68020 and up. They need Kickstart 2.04 and about 310 KB of free memory at most (180 KB for `FAST`
 or restoring), plus the program itself. The stack need not be set.
 
 An archive is a drawer with segment files. `ARCHIVE` is this drawer or any one of
@@ -9,7 +12,7 @@ the files in it.
 
 ## The window
 
-Double-click the icon, or type `AmiArca` without arguments. It fits on 640 x 200
+Double-click the icon of `AmiArca`. It fits on 640 x 200
 with 4 colours. *Files* is the drawer to save or to restore to, *Archive* the drawer
 of the backup. The `...` buttons need `asl.library`; without it, type the paths.
 
@@ -19,7 +22,8 @@ of the backup. The `...` buttons need `asl.library`; without it, type the paths.
   latest after the current block (some seconds with *LZ4 thorough* on a 68000).
 - While working, the window shows percent, KB per second, time, time left, the number
   of problems and the current file. Before a backup it counts the files for this.
-- All problems are listed. They are also appended to `AmiArca.log` in the drawer of
+- All problems are listed (the oldest lines are dropped if memory gets short, with a
+  note). They are also appended to `AmiArca.log` in the drawer of
   the program (menu *Options*), and can be saved with *Project/Save messages*.
 - Menu *Options*: read protected files too, save `amiarca.cfg` too, 8.3 names, keep
   damaged files.
@@ -34,7 +38,7 @@ as FAT, are not.
 There are two ways to get one:
 
 - **`AmiArca-Boot.adf`**, ready to use and free of files of AmigaOS. It holds only
-  AmiArca and a start script; everything else comes from the Kickstart ROM. Paths have
+  both programs and a start script; everything else comes from the Kickstart ROM. Paths have
   to be typed, the keyboard is American, and the clock is not read.
 - **`Make-Bootdisk`**, a script for the Installer. Start it by its icon in the running
   system. It formats a disk and adds the file requester, the keymap *you* use, the
@@ -43,13 +47,15 @@ There are two ways to get one:
   needs about 220 KB more memory with AmigaOS 3.2. **It contains files of your AmigaOS:
   do not pass it on.**
 
-`AmiArca KEYMAP` prints the name of the keymap in use, `AmiArca KEYMAP file` loads
+`AmiArcaCLI KEYMAP` prints the name of the keymap in use, `AmiArcaCLI KEYMAP file` loads
 one. The boot disk uses this.
+`AmiArcaCLI SAMEDRIVE DF0: path ...` prints `same` or `other`; `Make-Bootdisk` uses it so
+that it never formats the disk of the running system.
 
 The disk may be removed once the program runs, unless something is loaded later, such
 as the file requester. Without it only the log file is missing.
 
-## BACKUP source target
+## AmiArcaCLI BACKUP source target
 
 | Option | Meaning |
 |---|---|
@@ -68,7 +74,7 @@ as the file requester. Without it only the log file is missing.
 Archives made with `PP` or an XPK module can only be unpacked on an Amiga that has
 the library. A PC can still list them.
 
-## RESTORE archive target [path ...]
+## AmiArcaCLI RESTORE archive target [path ...]
 
 Without paths, everything is restored. A path that is not in the archive is reported. The target need not be empty:
 
@@ -84,14 +90,14 @@ Without paths, everything is restored. A path that is not in the archive is repo
 
 Shortened names contain a checksum (`A rather lon~9C23F111.txt`) and are listed.
 
-## VERIFY archive, LIST archive
+## AmiArcaCLI VERIFY archive, LIST archive
 
 `VERIFY` reads everything and checks it. `LIST` shows the contents.
 
 ## For all commands
 
 `REPORT file` also writes all messages to a file, `NOASK` never asks and suppresses
-system requesters, `QUIET` shows no progress, `STATS` shows memory and stack used.
+system requesters, `QUIET` shows no version line and no progress, `STATS` shows memory and stack used.
 Ctrl-C stops; an unfinished archive is deleted.
 
 Return codes: 0 ok, 5 warnings, 10 damaged or incomplete, 20 failed.

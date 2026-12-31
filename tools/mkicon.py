@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ronny Krueger
-"""Writes a Workbench icon: mkicon.py OUTPUT.info [DEFAULT_TOOL [TOOLTYPE ...]]
+"""Writes a Workbench icon: mkicon.py OUTPUT.info [--drawer | DEFAULT_TOOL [TOOLTYPE ...]]
 
 Colours of Workbench 2 and later: . grey, # black, o white, x blue."""
 import struct, sys
@@ -40,9 +40,13 @@ for p in range(2):
 NONE = 0x80000000
 gadget = struct.pack('>IhhhhHHHIIIIIHI', 0, 0, 0, W, H + 1, 5, 3, 1, 1, 0, 0, 0, 0, 0, 1)
 d = struct.pack('>HH', 0xE310, 1) + gadget
-tool, types = sys.argv[2:3], sys.argv[3:]
+drawer = sys.argv[2:] == ['--drawer']
+tool, types = ([], []) if drawer else (sys.argv[2:3], sys.argv[3:])
 text = lambda t: struct.pack('>I', len(t) + 1) + t.encode('latin-1') + b'\0'
-d += struct.pack('>BBIIIIIII', 4 if tool else 3, 0, len(tool), len(types), NONE, NONE, 0, 0, 16384)     # project or tool
+d += struct.pack('>BBIIIIIII', 2 if drawer else 4 if tool else 3, 0, len(tool), len(types), NONE, NONE, int(drawer), 0, 0 if drawer else 16384)     # project or tool
+if drawer:                              # struct DrawerData: window and position
+    d += struct.pack('>hhhhBBIIIIIIIhhhhH', 40, 20, 480, 150, 255, 255, 0, 0x0200127F, 0, 0, 0, 0, 0, 90, 40, 65535 - 65536, 65535 - 65536, 1)
+    d += struct.pack('>II', 0, 0)
 d += struct.pack('>hhhhhIBBI', 0, 0, W, H, 2, 1, 3, 0, 0) + planes
 if tool:
     d += text(tool[0])

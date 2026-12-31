@@ -9,6 +9,7 @@
 (if (= drawer "") (set drawer @default-dest))
 (if (= (exists (tackon drawer "AmiArca")) 0) (set drawer ""))
 (set program (tackon drawer "AmiArca"))
+(set cli (tackon drawer "AmiArcaCLI"))
 (set ret "T:AmiArca.ret")
 (set lines "")
 (set left "")
@@ -67,12 +68,20 @@
   )
 )
 
+; ---- is one of the paths in "paths" on the drive? sets where to "same", "other" or ""
+(procedure look-where
+  (
+    (run (cat "\"" cli "\" >ENV:AmiArcaCheck SAMEDRIVE " drive " " paths))
+    (set where (getenv "AmiArcaCheck"))
+  )
+)
+
 ; ---- questions
 (welcome "This script makes a boot disk that starts AmiArca without a hard disk.\n\n")
 (user 1)
 
-(if (= (exists program) 0)
-  (abort "The program AmiArca must be in the same drawer as this script."))
+(if (OR (= (exists program (noreq)) 0) (= (exists cli (noreq)) 0))
+  (abort "The programs AmiArca and AmiArcaCLI must be in the same drawer as this script."))
 (if (= (exists "SYS:System/Format" (noreq)) 0) (abort "SYS:System/Format is missing."))
 (if (= (exists "C:Install" (noreq)) 0) (abort "C:Install is missing."))
 
@@ -83,12 +92,13 @@
 (if (< kick 45) (set wbdisk "Workbench3.1"))
 (if (< kick 40) (set wbdisk "Workbench3.0"))
 (if (< kick 39) (set wbdisk "Workbench2.1"))
+(if (< kick 38) (set wbdisk "Workbench2.0"))
 
-(run (cat "\"" program "\" >ENV:AmiArcaKeymap KEYMAP"))
+(run (cat "\"" cli "\" >ENV:AmiArcaKeymap KEYMAP"))
 (set map (getenv "AmiArcaKeymap"))
-(if (OR (= map "usa") (= map "usa0") (= map "usa1") (= map "usa2")) (set map ""))     ; in the ROM
 (set mapname map)
-(if (= map "") (set mapname "American, built in"))
+(if (= map "") (set mapname "unknown, the disk will use the American one"))
+(if (OR (= map "usa") (= map "usa1")) ((set map "") (set mapname "American, built in")))      ; in the ROM
 
 (set n (askchoice
   (prompt "Which drive holds the disk?\n\nEVERYTHING ON THIS DISK WILL BE ERASED.")
@@ -96,6 +106,14 @@
   (choices "DF0:" "DF1:" "DF2:" "DF3:")
   (default 0)))
 (set drive (select n "DF0:" "DF1:" "DF2:" "DF3:"))
+
+; Format and Install run without questions. If they had to be loaded from the same
+; drive, the disk in it could be the one of the system.
+(set paths (cat "SYS: C:Install LIBS: \"" cli "\""))
+(look-where)
+(if (= where "same")
+  (abort (cat "Your system or this program runs from " drive "\n\nPlease use another drive. With one drive and no hard disk, use AmiArca-Boot.adf instead.")))
+(if (<> where "other") (abort (cat "The drive " drive " cannot be used.")))
 
 (set parts (askoptions
   (prompt (cat "What shall be on the disk besides AmiArca?\n\nThe keymap in use is: " mapname))
@@ -117,16 +135,27 @@
   (exit "Nothing was changed." (quiet)))
 
 ; ---- disk
+; a second disk of this name would get the files
+(set paths newdisk)
+(if (exists newdisk (noreq))
+  (
+    (look-where)
+    (if (<> where "same") (abort "Another disk with the name AmiArca-Boot is in a drive. Please remove it and start again."))
+  )
+)
 (working (cat "Formatting the disk in " drive))
 (textfile (dest ret) (append "\n\n\n"))
 (set rc (run (cat "SYS:System/Format <" ret " >NIL: DRIVE " drive " NAME AmiArca-Boot FFS NOICONS" (select quick "" " QUICK"))))
 (delete ret)
-(if (> rc 0) (abort (cat "The disk in " drive " could not be formatted.\nIs it write protected or damaged?")))
+(if (<> rc 0) (abort (cat "The disk in " drive " could not be formatted.\nIs it write protected or damaged?")))
 (run "Wait 3")
+(look-where)
+(if (<> where "same") (abort (cat "The new disk is not in " drive)))
 
 (complete 30)
 (working "Copying AmiArca")
 (copyfiles (source program) (dest newdisk))
+(copyfiles (source cli) (dest newdisk))
 (makedir (cat newdisk "S"))
 (complete 50)
 
@@ -148,7 +177,7 @@
     (set what (cat "KEYMAPS:" map))
     (if (= (exists what (noreq)) 0) (set what (cat "DEVS:Keymaps/" map)))
     (set part (cat "Devs/Keymaps/" map)) (set into "Keymaps") (add-file)
-    (if found (set lines (cat lines "AmiArca KEYMAP SYS:Keymaps/" map "\n")))
+    (if found (set lines (cat lines "AmiArcaCLI KEYMAP SYS:Keymaps/" map "\n")))
   )
 )
 (if (IN parts 2)
@@ -184,13 +213,14 @@
 (textfile (dest (cat newdisk "S/Startup-Sequence"))
   (append "FailAt 21\n")
   (append lines)
-  (append "Echo \"AmiArca is being loaded...\"\nAmiArca\nEcho \"*NType AmiArca to start it again.\"\n"))
+  (append "Echo \"AmiArca is being loaded...\"\nAmiArca\nEcho \"*NType AmiArca to start it again, AmiArcaCLI for the Shell.\"\n"))
 (working "Making the disk bootable")
 ; asks for the disk if another one is in the drive
 (if (= (exists (cat newdisk "S/Startup-Sequence")) 0) (abort "The new disk is missing."))
-(if (= (exists (cat drive "AmiArca") (noreq)) 0) (abort (cat "The new disk is not in " drive)))
+(look-where)
+(if (<> where "same") (abort (cat "The new disk is not in " drive)))
 (set rc (run (cat "C:Install " drive)))
-(if (> rc 0)
+(if (<> rc 0)
   (abort (cat "The disk in " drive " could not be finished.")))
 (complete 100)
 

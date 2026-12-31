@@ -169,7 +169,7 @@ static int ask(void *c, int what, const char *path, aa_u32 num, char *buf, long 
 {
     char b[2 * AA_FULLPATH];
     (void)c;
-    if (stop) return AA_NO;
+    if (stop) return what == AA_ASK_OVERWRITE ? AA_NO : AA_NOMORE;
     if (what == AA_ASK_OVERWRITE) {
         if (over_all >= 0) return over_all;
         if (!asking) return AA_NO;
@@ -187,10 +187,12 @@ static int ask(void *c, int what, const char *path, aa_u32 num, char *buf, long 
             }
         }
     }
-    if (!asking) return AA_NO;
+    if (!asking) return AA_NOMORE;
     clear_progress();
-    fprintf(stderr, "Segment %lu is missing. Folder where it is (Enter = continue without it): ", (unsigned long)num);
-    if (!read_line(b, sizeof b) || !*b || strlen(b) >= (size_t)cap) return AA_NO;
+    fprintf(stderr, what == AA_ASK_MORE ? "Is there a segment %lu?" : "Segment %lu is missing.", (unsigned long)num);
+    fprintf(stderr, " Folder where it is (Enter = not available, - = no more segments): ");
+    if (!read_line(b, sizeof b) || !strcmp(b, "-")) return AA_NOMORE;
+    if (!*b || strlen(b) >= (size_t)cap) return AA_NO;
     strcpy(buf, b);
     return AA_YES;
 }
@@ -569,6 +571,7 @@ static int run(int ac, char **av)
         sigaction(SIGTERM, &sa, 0);
     }
 #endif
+    if (!quiet) fputs(PROG " " AA_VERSION " (" AA_DATE ")\n", stderr);
     if (!strcmp(cmd, "list") && n == 2) rc = cmd_list(pos[1]);
     else if (!strcmp(cmd, "verify") && n == 2) rc = cmd_extract(pos[1], &x);
     else if (!strcmp(cmd, "extract") && n >= 3) {

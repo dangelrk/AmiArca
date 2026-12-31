@@ -59,7 +59,9 @@ struct reader {
     struct seg *segs;
     aa_u32 nseg, capseg;
     aa_u32 methnoted;           /* unavailable methods already reported */
-    aa_u32 skipped;             /* segment last asked for in vain */
+    aa_u8  gone[256];           /* bits: segments known to be missing, not asked for again */
+    aa_u32 skipped;             /* the same for the last number above 2047 */
+    int    nomore;              /* do not ask for segments again */
     /* open segment */
     void *h;
     long  cur;                  /* index or -1 */

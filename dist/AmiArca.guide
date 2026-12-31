@@ -1,0 +1,581 @@
+@database "AmiArca.guide"
+@$VER: AmiArca.guide @VERSION@ (@DATE@)
+@author "Ronny Krueger"
+@(c) "2026 Ronny Krueger, GPL-3.0-or-later"
+@index Main
+
+@node Main "AmiArca - Contents"
+
+                               AmiArca
+              Backups that can also be unpacked on a PC
+             -------------------------------------------
+
+AmiArca saves a partition or a drawer into an archive made of
+segment files, checks it and restores it. Protection bits, file
+comments, dates, empty drawers and links are kept.
+
+  @{" Introduction     " link Intro}  What it does, what it does not
+  @{" Requirements     " link Requirements}  Computer, system, memory
+  @{" Installation     " link Install}  Two programs
+  @{" First steps      " link First}  A backup in five minutes
+
+  @{" The window       " link Window}  AmiArca
+  @{" The Shell        " link Shell}  AmiArcaCLI
+  @{"   BACKUP         " link Backup}
+  @{"   RESTORE        " link Restore}
+  @{"   VERIFY, LIST   " link Verify}
+  @{" Leaving out files" link Exclude}  Patterns and amiarca.cfg
+  @{" Compression      " link Pack}  LZ4, PowerPacker, XPK
+
+  @{" Boot disk        " link Boot}  Restoring without a hard disk
+  @{" Several disks    " link Disks}  Floppies and other media
+  @{" On a PC          " link PC}  macOS, Linux, Windows
+  @{" Damaged archives " link Damage}  What can still be saved
+  @{" File systems     " link FS}  Long names, other systems
+  @{" Problems         " link Problems}  Messages and what to do
+  @{" Limits           " link Limits}
+
+  @{" License          " link License}  GNU GPL, no warranty
+
+@endnode
+
+@node Intro "Introduction"
+@toc Main
+@next Requirements
+
+INTRODUCTION
+
+An archive is a drawer with one or more segment files, for example
+
+    Backup:Work/backup_0001.arca
+    Backup:Work/backup_0002.arca
+
+You choose the size of the segments, so that they fit on floppy
+disks, FAT media or a CD. Every segment has its own checksums. If one
+is lost or damaged, only the files in it are affected.
+
+The format is documented. The program for a PC reads and writes the
+same archives, so a backup is not lost when the Amiga is.
+
+What AmiArca is not:
+
+ - It does not copy disks block by block. A partition is restored
+   into a formatted, empty partition. The boot block and the settings
+   of the partition are not saved.
+ - It makes full backups only, no incremental ones.
+ - It does not encrypt.
+
+@{b}This is version @VERSION@, and it has been tested in emulators only.@{ub}
+See @{"Limits" link Limits}. Keep a second backup made with another program.
+
+@endnode
+
+@node Requirements "Requirements"
+@toc Main
+@prev Intro
+@next Install
+
+REQUIREMENTS
+
+ - Kickstart and AmigaOS 2.04 or newer
+ - any processor from the 68000 up, no FPU
+ - at most about 310 KB of free memory, 180 KB with "LZ4 fast" or for
+   restoring, plus about 90 KB for the program
+
+AmiArcaCLI needs nothing on the disk except itself, neither
+icon.library nor workbench.library.
+
+The window needs asl.library for its "..." buttons only. Without it,
+type the paths.
+
+Optional: powerpacker.library 35 or newer, xpkmaster.library with its
+modules. See @{"Compression" link Pack}.
+
+The stack need not be set, the programs provide for it themselves.
+
+@endnode
+
+@node Install "Installation"
+@toc Main
+@prev Requirements
+@next First
+
+INSTALLATION
+
+Copy the drawer AmiArca to any place. That is all; to remove the
+program, delete the drawer.
+
+    AmiArca            the window
+    AmiArcaCLI         the program for the Shell
+    AmiArca.020        the same two for the 68020 and better,
+    AmiArcaCLI.020     a little faster
+    AmiArca.guide      this text
+    Make-Bootdisk      makes a @{"boot disk" link Boot}
+
+To use the 68020 versions, rename them to AmiArca and AmiArcaCLI.
+Copy AmiArcaCLI to C: if you want to call it from everywhere.
+
+@endnode
+
+@node First "First steps"
+@toc Main
+@prev Install
+@next Window
+
+FIRST STEPS
+
+ 1. Start AmiArca with a double-click.
+ 2. Files: the drawer or partition to save, for example  Work:
+ 3. Archive: a drawer that does not exist yet or is empty, on
+    @{b}another@{ub} partition or medium, for example  Backup:Work-1
+ 4. Choose Backup. Afterwards the archive is read back and checked.
+ 5. Try to restore: enter an @{b}empty@{ub} drawer under Files and
+    choose Restore. Compare a few files.
+
+Only a backup that has been restored once is a backup.
+
+The same in the Shell:
+
+    AmiArcaCLI BACKUP Work: Backup:Work-1
+    AmiArcaCLI RESTORE Backup:Work-1 Work:Test
+
+@endnode
+
+@node Window "The window"
+@toc Main
+@prev First
+@next Shell
+
+THE WINDOW
+
+Files          drawer to save, or to restore to
+Archive        drawer of the backup
+Pack           @{"compression" link Pack}; Module and Level belong to it
+Parts          size of the segment files
+Exclude        @{"patterns" link Exclude} of files to leave out, separated by
+               spaces, "in quotes" if they contain spaces
+Existing files when restoring: ask, replace or keep
+Test after     read the archive back after the backup
+
+Backup, Restore, Verify, List start a job. Stop, Esc or the close
+gadget end it at the latest after the current block; that can take
+some seconds with "LZ4 thorough" on a 68000. An unfinished archive is
+deleted.
+
+Underlined letters are keys. A path may have up to 255 characters here,
+in AmiArcaCLI there is no such limit.
+
+While a job runs, the window shows percent, KB per second, the time
+used and left, the number of problems and the current file. Before a
+backup it counts the files for this.
+
+The list shows problems and results, not every file. It keeps up to
+20000 lines, and fewer if memory gets short; then the oldest ones are
+dropped. For a complete list of a large archive use
+AmiArcaCLI LIST with REPORT.
+
+After every job except List, the messages are appended to AmiArca.log
+in the drawer of the program.
+
+@{b}Menu Project@{ub}
+  Save messages    writes the list to a file
+
+@{b}Menu Options@{ub}
+  Read protected files too    see FORCEREAD under @{"BACKUP" link Backup}
+  Save amiarca.cfg too        see INCLUDECONFIG
+  8.3 names for segments      see SHORTNAMES
+  Keep damaged files          see KEEPDAMAGED under @{"RESTORE" link Restore}
+  Write a log file            AmiArca.log on or off
+
+@endnode
+
+@node Shell "The Shell"
+@toc Main
+@prev Window
+@next Backup
+
+THE SHELL
+
+    AmiArcaCLI BACKUP source target [options]
+    AmiArcaCLI RESTORE archive target [path ...] [options]
+    AmiArcaCLI VERIFY archive
+    AmiArcaCLI LIST archive
+
+"archive" is the drawer with the segments or any one of the files in
+it. AmiArcaCLI without arguments shows a summary, AmiArcaCLI VERSION
+the version.
+
+For all commands:
+
+  REPORT file   also write all messages to a file
+  NOASK         never ask, no system requesters
+  QUIET         no version line, no progress
+  STATS         show memory and stack used
+
+Ctrl-C stops.
+
+@{b}Return codes@{ub}
+
+    0  everything all right
+    5  warnings, for example files that could not be read
+   10  the archive is damaged or incomplete, or files are missing
+   20  failed
+
+In a script:
+
+    FailAt 21
+    AmiArcaCLI BACKUP Work: Backup:Work-1 NOASK REPORT RAM:report
+    If WARN
+      Type RAM:report
+    EndIf
+
+@{b}Keymap@{ub}
+
+AmiArcaCLI KEYMAP shows the name of the keymap in use, KEYMAP file
+loads one. The boot disk uses this.
+
+@endnode
+
+@node Backup "BACKUP"
+@toc Main
+@prev Shell
+@next Restore
+
+BACKUP source target
+
+  PACK STORE, FAST, THOROUGH, PP or an XPK module; see @{"Compression" link Pack}
+  LEVEL n          for PP and XPK modules
+  SEGSIZE n        size of the segments: bytes, with k or m, or
+                   dd (Amiga disk), 720, 1440 (PC disks).
+                   Default 100m
+  BLOCKSIZE 16, 32 or 64
+                   KB; smaller ones need less memory. Default 64
+  EXCLUDE p ...    @{"leave out files" link Exclude}
+  CONFIG file      pattern file instead of amiarca.cfg
+  INCLUDECONFIG    also save amiarca.cfg
+  SHORTNAMES       segments named ARCA0001.ACA, for media with 8.3
+                   names
+  FORCEREAD        lift the read protection of a file while it is
+                   read. Without it such files are reported and
+                   left out
+  NOVERIFY         do not read the archive back
+
+An archive that exists is never overwritten.
+
+@endnode
+
+@node Restore "RESTORE"
+@toc Main
+@prev Backup
+@next Verify
+
+RESTORE archive target [path ...]
+
+Without paths, everything is restored. With paths, only these files
+and drawers, written as LIST shows them:
+
+    AmiArcaCLI RESTORE Backup:Work-1 RAM:New Texts/Letter
+
+A path that is not in the archive is reported. Drawers above the chosen
+ones are created if they are missing, with the date of today.
+
+The target need not be empty:
+
+ - Nothing is deleted. Other files stay.
+ - For existing files the program asks. OVERWRITE replaces them,
+   SKIP keeps them. If nobody can be asked, they are kept.
+ - A file is replaced only when the new one is complete.
+
+  KEEPDAMAGED      keep the readable parts of damaged files as
+                   NAME.damaged
+  LONGNAMES SHORTEN, SKIP or STOP
+                   if the target cannot store long names; see
+                   @{"File systems" link FS}
+
+@{b}The system partition@{ub}
+
+Files in use cannot be replaced while the system runs from them. Use
+the @{"boot disk" link Boot}.
+
+@endnode
+
+@node Verify "VERIFY, LIST"
+@toc Main
+@prev Restore
+@next Exclude
+
+VERIFY archive
+
+reads everything and checks it. Do this once a year with important
+backups, media age.
+
+LIST archive
+
+shows size, protection bits, date and path of every file.
+
+@endnode
+
+@node Exclude "Leaving out files"
+@toc Main
+@prev Verify
+@next Pack
+
+LEAVING OUT FILES
+
+Patterns follow the rules of a simple .gitignore. They are given with
+EXCLUDE, in the window, or in the file amiarca.cfg in the drawer that
+is saved. One pattern per line:
+
+    # a comment
+    *.bak            all files with this ending
+    T/               all drawers with the name T
+    /Cache           only Cache at the top
+    !keep.bak        save this one after all
+
+  *   any characters except /
+  ?   one character
+  /   at the end: drawers only; at the start or in the middle:
+      counted from the top
+  !   exception; the last pattern that matches decides
+
+Not supported: ** and [a-z].
+
+amiarca.cfg itself is not saved, unless you choose INCLUDECONFIG.
+
+@endnode
+
+@node Pack "Compression"
+@toc Main
+@prev Exclude
+@next Boot
+
+COMPRESSION
+
+  STORE         none
+  FAST          LZ4, the default
+  THOROUGH      LZ4, smaller, but much slower
+  PP            powerpacker.library 35 or newer; LEVEL 0 to 4,
+                default 2
+  NUKE, SQSH... any XPK module by its four letters; LEVEL 1 to 100
+
+Data that does not get smaller is stored as it is.
+
+@{b}Archives made with PP or XPK can only be unpacked on an Amiga that
+has the library.@{ub} A PC can still list them. For backups that must be
+readable in many years, and for the system partition, use FAST,
+THOROUGH or STORE.
+
+@endnode
+
+@node Boot "Boot disk"
+@toc Main
+@prev Pack
+@next Disks
+
+BOOT DISK
+
+For restoring the system partition, or if the hard disk does not
+start any more. Two ways to get one:
+
+@{b}Make-Bootdisk@{ub}
+
+A script for the Installer of your AmigaOS. Start it with a
+double-click. It formats a disk and copies to it: both programs, the
+file requester, the keymap you use, the clock and a few commands, on
+request also PowerPacker and XPK. It asks for the system disk if
+something is missing. Write protect your system disks before you
+insert them.
+
+The system must not run from the drive with the new disk. If you have
+one drive and no hard disk, use AmiArca-Boot.adf.
+
+This disk contains files of your AmigaOS. @{b}Do not pass it on.@{ub}
+
+@{b}AmiArca-Boot.adf@{ub}
+
+A disk image, free of files of AmigaOS. Write it to a floppy disk or
+use it in a floppy emulator. Paths have to be typed, the keyboard is
+American, the clock is not read.
+
+@{b}Restoring the system partition@{ub}
+
+ 1. Boot from the disk. The window opens.
+ 2. Without files of AmigaOS on the disk, no partition can be
+    formatted from it. If the partition has to be formatted, use the
+    Install disk of your AmigaOS for that first.
+ 3. Archive: drawer of the backup. Files: the partition, for example
+    DH0:
+ 4. Choose Restore, then restart.
+
+Partitions that the Kickstart mounts by itself are available, also
+those whose file system is stored on the hard disk (RDB). File systems
+that need a mount list, such as FAT, are not.
+
+Try the disk @{b}before@{ub} you need it.
+
+@endnode
+
+@node Disks "Several disks"
+@toc Main
+@prev Boot
+@next PC
+
+SEVERAL DISKS
+
+All segments are written into one drawer. AmiArca does not ask for
+the next floppy disk while saving. Choose SEGSIZE dd, save to a hard
+disk and copy the segments to one disk each:
+
+    AmiArcaCLI BACKUP Work:Texts Work:Arc SEGSIZE dd
+    Copy Work:Arc/backup_0001.arca DF0:
+
+For restoring, give any segment. If the next one is not in the same
+drawer, the program asks for the drawer where it is. Insert the next
+disk and choose "Look again", or enter another drawer. If this disk is
+lost, answer "Not available": the program goes on with the following
+segments. "No more segments" ends the questions.
+
+AmiArca cannot know how many segments there are until it has seen the
+last one. It then asks "Is there a segment 5?".
+
+@endnode
+
+@node PC "On a PC"
+@toc Main
+@prev Disks
+@next Damage
+
+ON A PC
+
+The program amiarca for the command line reads and writes the same
+archives:
+
+    amiarca list Backup
+    amiarca verify Backup
+    amiarca extract Backup Target
+    amiarca create Folder Backup
+
+It is part of the source code and is built with "make host". So far it
+has been tested on macOS only.
+
+A PC cannot store protection bits and comments. "--metadata FILE"
+writes them to a text file.
+
+@endnode
+
+@node Damage "Damaged archives"
+@toc Main
+@prev PC
+@next FS
+
+DAMAGED ARCHIVES
+
+A damaged or missing segment does not stop anything. AmiArca reads the
+rest and lists what is missing or damaged by name:
+
+    DAMAGED, not restored: Texts/Letter
+    MISSING: Pictures/Boat.iff
+
+With KEEPDAMAGED, the readable parts of a damaged file are kept as
+NAME.damaged. The file name is never used for incomplete contents.
+
+@endnode
+
+@node FS "File systems"
+@toc Main
+@prev Damage
+@next Problems
+
+FILE SYSTEMS
+
+AmiArca works with every file system of AmigaOS. The archive notes
+which one the files came from. If you restore to another one, you get
+a note about what it cannot store, but nothing is blocked.
+
+@{b}Long names@{ub}
+
+The Fast File System normally stores names of up to 30 characters. If
+an archive contains longer ones, AmiArca lists them before it starts
+and asks:
+
+  shorten     the names get a checksum, for example
+              A rather lon~9C23F111.txt, and are listed
+  leave out   these files are not restored, and are listed
+  cancel      nothing is restored
+
+No name is ever cut silently.
+
+@{b}Tested in the emulator@{ub} with AmigaOS 3.2.3: OFS and FFS, FFS with
+long names, RAM:, PFS3 (pfs3aio), SFS, FAT.
+
+@endnode
+
+@node Problems "Problems"
+@toc Main
+@prev FS
+@next Limits
+
+PROBLEMS
+
+@{b}"asl.library is missing"@{ub}
+  Type the path, or copy the library to LIBS:.
+
+@{b}A file could not be read@{ub}
+  It is in use or read protected. For the latter use FORCEREAD.
+  Everything else has been saved; the return code is 5.
+
+@{b}"this archive needs xpkmaster.library"@{ub}
+  Install XPK with the module that was used for the backup.
+
+@{b}The target is the running system@{ub}
+  Files in use cannot be replaced. Use the @{"boot disk" link Boot}.
+
+@{b}"The log file ... could not be written"@{ub}
+  The disk with the program is write protected or has been removed.
+  The job itself is not affected.
+
+@{b}Not enough memory@{ub}
+  Use FAST and BLOCKSIZE 16, or the boot disk.
+
+@endnode
+
+@node Limits "Limits"
+@toc Main
+@prev Problems
+@next License
+
+LIMITS
+
+ - Tested in emulators only: A500 (68000, 1 MB), A1200, 68030, with
+   Kickstart 3.2. Not yet tested on real hardware and with Kickstart
+   2.04 to 3.1.
+ - An assign to several drawers, LIBS: for example: only the first one
+   is saved, with a warning.
+ - A hard link to a drawer in the target is followed, the system does
+   not tell it apart.
+ - If a name fits, but not with .info added, only the icon gets a
+   shortened name.
+ - Comments have up to 79 characters, as in AmigaOS.
+
+@endnode
+
+@node License "License"
+@toc Main
+@prev Limits
+
+LICENSE
+
+Copyright (C) 2026 Ronny Krueger
+
+AmiArca is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the
+Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. See the file LICENSE.
+
+This program is distributed in the hope that it will be useful, but
+@{b}WITHOUT ANY WARRANTY@{ub}; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+Developed with the help of Claude, an AI assistant by Anthropic.
+
+@endnode

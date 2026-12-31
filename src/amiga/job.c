@@ -194,7 +194,7 @@ static int ask(void *c, int what, const char *path, aa_u32 num, char *buf, long 
 {
     char b[256];
     (void)c;
-    if (silent) return AA_NO;
+    if (silent) return what == AA_ASK_OVERWRITE ? AA_NO : AA_NOMORE;
     if (what == AA_ASK_OVERWRITE) {
         int k;
         if (over_all >= 0) return over_all;
@@ -203,10 +203,13 @@ static int ask(void *c, int what, const char *path, aa_u32 num, char *buf, long 
         if (k == UI_ALL || k == UI_NONE) over_all = k == UI_ALL;
         return k == UI_ALL || k == UI_YES ? AA_YES : AA_NO;
     }
-    if (!ui->asking) return AA_NO;
+    if (!ui->asking) return AA_NOMORE;
     for (;;) {
+        int k;
         amifs_leave(afs);               /* the disk may be changed now */
-        if (!ui->segment(num, b, sizeof b) || !*b) return AA_NO;
+        k = ui->segment(num, what == AA_ASK_MORE, path, b, sizeof b);
+        if (k == UI_NONE) return AA_NOMORE;
+        if (k == UI_NO || !*b) return AA_NO;
         if (!amifs_absolute(afs, b, buf, cap)) return AA_YES;
         complain("no such drawer");
     }
@@ -549,6 +552,7 @@ int job_backup(const char *from, const char *to, struct aa_backup_opt *o, char *
         if (ui->total) {                /* counting costs little and makes a real percentage possible */
             part("Counting", 0);
             e = aa_count(&fs, &env, o, &r);
+            afs->longnames = 0;         /* counted again while saving */
         }
         part("Saving", ui->total && !e ? r.bytes : 0);
         if (e != AA_E_ABORT && e != AA_E_MEMORY)

@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Ronny Krueger
  *
  * job.h -- backup, restore, verify and list with all messages, shared by the
- * Shell (main.c) and the window (gui.c). They only supply a struct ui.
+ * Shell program (cli.c) and the window (gui.c). They only supply a struct ui.
  */
 #ifndef AA_JOB_H
 #define AA_JOB_H
@@ -25,7 +25,9 @@ struct ui {
     int  total;                         /* find out the size before BACKUP and VERIFY */
     int  asking;                        /* 0: the four functions below are not called */
     int  (*replace)(const char *path);  /* UI_... */
-    int  (*segment)(ULONG num, char *buf, long cap);    /* 1 = folder typed into buf */
+    /* more: nobody knows whether it exists; dir: folder of the archive. UI_YES: folder
+     * in buf, UI_NO: this one is not available, UI_NONE: no more segments */
+    int  (*segment)(ULONG num, int more, const char *dir, char *buf, long cap);
     int  (*names)(void);                /* too long: 's'horten, 'l'eave out, 'c'ancel */
     int  (*confirm)(const char *question);
 };
@@ -54,6 +56,6 @@ int  failed(int e);
 const char *name_text(const char *s);   /* without control characters, UTF-8 converted */
 void format(char *out, const char *fmt, ...);
 
-int  keymap(const char *file);           /* keymap.c; "" = print the name */
-int  gui(void);                         /* gui.c */
+int  keymap(const char *file);          /* bootdisk.c; "" = print the name */
+int  same_drive(void);
 #endif

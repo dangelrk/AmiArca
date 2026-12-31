@@ -120,8 +120,8 @@ enum {
     AA_N_NOMATCH            /* selected path is not in the archive */
 };
 
-enum { AA_ASK_OVERWRITE = 1, AA_ASK_SEGMENT };
-enum { AA_NO = 0, AA_YES = 1 };
+enum { AA_ASK_OVERWRITE = 1, AA_ASK_SEGMENT, AA_ASK_MORE };
+enum { AA_NO = 0, AA_YES = 1, AA_NOMORE = 2 };
 
 struct aa_progress {
     const char *path;       /* current archive path */
@@ -136,7 +136,10 @@ struct aa_env {
     int  (*poll)(void *ctx, const struct aa_progress *p);       /* != 0: abort */
     void (*note)(void *ctx, int code, const char *path, aa_u32 num);
     /* AA_ASK_OVERWRITE: path exists. AA_ASK_SEGMENT: segment num is missing;
-     * with AA_YES buf holds the folder where it can be found now. */
+     * AA_ASK_MORE: segment num may exist, the end of the archive is unknown.
+     * With AA_YES buf holds the folder where it can be found now, AA_NO: this one
+     * is not available, AA_NOMORE: do not ask for segments again. path: the
+     * folder of the archive. */
     int  (*ask)(void *ctx, int what, const char *path, aa_u32 num, char *buf, long cap);
     void (*now)(void *ctx, struct aa_date *d);
     aa_u64 (*random)(void *ctx);

@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Ronny Krueger
 """Writes a bootable Amiga disk (880 KB, FFS) that starts AmiArca.
 
-  mkbootdisk.py OUT.adf AMIARCA README
+  mkbootdisk.py OUT.adf AMIARCA AMIARCACLI README
 
 It holds no files of AmigaOS and may be passed on. On the Amiga, the script
 Make-Bootdisk makes a more comfortable one from the files of the running system.
@@ -110,7 +110,7 @@ class Disk:
 
 def main():
     a = argparse.ArgumentParser()
-    for x in ('out', 'amiarca', 'readme'):
+    for x in ('out', 'amiarca', 'cli', 'readme'):
         a.add_argument(x, type=Path)
     a.add_argument('--before', action='append', default=[], help='for tests: line before the start of AmiArca')
     a.add_argument('--after', action='append', default=[])
@@ -126,9 +126,10 @@ def main():
 
     s = ['FailAt 21']
     s += ['Echo "AmiArca is being loaded..."'] + o.before + ['AmiArca'] + o.after
-    s += ['Echo "*NType AmiArca to start it again. The disk may be removed after the start."']
+    s += ['Echo "*NType AmiArca to start it again, AmiArcaCLI for the Shell. The disk may be removed after the start."']
     add('S/Startup-Sequence', ('\n'.join(s) + '\n').encode('latin-1'), 0x40)
     add('AmiArca', o.amiarca.read_bytes())
+    add('AmiArcaCLI', o.cli.read_bytes())
     add('AmiArca.readme', o.readme.read_bytes())
     o.out.write_bytes(d.finish())
     print('%s: %d KB free' % (o.out, (N - len(d.used)) // 2))

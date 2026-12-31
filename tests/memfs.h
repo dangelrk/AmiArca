@@ -205,6 +205,7 @@ static struct aa_fs mfs = { 0, f_join, f_dir_open, f_dir_next, f_dir_close, f_op
 static int notes[NOTES];
 static int echo;
 static int answer;                      /* for AA_ASK_OVERWRITE */
+static aa_u32 asked[99], shelf, lostseg; static int nask;     /* segments asked for; folders disk1 ... disk(shelf) */
 static const char *deliver;             /* folder for AA_ASK_SEGMENT */
 static long polls, abortat = -1;
 static aa_u64 rndid;
@@ -235,7 +236,13 @@ static int e_ask(void *c, int what, const char *p, aa_u32 n, char *b, long cap)
 {
     (void)c; (void)p; (void)n; (void)cap;
     if (what == AA_ASK_OVERWRITE) return answer;
-    if (!deliver) return AA_NO;
+    if (nask < 99) asked[nask++] = n;
+    if (shelf) {                        /* one folder per segment, as on floppy disks */
+        if (n == lostseg) return AA_NO;
+        if (n > shelf) return AA_NOMORE;
+        sprintf(b, "disk%lu", (unsigned long)n); return AA_YES;
+    }
+    if (!deliver) return AA_NOMORE;
     strcpy(b, deliver); deliver = 0; return AA_YES;
 }
 static void e_now(void *c, struct aa_date *d) { (void)c; d->days = 17895; d->mins = 1080; d->ticks = 0; }

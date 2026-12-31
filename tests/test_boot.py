@@ -20,7 +20,7 @@ steps = ['open', 'mem free', 'shot DH0:start', 'click 1', 'type DH0:src\\n', 'cl
          'click 1', 'clear', 'type DH0:back\\n', 'click 13', 'button 1', 'idle', 'shot DH0:restore']
 (W / 'steps').write_text('\n'.join(steps + ['close']) + '\n')
 adf = W / 'boot.adf'
-subprocess.run([sys.executable, ROOT / 'tools/mkbootdisk.py', adf, prog, ROOT / 'docs/amiga.md',
+subprocess.run([sys.executable, ROOT / 'tools/mkbootdisk.py', adf, prog, prog.with_name('AmiArcaCLI'), ROOT / 'docs/amiga.md',
                 '--before', 'Run >NIL: <NIL: DH0:gui_drive DH0:steps >DH0:drive.txt',
                 '--after', 'Echo >DH0:rc.txt "$RC"', '--after', 'Echo >DH0:done.txt "done"'], check=True)
 env = dict(os.environ, EXTRA='ntsc_mode = 1\nfloppy_drive_0 = %s\nfloppy_drive_0_type = A500' % adf)

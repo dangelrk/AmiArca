@@ -21,7 +21,7 @@ shutil.rmtree(W, ignore_errors=True)
 S = W / 'src'
 (S / 'sub' / 'deeper').mkdir(parents=True)
 (S / 'empty').mkdir()
-shutil.copy(prog, W / 'AmiArca')
+shutil.copy(prog, W / 'AmiArcaCLI')
 shutil.copy(amifs, W / 'mount')
 (S / 'text').write_text('hello\n' * 500)
 (S / 'random').write_bytes(os.urandom(70000))
@@ -64,6 +64,7 @@ X, L = b'A name of exactly thirty chars', b'A name of exactly thirty chars and m
 for name, E2 in (('x', [(1, X, b'precious', 0, date, b'')]), ('l', [(1, L, b'other', 0, date, b'')]),
                  ('d', [(2, X, b'', 0, date, b''), (1, X + b'/one', b'one', 0, date, b''),
                         (2, L, b'', 0, date, b''), (1, L + b'/two', b'two', 0, date, b'')]),
+                 ('s', [(1, b'Makefile', b'one', 0, date, b''), (1, b'makefile', b'two', 0, date, b'')]),   # from a case sensitive SFS
                  ('c', [(1, b'file', b'x', 0, date, b'c' * 100)])):
     (W / ('n' + name)).mkdir()
     (W / ('n' + name) / 'any').write_bytes(spec.write(E2)[0])
@@ -80,7 +81,7 @@ def do(cmd, rc, answer=''):
     global n
     n += 1
     (W / ('%d.in' % n)).write_text(answer)
-    script.append('AmiArca <DH0:%d.in >DH0:%d.txt %s' % (n, n, cmd))
+    script.append('AmiArcaCLI <DH0:%d.in >DH0:%d.txt %s' % (n, n, cmd))
     script.append('Echo >>DH0:rc.txt "$RC"')
     codes.append((cmd, rc))
     return n
@@ -122,6 +123,9 @@ do('BACKUP "TST:d/%s" arcn' % L.decode(), 20)
 do('BACKUP TST:d arcd', 0)
 do('RESTORE nc meta', 5)
 do('RESTORE arc one2 text nosuch', 5)
+case = do('RESTORE ns TST:case OVERWRITE', 10)
+do('RESTORE ns TST:case OVERWRITE', 10)
+do('BACKUP TST:case arccase', 0)
 
 env = dict(os.environ)
 r = subprocess.run([str(Path(__file__).resolve().parent.parent / 'tools' / 'emu.sh'), machine, str(W),
@@ -162,4 +166,7 @@ assert sorted(tree(W / 'back4')) == ['amiarca.cfg', 'empty', 'nothing', 'sub', '
 for a, w in (('arcf', {X.decode(): b'precious'}), ('arcd', {X.decode(): None, X.decode() + '/one': b'one'})):
     pc('extract', W / a, W / ('h' + a))
     assert tree(W / ('h' + a)) == w, tree(W / ('h' + a))
+assert 'could not be created: makefile' in text[case]
+pc('extract', W / 'arccase', W / 'hcase')
+assert tree(W / 'hcase') == {'Makefile': b'one'}
 print('test_amiga (%s): %d program runs, ok' % (machine, n))

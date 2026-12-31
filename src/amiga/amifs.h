@@ -33,6 +33,7 @@ struct amifs {
 
 struct amifs *amifs_new(struct aa_fs *fs);
 void amifs_free(struct amifs *c);
+void amifs_forget(struct amifs *c);   /* before every restore */
 /* give up the lock on the current folder, e.g. before disks are changed */
 void amifs_leave(struct amifs *c);
 /* complete path for something the user typed; it need not exist */
