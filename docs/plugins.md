@@ -38,7 +38,8 @@ cannot bring its own program with it.
 
 **Passwords** have 1 to 255 characters of ISO-8859-1 and are the same on all systems. A password file may be UTF-8 or ISO-8859-1;
 UTF-16 (`>` in the old Windows PowerShell) is refused. Without a keymap, as on `AmiArca-Boot.adf`, an Amiga has the American
-keyboard: letters without accents, except Y and Z, and digits are safe everywhere. They are asked
+keyboard: use only characters that are in the same place on yours. On a German one these are the digits and all letters but Y, Z and
+the umlauts; on a French one A, M, Q, W, Z and the digits differ, too. They are asked
 for once per job, twice for a backup, with up to three tries for a restore. They cannot be given as an argument,
 because other programs could read it there.
 
@@ -95,6 +96,7 @@ Rules:
 - Never trust the data. AmiArca checks it for defects with a CRC32 before `unpack()` is called, but not for intent.
 - Use at most 4 KB of stack; get memory with `host->alloc()` in `open()`, also buffers for `unpack()`, and free it in
   `close()`. If there is not enough for a block, this block is lost; if `open()` says so, the job ends with a clear message.
+- Write the plugin in C; the header is not made for C++.
 - `pack()` returns 0 if the result does not fit. That is no error. Negative results are counted and reported.
 - Names of levels have up to 7 characters; the window cuts longer ones.
 - No output, no questions, no files.
@@ -131,6 +133,8 @@ the archive. A plugin that hides something needs more:
   somebody can exchange blocks within an archive or with another one that has the same password. `aaptest` tells you.
 - The end block does not go through the plugin. Somebody could cut off an archive at the end and forge it; files are then
   missing, but none has wrong contents.
+- If you cannot tell a wrong password from changed data, return `AAP_E_SECRET`. Once a block could be unpacked, AmiArca takes it
+  as damage and does not ask again.
 - Use a slow function to make the key from the password. The salt is in the data, so in `open()` you do not know it yet when
   unpacking: copy the password, make the key with the first block, then wipe the copy. Keep the key as long as the salt is the same.
 - Think of a 68000 with 7 MHz: it manages a few hundred rounds of SHA-256 per second (an estimate). 10000 rounds take a minute or

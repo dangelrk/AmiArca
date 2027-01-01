@@ -453,8 +453,12 @@ Some plugins ask for a password, twice for a backup. Without the
 password the data is lost; there is no way around it. With PASSFILE,
 AmiArcaCLI takes it from the first line of a file.
 
-AmiArca-Boot.adf has the American keyboard. Letters without accents,
-except Y and Z, and digits are the same on every keyboard.
+AmiArca-Boot.adf has the American keyboard. Use only characters that
+are in the same place on yours. On a German keyboard these are the
+digits and all letters but Y, Z and the umlauts; on a French one A, M,
+Q, W, Z and the digits differ, too.
+
+Without an encrypting plugin, AmiArcaCLI refuses PASSFILE for a backup.
 
 How safe the data is depends on the plugin alone. The number of files
 and the size of the archive can always be seen. While a backup runs, the

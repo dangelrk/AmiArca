@@ -317,15 +317,16 @@ static int secret(const char *id, int fresh, int again, char *buf, const char **
 static const struct plugin_os plugin_functions = { plugload, plugunload, plugcpu, plugrandom, secret };
 static void load_codec(int id) { amicodec_load(id); plugin_codec(id); }
 
-const char *job_about(const char *id)
+const char *job_about(const char *id, int max)
 {
     static char b[64];
     const struct aap_plugin *p;
+    char name[5];
     plugin_init(&env, &plugin_functions);
     strcpy(b, "cannot be used");
-    if ((p = plugin_look(id)) != 0) {
+    if (plugin_id(name, id) && (p = plugin_look(name)) != 0) {
         const char *s = name_text(p->name);
-        strncpy(b, s, 30); b[30] = 0;
+        strncpy(b, s, max); b[max] = 0;
         if (p->flags & AAP_SECRET) strcat(b, " (password)");
     }
     plugin_free();
@@ -457,7 +458,8 @@ int job_list(const char *arg)
     
     say("%lu files, %lu drawers, %lu links, ", r.files, r.dirs, r.links);
     say("%s bytes\n", big(b, r.bytes));
-    if (r.unusable) say("The list could not be unpacked. That does not mean that the archive is damaged.\n");
+    if (r.unusable) say("The list could not be unpacked. %s\n", (ULONG)(r.defects > r.unusable || !r.has_end ?
+        "Apart from that, the archive is damaged or incomplete." : "That does not mean that the archive is damaged."));
     header(&r);
     if (r.fstype) { char t[40]; aa_fstype_text(t, r.fstype); say("Saved from: %s\n", t); }
     return r.has_end && !r.defects ? RC_OK : RC_ERROR;
@@ -581,8 +583,10 @@ int job_extract(const char *arg, const char *to, struct aa_extract_opt *o, const
         return RC_ERROR;
     }
     if (r.unusable) {
-        say("%s", "Not everything could be unpacked here, see the message above. That does not\n"
-            "mean that the archive is damaged: keep it, and try again with what is missing.\n");
+        say("%s", "Not everything could be unpacked here, see the message above. Keep the\n"
+            "archive, and try again with what is missing.\n");
+        say("%s", r.defects > r.unusable || !r.has_end ? "Apart from that, the archive is damaged or incomplete.\n" :
+            "That does not mean that the archive is damaged.\n");
         return RC_ERROR;
     }
     if (!AA_CLEAN(&r)) {
@@ -598,6 +602,7 @@ int job_plugin(struct aa_backup_opt *o, const char *id, const LONG *level)
 {
     /* LEVEL 0 is no level either, but must not silently mean the preset */
     if (!plugin_use(o, id, level ? *level ? (long)*level : -1 : 0)) return complain(name_text(plugin_problem()));
+    if (job_passfile && !plugin_asks()) return complain("this plugin does not use a password");
     say("Note: unpacking needs the plugin %s, on an Amiga or a PC.\n", (ULONG)o->codec_param);
     return RC_OK;
 }
@@ -717,7 +722,7 @@ int job_backup(const char *from, const char *to, struct aa_backup_opt *o, char *
     if (r.warnings) say("%lu entries not or not completely saved\n", r.warnings);
     if (plugin_failures()) {
         say("%lu blocks were stored as they are, because of an error:\n", plugin_failures());
-        say("%s\n", (ULONG)name_text(plugin_problem()));
+        say("%s\n", (ULONG)name_text(plugin_failure()));
     }
     return r.warnings || lossy || plugin_failures() ? RC_WARN : RC_OK;
 }

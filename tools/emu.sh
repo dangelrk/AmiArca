@@ -86,10 +86,13 @@ else
         rc=0; run "$work/$try" || rc=$?
         kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true
         [ $rc = 2 ] && [ $try -lt "$RETRY" ] || break
+        # a hang of the program itself would look the same: keep everything to look at
+        kept=${TMPDIR:-/tmp}/amiarca-hang-$$-$try; cp -Rp "$work/$try" "$kept"
         try=$((try+1))
-        echo "the emulator stands still, attempt $((try+1))" >&2
+        echo "the emulator stands still, attempt $((try+1)); the old one is in $kept" >&2
     done
     cp -Rp "$work/$try/." "$dir/"
+    [ $try = 0 ] || echo "NOTE: $try restart(s) because nothing moved any more" >&2
     [ $rc = 2 ] && echo "stands still after $((try+1)) attempts"
     [ $rc = 0 ] || exit 1
 fi

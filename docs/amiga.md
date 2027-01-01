@@ -55,7 +55,7 @@ one. The boot disk uses this.
 that it never formats the disk of the running system.
 
 The disk may be removed once the program runs, unless something is loaded later, such
-as the file requester. Without it only the log file is missing.
+as the file requester or a plugin. Without it only the log file is missing.
 
 ## AmiArcaCLI BACKUP source target
 

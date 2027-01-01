@@ -168,6 +168,8 @@ none = do('BACKUP src arcq PLUGIN NONE', 20)
 do('BACKUP src arcq PLUGIN XOR1 LEVEL 3 PASSFILE pass', 20)
 do('BACKUP src arcq PLUGIN RLE1 PACK FAST', 20)
 do('BACKUP src arcq PLUGIN PROG', 20)
+nocrypt = do('BACKUP src arcq PASSFILE pass', 20)
+nocrypt2 = do('BACKUP src arcq PLUGIN RLE1 PASSFILE pass', 20)
 
 env = dict(os.environ, RETRY=os.environ.get('RETRY', '8'), STALL='40')
 r = subprocess.run([str(Path(__file__).resolve().parent.parent / 'tools' / 'emu.sh'), machine, str(W),
@@ -218,6 +220,16 @@ pc('extract', W / 'arccase', W / 'hcase')
 assert tree(W / 'hcase') == {'Makefile': b'one'}
 assert 'RLE1  Run length' in text[plugins] and '2 packed (default)' in text[plugins] and text[plugins].count('cannot be used') == 2 and text[plugins].count('RLE1') == 1, text[plugins]
 assert 'not found in PROGDIR:Plugins or LIBS:AmiArca' in text[none], text[none]
+assert 'nothing else encrypts' in text[nocrypt] and 'does not use a password' in text[nocrypt2], (text[nocrypt], text[nocrypt2])
+
+# like the boot disk: no drawer Libs, so LIBS: is the root, and LIBS:AmiArca is a program
+V = W.parent / (W.name + '-root')
+shutil.rmtree(V, ignore_errors=True); V.mkdir()
+shutil.copy(prog, V / 'AmiArca'); shutil.copytree(W / 'arcpx', V / 'arcpx')
+subprocess.run([str(Path(__file__).resolve().parent.parent / 'tools' / 'emu.sh'), machine, str(V),
+                'AmiArca <NIL: >DH0:1.txt VERIFY arcpx NOASK\nEcho >DH0:rc.txt "$RC"', '100'], env=env, stdout=subprocess.PIPE, check=True)
+root = (V / '1.txt').read_text('latin-1')
+assert 'XOR1: not found in' in root and 'cannot be loaded' not in root and (V / 'rc.txt').read_text().split() == ['10'], root
 assert 'UTF-16' in text[utf16] and 'cannot be opened' in text[nofile]
 for i in (wrong, nopass): assert 'archive is damaged or' not in text[i] and 'try again with what is missing' in text[i], text[i]
 assert tree(W / 'backs') == {'text': want['text']}

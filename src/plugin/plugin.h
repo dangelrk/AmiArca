@@ -41,7 +41,9 @@ int  plugin_use(struct aa_backup_opt *o, const char *id, long level);
 int  plugin_find(struct aa_fs *fs, const char *dir, void (*show)(const char *id));
 int  plugin_levels(const struct aap_plugin *p);         /* how many */
 /* Blocks that could not be packed because of an error of the plugin. They are stored as they are */
+int plugin_asks(void);                  /* does the plugin in use want a password? */
 aa_u32 plugin_failures(void);
+const char *plugin_failure(void);       /* the first of these errors */
 /* First line of n bytes, from a file or typed on a PC, as a password: UTF-8 with or without a mark
  * in front becomes ISO-8859-1, anything else is taken as it is. So one file gives the same password
  * everywhere. out: 256 bytes. Length, 0 = not usable, see *why */

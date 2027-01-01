@@ -125,6 +125,9 @@ static void t_wrong(void)
 static long after;
 static aap_s32 bad_pack(void *t, struct aap_block *b, const aap_u8 *s, aap_s32 n, aap_u8 *d, aap_s32 cap)
 { return after-- > 0 ? rle_plugin.pack(t, b, s, n, d, cap) : AAP_E_MEMORY; }
+/* an error, then blocks that only do not fit */
+static aap_s32 once_pack(void *t, struct aap_block *b, const aap_u8 *s, aap_s32 n, aap_u8 *d, aap_s32 cap)
+{ (void)t; (void)b; (void)s; (void)n; (void)d; (void)cap; return after-- == 0 ? AAP_E_MEMORY : 0; }
 static aap_s32 liar_unpack(void *t, struct aap_block *b, const aap_u8 *s, aap_s32 n, aap_u8 *d, aap_s32 cap)
 { aap_s32 k = rle_plugin.unpack(t, b, s, n, d, cap); d[0] ^= 1; return k; }
 static long left;                       /* not enough memory for one block, later there is */
@@ -160,6 +163,8 @@ static void t_faulty(void)
     FRESH; faulty.pack = bad_pack; after = 2;
     CHECK(save("BAD1", 0) == AA_OK && res.verified && plugin_failures() > 0 && strstr(plugin_problem(), "memory")); done();
     CHECK(!plugin_failures());
+    FRESH; faulty.pack = once_pack; after = 0;
+    CHECK(save("BAD1", 0) == AA_OK && plugin_failures() == 1 && strstr(plugin_failure(), "memory")); done();
     CHECK(save("RLE1", 0) == AA_OK && !plugin_failures()); done();      /* does not fit is no error */
     /* only the files in this block are lost */
     opts(); source(0, 0); for (i = 0; i < 6; i++) { char t[16]; sprintf(t, "S/many%d", i); pattern(scratch, 60000, 0); madd(t, AF_KIND_FILE, scratch, 60000); nfiles++; }

@@ -391,7 +391,8 @@ static int plugin_changed(void)
     /* the gadget must not look at texts that change */
     GT_SetGadgetAttrs(gad[G_LEVEL], win, 0, GTCY_Labels, (ULONG)nolevel, GTCY_Active, 0, TAG_END);
     n = *s ? job_levels(s, plugtext, PLUGLEVELS, &preset) : -1;
-    strcpy(plugknown, n < 0 ? "" : s);
+    *plugknown = 0;
+    if (n >= 0 && plugin_id(plugknown, s) && strcmp(s, plugknown)) set_name(plugknown);     /* rle1 -> RLE1 */
     plugcount = n < 0 ? 0 : n;
     for (i = 0; i < plugcount; i++) pluglevels[i] = (STRPTR)plugtext[i];
     if (!i) pluglevels[i++] = (STRPTR)"-";
@@ -633,7 +634,7 @@ static int find_modules(struct List *l)
 static void one_plugin(void *l, const char *id)
 {
     char b[80];
-    strcpy(b, id); strcat(b, "  "); strcat(b, job_about(id));
+    strcpy(b, id); strcat(b, "  "); strcat(b, job_about(id, 22));     /* the list has 42 columns */
     add_module(l, b);
 }
 
@@ -707,9 +708,9 @@ static void about_plugin(void)
 {
     char b[120];
     const char *s = field(G_MODULE);
-    if (!*plugknown) return;
+    if (!*plugknown) { if (*s) status(job_why); return; }
     format(b, "Plugin %s: ", (ULONG)s);
-    strcat(b, job_about(plugknown));
+    strcat(b, job_about(plugknown, 40));
     status(b);
 }
 /* "Plugin" was chosen, and there is no name yet. mouse: a window may open; with the key, one goes
@@ -717,7 +718,7 @@ static void about_plugin(void)
 static void suggest(int mouse)
 {
     int n = 0;
-    if (packsel != P_PLUGIN) return;
+    if (packsel != P_PLUGIN) { status(""); return; }
     if (!*field(G_MODULE)) {
         plugfind(&n, first_plugin);
         if (!n) { status("No plugins found. Copy them to Plugins next to AmiArca or to LIBS:AmiArca."); return; }

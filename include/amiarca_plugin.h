@@ -53,7 +53,7 @@ typedef unsigned char  aap_u8;
 #define AAP_E_VERSION (-4)      /* data of a newer version of this plugin */
 
 struct aap_block {
-    aap_u32 number;             /* different for every block of an archive, never in order
+    aap_u32 number;             /* different for every block of an archive, with gaps and not always in order
                                    when single files are restored */
     aap_u32 crc;                /* CRC32 of the raw data. It is stored readable in the archive.
                                    pack() may put something else here (0, for example); unpack()

@@ -210,6 +210,22 @@ for i, (data, text) in enumerate(((b'\xef\xbb\xbf' + 'Schlüssel "1"'.encode(), 
     out = run('verify', *D, '--password-file', f, A, rc=10 if text else 0)
     assert not text or text in out, out
 assert 'cannot be opened' in run('verify', *D, '--password-file', W / 'missing', A, rc=10)
+# plugin missing and a part as well: the real damage is not hidden
+for id_ in ('RLE1', 'XOR1'):
+    A2 = fresh('a2' + id_)
+    run('create', *D, *(('--password-file', pw) if id_ == 'XOR1' else ()), '--plugin', id_, '--segment-size', '40k', S, A2)
+    for cut in (None, 1, -1):           # complete, a part is missing, the end is missing
+        if cut: sorted(A2.glob('*.arca'))[cut].unlink()
+        for cmd in ('verify', 'list'):
+            if (cmd, id_) == ('list', 'RLE1'): continue
+            out = run(cmd, '--plugin-dir', S, A2, rc=10)
+            assert ('archive is damaged or incomplete' in out, 'does not mean that the archive is damaged' in out) == (bool(cut), not cut), out
+            assert id_ == 'RLE1' or 'could be unpacked' in out or 'could not be unpacked' in out, out
+N = W / 'nocrypt'                       # a password that nobody uses is not ignored
+assert 'nothing else encrypts' in run('create', '--password-file', pw, S, N, rc=20)
+assert 'does not use a password' in run('create', *D, '--password-file', pw, '--plugin', 'RLE1', S, N, rc=20)
+assert not N.exists()
+assert 'takes no names' in run('plugins', 'foo', rc=20)
 B = fresh('b')
 for o, text in ((('--plugin', '../X'), 'four letters or digits'), (('--plugin', 'NONE'), 'not found'), (('--plugin', 'RLE1', '--level', '1'), 'no levels'),
                 (('--plugin', 'XOR1', '--level', '3'), 'no such level'), (('--plugin', 'XOR1'), 'no password'), (('--level', '1'), 'only for --plugin'),

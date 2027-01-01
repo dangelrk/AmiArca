@@ -163,7 +163,7 @@ The level (0 fast, 1 normal, 2 best) only changes how the packer searches; *best
 | 0 | u32 | CRC32 of all following stored bytes, **must** be checked before unpacking |
 | 4 | 4 bytes | ID of the plugin, `A-Z` and `0-9` only; anything else: treat the block as damaged |
 | 8 | u16 | version of the plugin's data |
-| 10 | u16 | 0 |
+| 10 | u16 | 0; anything else: treat the block as damaged |
 | 12 | bytes | data of the plugin |
 
 What the plugin does is not part of this format; see [plugins.md](plugins.md). A reader without it treats

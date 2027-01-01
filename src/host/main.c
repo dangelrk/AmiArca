@@ -462,7 +462,8 @@ static int cmd_list(const char *arg)
     clear_progress();
     printf("%lu files, %lu folders, %lu links, %llu bytes\n", (unsigned long)r.files, (unsigned long)r.dirs,
            (unsigned long)r.links, r.bytes);
-    if (r.unusable) printf("The list could not be unpacked. That does not mean that the archive is damaged.\n");
+    if (r.unusable) printf("The list could not be unpacked. %s\n", r.defects > r.unusable || !r.has_end ?
+        "Apart from that, the archive is damaged or incomplete." : "That does not mean that the archive is damaged.");
     header(&r);
     if (r.fstype) { char t[40]; aa_fstype_text(t, r.fstype); printf("Saved from: %s\n", t); }
     return r.has_end && !r.defects ? RC_OK : RC_ERROR;
@@ -510,8 +511,10 @@ static int cmd_extract(const char *arg, struct aa_extract_opt *o)
         return RC_ERROR;
     }
     if (r.unusable) {
-        printf("Not everything could be unpacked on this computer, see the message above. That does\n"
-               "not mean that the archive is damaged: keep it, and try again with what is missing.\n");
+        printf("Not everything could be unpacked on this computer, see the message above. Keep the\n"
+               "archive, and try again with what is missing.\n");
+        printf(r.defects > r.unusable || !r.has_end ? "Apart from that, the archive is damaged or incomplete.\n" :
+               "That does not mean that the archive is damaged.\n");
         return RC_ERROR;
     }
     if (!AA_CLEAN(&r)) {
@@ -656,7 +659,7 @@ static int cmd_create(struct aa_backup_opt *o, const char *config)
     if (strange) printf("%lu name%s cannot be restored unchanged on the Amiga\n", strange, strange == 1 ? "" : "s");
     if (r.warnings) printf("%lu entries not or not completely saved\n", (unsigned long)r.warnings);
     if (plugin_failures()) {
-        printf("%lu blocks were stored as they are, because of an error: %s\n", (unsigned long)plugin_failures(), plugin_problem());
+        printf("%lu blocks were stored as they are, because of an error: %s\n", (unsigned long)plugin_failures(), plugin_failure());
     }
     return r.warnings || strange || plugin_failures() ? RC_WARN : RC_OK;
 }
@@ -742,6 +745,7 @@ static int run(int ac, char **av)
         else { fprintf(stderr, PROG ": unknown option %s\n", a); goto end; }
     }
     if (n == 1 && !strcmp(pos[0], "plugins")) { rc = cmd_plugins(); goto end; }
+    if (n && !strcmp(pos[0], "plugins")) { fprintf(stderr, PROG ": \"plugins\" takes no names\n"); goto end; }
     if (n < 2) { rc = usage(RC_FAIL); goto end; }
     cmd = pos[0];
     for (i = 1; i < n && i < 3; i++) if (!(pos[i] = full[i - 1] = host_absolute(pos[i]))) goto end;
@@ -757,7 +761,10 @@ static int run(int ac, char **av)
         sa.sa_handler = on_signal;
         sigaction(SIGINT, &sa, 0);
         sigaction(SIGTERM, &sa, 0);
-        sigaction(SIGHUP, &sa, 0);      /* else a hidden password would leave the terminal without echo */
+        {                               /* else a hidden password would leave the terminal without echo */
+            struct sigaction old;
+            if (!sigaction(SIGHUP, 0, &old) && old.sa_handler != SIG_IGN) sigaction(SIGHUP, &sa, 0);    /* nohup */
+        }
     }
 #endif
 #ifndef AA_EXTRACT_ONLY
@@ -793,8 +800,11 @@ static int run(int ac, char **av)
     else if (!strcmp(cmd, "create") && n == 3) {
         b.src = pos[1]; b.dst = pos[2];
         if (level && !plugin) { fprintf(stderr, PROG ": --level is only for --plugin\n"); goto end; }
+        /* else somebody believes that the backup is encrypted */
+        if (passfile && !plugin) { fprintf(stderr, PROG ": --password-file needs --plugin, nothing else encrypts\n"); goto end; }
         if (plugin) {
             if (!plugin_use(&b, plugin, level)) { fprintf(stderr, PROG ": %s\n", plugin_problem()); goto end; }
+            if (passfile && !plugin_asks()) { fprintf(stderr, PROG ": plugin %s does not use a password\n", b.codec_param); goto end; }
             if (!quiet) fprintf(stderr, "Note: unpacking needs the plugin %s, on an Amiga or a PC.\n", b.codec_param);
         }
         rc = cmd_create(&b, config);

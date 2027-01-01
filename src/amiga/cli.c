@@ -229,6 +229,7 @@ static int run(int cmd, LONG *a)
         if (!o.segsize) return complain("invalid segment size");
         if (bs != 16 && bs != 32 && bs != 64) return complain("BLOCKSIZE must be 16, 32 or 64");
         if (a[B_PLUGIN] && a[B_PACK]) return complain("PACK and PLUGIN exclude each other");
+        if (job_passfile && !a[B_PLUGIN]) return complain("PASSFILE needs PLUGIN, nothing else encrypts");
         if (a[B_PLUGIN] ? job_plugin(&o, (char *)a[B_PLUGIN], (LONG *)a[B_LEVEL]) :
             job_pack(&o, (char *)a[B_PACK], (LONG *)a[B_LEVEL], module)) return RC_FAIL;
         return job_backup((char *)a[B_FROM], (char *)a[B_TO], &o, (char **)a[B_EXCLUDE], (char *)a[B_CONFIG]);

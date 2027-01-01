@@ -508,7 +508,7 @@ int rd_block(struct reader *r)
             if (c && n > 0) n = c->unpack(src, n, r->raw, (long)b.raw, r->work);
             if (!c || n == AA_UNPACK_OTHER) {
                 r->damage = 1;
-                if (!r->quiet) r->res->unusable = 1;
+                if (!r->quiet) r->res->unusable++;
                 if (r->methnoted >> (b.method & 31) & 1) { if (!r->quiet) r->res->defects++; }
                 else defect(r, AA_N_METHOD, 0, b.method);
                 if (!r->quiet) r->methnoted |= 1u << (b.method & 31);

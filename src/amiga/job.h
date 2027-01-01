@@ -62,7 +62,7 @@ int  job_plugins(void);                 /* list them; needs job_begin() */
 int  job_levels(const char *id, char (*out)[16], int max, int *preset);
 extern const char *job_why;
 /* "Run length (password)", without job_begin(); valid until the next call */
-const char *job_about(const char *id);
+const char *job_about(const char *id, int max);        /* max = characters of the name, up to 40 */
 extern const char *job_passfile;        /* the first line is the password; 0 = ask */
 ULONG job_size(const char *s);          /* segment size, 0 = invalid */
 int  job_same(const char *a, const char *b);    /* case does not matter */

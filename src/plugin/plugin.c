@@ -39,9 +39,12 @@ static long worksize;
 static char problem[PROBLEMMAX];
 static const char *nosecret;            /* why there is no password */
 static aa_u32 failures;
+static char failure[80];                /* problem may say something else by now */
 
 const char *plugin_problem(void) { return problem; }
+int plugin_asks(void) { return cur.p && cur.p->flags & AAP_SECRET; }
 aa_u32 plugin_failures(void) { return failures; }
+const char *plugin_failure(void) { return failure; }
 
 static void fail(const char *id, const char *why)
 {
@@ -226,8 +229,8 @@ static long p_pack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *w, int lv, 
     if ((k = start(1, cur.p->version)) == 0)
         k = cur.p->pack(cur.state, &blk, s, (aap_s32)n, d + HEAD, (aap_s32)(cap - HEAD));
     if (k <= 0 || k > cap - HEAD) {
-        if (k) failures++;              /* 0 is no error */
         fail(cur.id, k < 0 ? reason(k) : "a block does not fit");
+        if (k && !failures++) { failure[0] = 0; strncat(failure, problem, sizeof failure - 1); }        /* 0 is no error */
         return 0;
     }
     memcpy(d, cur.id, 4);
@@ -254,7 +257,7 @@ static long p_unpack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *w)
     (void)w;
     if (n <= HEAD) return -1;
     memcpy(raw, s, 4); raw[4] = 0;
-    if (!plugin_id(id, raw) || memcmp(id, raw, 4)) return -1;
+    if (!plugin_id(id, raw) || memcmp(id, raw, 4) || get16(s + 6)) return -1;
     if (!strcmp(id, refused)) return AA_UNPACK_OTHER;
     version = get16(s + 4);
     if (!load(id)) return refuse(id, 0);
@@ -343,5 +346,5 @@ void plugin_free(void)
     secretlen = proven = 0;
     ext.always = ext.catalog = 0; ext.expand = 0;
     refused[0] = problem[0] = 0;
-    failures = 0;
+    failures = 0; failure[0] = 0;
 }

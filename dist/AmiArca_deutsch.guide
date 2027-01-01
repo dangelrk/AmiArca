@@ -479,8 +479,13 @@ Manche Plugins fragen nach einem Passwort, beim Sichern zweimal. Ohne
 das Passwort sind die Daten verloren, einen Ausweg gibt es nicht. Mit
 PASSFILE liest AmiArcaCLI es aus der ersten Zeile einer Datei.
 
-AmiArca-Boot.adf hat die amerikanische Tastatur. Buchstaben ohne
-Umlaute, außer Y und Z, und Ziffern liegen überall gleich.
+AmiArca-Boot.adf hat die amerikanische Tastatur. Nimm nur
+Zeichen, die auf deiner an derselben Stelle liegen. Auf einer deutschen
+sind das die Ziffern und alle Buchstaben außer Y, Z und den Umlauten;
+auf einer französischen weichen auch A, M, Q, W und die Ziffern ab.
+
+Ohne ein Plugin, das verschlüsselt, lehnt AmiArcaCLI PASSFILE beim
+Sichern ab.
 
 Wie sicher die Daten sind, hängt allein vom Plugin ab. Die Zahl der
 Dateien und die Größe des Archivs sind immer zu sehen. Während des

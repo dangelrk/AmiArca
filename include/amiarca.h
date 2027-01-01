@@ -236,8 +236,8 @@ struct aa_result {
     aa_u32 failed;              /* could not be created, rejected */
     aa_u32 skipped;             /* existing, skipped */
     aa_u32 defects;             /* damaged blocks and segments */
-    aa_u8  unusable;            /* intact blocks this program could not unpack: module or plugin
-                                   missing, wrong password. They also count as defects */
+    aa_u32 unusable;            /* how many of the defects are intact blocks that this program could
+                                   not unpack: module or plugin missing, wrong password */
     aa_u8  has_end;             /* end block present */
     aa_u8  verified;            /* backup.sum written or matching */
     aa_u64 id;

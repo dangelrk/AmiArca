@@ -64,6 +64,8 @@ void *plugload(const char *id, const struct aap_plugin **p, const char **why)
         }
         looked(old);
         if (seg) break;
+        /* without a drawer Libs, LIBS: is the root of the boot disk, and LIBS:AmiArca our program */
+        if (i && io == ERROR_OBJECT_WRONG_TYPE) io = 0;
         if (!i && (io == ERROR_DEVICE_NOT_MOUNTED || io == ERROR_NO_DISK)) *why = "the disk with AmiArca and its plugins is missing";
         else if (io && io != ERROR_OBJECT_NOT_FOUND && io != ERROR_DIR_NOT_FOUND && io != ERROR_DEVICE_NOT_MOUNTED) {
             *why = io == ERROR_NO_FREE_STORE ? "not enough memory" : "cannot be loaded; is it made for the Amiga?";
