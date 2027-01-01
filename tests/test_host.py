@@ -167,6 +167,60 @@ for k in t:
     n = k.split('/')[-1]
     assert not set(n) & set('<>:"\\|?*') and n[-1] not in '. ' and n.upper().split('.')[0] != 'CON'
 
+# ---- plugins: real files, loaded by the program
+P = pathlib.Path(__file__).resolve().parent.parent / 'bin' / 'host' / 'plugins'
+D = ('--plugin-dir', P)
+pw = W / 'pw.txt'
+pw.write_bytes('Schlüssel "1"\r\nsecond line'.encode('utf-8'))
+out = run('plugins', *D)
+assert 'RLE1  Run length' in out and 'XOR1  ' in out and 'asks for a password' in out and '2 packed (default)' in out
+assert 'none' in run('plugins', '--plugin-dir', S)
+for id_, opts in (('RLE1', ()), ('xor1', ('--password-file', pw)), ('XOR1', ('--password-file', pw, '--level', '1'))):
+    A, R = fresh('a'), fresh('r')
+    out = run('create', *D, *opts, '--plugin', id_, '--segment-size', '100k', S, A)
+    assert 'verified' in out and 'needs the plugin ' + id_.upper() in out
+    segs = sorted(A.glob('*.arca'))
+    assert 'compression=plugin %s\n' % id_.upper() in (A / 'backup.sum').read_text()
+    o = opts[:2]
+    run('extract', *D, *o, segs[-1], R)
+    assert tree(R) == want
+    assert 'Grüße ß' in run('list', *D, *o, A)
+    raw = b''.join(p.read_bytes() for p in segs)
+    assert ('Grüße'.encode('utf-8') in raw) == (id_ == 'RLE1')
+# the password is the same as the one typed on an Amiga, in ISO-8859-1
+files, *_, prob, lost, end = spec.read([p.read_bytes() for p in segs], password='Schlüssel "1"'.encode('latin-1'))
+assert {k.decode(): v for k, v in files.items()} == {k: v for k, v in want.items() if v is not None} and not prob
+# wrong password, none, no plugin: said once, nothing written, no question without a terminal
+(W / 'wrong.txt').write_text('sesame')
+for o, text in (((*D, '--password-file', W / 'wrong.txt'), 'plugin XOR1: wrong password'), (D, 'plugin XOR1: no password'),
+                (('--plugin-dir', S), 'plugin XOR1: not found')):
+    R = fresh('r')
+    out = run('extract', *o, A, R, rc=10)
+    assert out.count(text) == 1 and not [v for v in tree(R).values() if v is not None], out
+    assert text in run('list', *o, A, rc=10)
+B = fresh('b')
+for o, text in ((('--plugin', '../X'), 'four letters or digits'), (('--plugin', 'NONE'), 'not found'), (('--plugin', 'RLE1', '--level', '1'), 'no levels'),
+                (('--plugin', 'XOR1', '--level', '3'), 'no such level'), (('--plugin', 'XOR1'), 'no password'), (('--level', '1'), 'only for --plugin')):
+    assert text in run('create', *D, *o, S, B, rc=20), text
+assert not list(B.iterdir())
+# files that are not what they say
+Q = fresh('q')
+(Q / 'JUNK.aap').write_bytes(b'not a library')
+shutil.copy(P / 'RLE1.aap', Q / 'OTHR.aap')
+out = run('plugins', '--plugin-dir', Q)
+assert 'JUNK  cannot be used: plugin JUNK: cannot be loaded' in out and 'OTHR: the file has the name of another plugin' in out
+# never from the folder of the archive or the current one
+shutil.copy(P / 'XOR1.aap', A / 'XOR1.aap')
+(A / 'plugins').mkdir()
+shutil.copy(P / 'XOR1.aap', A / 'plugins' / 'XOR1.aap')
+cwd = os.getcwd()
+os.chdir(A)
+assert 'not found' in run('verify', '--plugin-dir', S, '--password-file', pw, A, rc=10)
+os.chdir(cwd)
+# the program that only reads can do it as well
+x = subprocess.run([str(P.parent / ('amiarca-extract' + ('.exe' if WIN else ''))), 'verify', '--password-file', str(pw), str(A)], capture_output=True)
+assert x.returncode == 0, x
+
 # ---- permissions: executable and read-only survive, as does a long path
 if not WIN:
     S3, A, R = fresh('src3'), fresh('a'), fresh('r')

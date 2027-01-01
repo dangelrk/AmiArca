@@ -25,6 +25,9 @@ SAN     ?=
 else
 PYTHON  ?= python3
 HOSTCC  ?= cc
+ifeq ($(shell uname -s),Linux)
+HOSTLIB  = -ldl
+endif
 SAN     ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
 endif
 
@@ -80,20 +83,20 @@ pc-test: build/test_core$(EXE) build/test_faults$(EXE) build/test_unxpk$(EXE) bu
 	build/test_unxpk$(EXE) tests/data/rake.arca tests/data/nuke.arca tests/data/pp.arca
 
 # programs for macOS, Linux and Windows
-HOSTSRC  = $(wildcard src/host/*.c) $(CORE)
+HOSTSRC  = $(wildcard src/host/*.c) src/plugin/plugin.c $(CORE)
 host: bin/host/amiarca$(EXE) bin/host/amiarca-extract$(EXE)
-bin/host/amiarca$(EXE): $(HOSTSRC) $(HDR) src/host/hostfs.h src/host/unxpk.h
+bin/host/amiarca$(EXE): $(HOSTSRC) $(HDR) src/host/hostfs.h src/host/unxpk.h src/host/plugload.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations $(INC) -DAA_BUILD_DATE=$(DATE) -o $@ $(HOSTSRC) $(HOSTLIB)
-bin/host/amiarca-extract$(EXE): $(HOSTSRC) $(HDR) src/host/hostfs.h src/host/unxpk.h
+bin/host/amiarca-extract$(EXE): $(HOSTSRC) $(HDR) src/host/hostfs.h src/host/unxpk.h src/host/plugload.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations $(INC) -DAA_BUILD_DATE=$(DATE) -DAA_EXTRACT_ONLY -o $@ $(HOSTSRC) $(HOSTLIB)
 
 # the same program with sanitizers
-build/host/amiarca$(EXE): $(HOSTSRC) $(HDR) src/host/hostfs.h src/host/unxpk.h
+build/host/amiarca$(EXE): $(HOSTSRC) $(HDR) src/host/hostfs.h src/host/unxpk.h src/host/plugload.h
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOSTFLAGS) $(SAN) -o $@ $(HOSTSRC) $(HOSTLIB)
-host-test: build/host/amiarca$(EXE) host
+host-test: build/host/amiarca$(EXE) host plugins
 	$(PYTHON) tests/test_host.py build/host/amiarca$(EXE) build/hosttest
 ifeq ($(OS),Windows_NT)
 	$(PYTHON) tests/test_wincon.py build/host/amiarca$(EXE) build/wincontest

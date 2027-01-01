@@ -8,10 +8,10 @@ cd "$(dirname "$0")/.."
 out=$1 v=$(sed -n 's/^#define AA_VERSION *"\(.*\)"/\1/p' include/version.h)
 n=AmiArca-$v-macOS; d=$out/$n
 mkdir "$d"
-F="-std=c99 -O2 -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations -Iinclude -Isrc/core
+F="-std=c99 -O2 -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations -Iinclude -Isrc/core -Isrc/plugin
    -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -DAA_BUILD_DATE=$(date +%d.%m.%Y)"
-cc $F -o "$d/amiarca" src/host/*.c src/core/*.c
-cc $F -DAA_EXTRACT_ONLY -o "$d/amiarca-extract" src/host/*.c src/core/*.c
+cc $F -o "$d/amiarca" src/host/*.c src/plugin/*.c src/core/*.c
+cc $F -DAA_EXTRACT_ONLY -o "$d/amiarca-extract" src/host/*.c src/plugin/*.c src/core/*.c
 cp LICENSE "$d/LICENSE.txt"
 sed "s/@VERSION@/$v/" dist/macOS.txt > "$d/README.txt"
 sed -n '/^ \* Copyright (c) 2017/,/^ \*\//p' src/host/unxpk.c | sed 's/^ \*\/*//; s/^ //' > "$d/ancient-LICENSE.txt"

@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Ronny Krueger
  *
  * main.c -- command line programs for macOS, Linux and Windows:
- *   amiarca           list, verify, extract, create
+ *   amiarca           list, verify, extract, create, plugins
  *   amiarca-extract   the same without create (AA_EXTRACT_ONLY)
  */
 #ifndef _WIN32
@@ -17,11 +17,13 @@
 #include <time.h>
 #include "hostfs.h"
 #include "unxpk.h"
+#include "plugload.h"
 #include "version.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
 #else
+#include <termios.h>
 #include <unistd.h>
 #endif
 
@@ -129,7 +131,8 @@ static void note(void *c, int code, const char *path, aa_u32 num)
         path = 0; break;
     case AA_N_METHOD:
         sprintf(b, "compression method %lu is not available in this program", (unsigned long)num); path = 0;
-        t = num == AF_XPK ? "this XPK module cannot be unpacked here, only RAKE and NUKE can; use the Amiga program" : b;
+        t = num == AF_XPK ? "this XPK module cannot be unpacked here, only RAKE and NUKE can; use the Amiga program" :
+            num == AF_PLUGIN ? plugin_problem() : b;
         break;
     case AA_N_NOCATALOG:      t = "catalog missing: the list of missing files may be incomplete"; path = 0; break;
     case AA_N_NOEND:          t = "end of the archive is missing"; path = 0; break;
@@ -167,6 +170,8 @@ static int poll(void *c, const struct aa_progress *p)
     return 0;
 }
 
+static int verbatim;                            /* a password: quotes belong to it */
+
 static int read_line(char *b, size_t cap)
 {
 #ifdef _WIN32       /* fgets would deliver the code page of the console, not UTF-8 */
@@ -185,7 +190,7 @@ static int read_line(char *b, size_t cap)
         if (w[0] == 26) return 0;                                       /* Ctrl+Z */
         w[wcscspn(w, L"\r\n")] = 0;
         n = (DWORD)wcslen(w);
-        if (n > 1 && w[0] == '"' && w[n - 1] == '"') { w[n - 1] = 0; s = w + 1; }   /* pasted from the Explorer */
+        if (!verbatim && n > 1 && w[0] == '"' && w[n - 1] == '"') { w[n - 1] = 0; s = w + 1; }   /* pasted from the Explorer */
         if (!WideCharToMultiByte(CP_UTF8, 0, s, -1, b, (int)cap, 0, 0)) *b = 0;
         return 1;
     }
@@ -226,6 +231,80 @@ static int ask(void *c, int what, const char *path, aa_u32 num, char *buf, long 
     strcpy(buf, b);
     return AA_YES;
 }
+
+/* ---- passwords for plugins ------------------------------------------------------- */
+static const char *passfile;
+
+/* ISO-8859-1 if possible: the same password has to give the same bytes on an Amiga.
+ * Length, 0 = none or too long */
+static int password_bytes(char *out, const char *in)
+{
+    size_t o = 0;
+    int narrow = utf8_valid(in) && !utf8_not_latin1(in);
+    for (; *in; in++) {
+        unsigned char c = (unsigned char)*in;
+        if (o == 255) return 0;
+        if (narrow && c >= 0xC2) c = (unsigned char)(c << 6 | (*++in & 63));
+        out[o++] = (char)c;
+    }
+    return (int)o;
+}
+
+static int read_hidden(const char *question, char *b, size_t cap)
+{
+    int ok;
+#ifdef _WIN32
+    HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode = 0;
+    GetConsoleMode(h, &mode);
+    SetConsoleMode(h, (mode | ENABLE_LINE_INPUT | ENABLE_PROCESSED_INPUT) & ~(DWORD)ENABLE_ECHO_INPUT);
+#else
+    struct termios old, t;
+    tcgetattr(0, &old);
+    t = old; t.c_lflag &= ~(tcflag_t)ECHO;
+    tcsetattr(0, TCSAFLUSH, &t);
+#endif
+    clear_progress();
+    fprintf(stderr, "%s", question);
+    fflush(stderr);
+    verbatim = 1;
+    ok = read_line(b, cap);
+    verbatim = 0;
+#ifdef _WIN32
+    SetConsoleMode(h, mode);
+#else
+    tcsetattr(0, TCSAFLUSH, &old);
+#endif
+    fprintf(stderr, "\n");
+    return ok && !stop;
+}
+
+static int secret(const char *id, int fresh, int again, char *out)
+{
+    static char b[2][1100];
+    char q[80];
+    int n = 0;
+    if (passfile) {
+        FILE *f = again ? 0 : host_fopen(passfile, "rb");       /* it will not get better */
+        if (f) {
+            if (fgets(b[0], sizeof b[0], f)) { b[0][strcspn(b[0], "\r\n")] = 0; n = password_bytes(out, b[0]); }
+            fclose(f);
+        }
+    } else while (asking && !stop) {
+        sprintf(q, "%sPassword for the plugin %s: ", again ? "Wrong password. " : "", id);
+        if (!read_hidden(q, b[0], sizeof b[0]) || !*b[0]) break;
+        if (fresh) {
+            if (!read_hidden("The same again: ", b[1], sizeof b[1])) break;
+            if (strcmp(b[0], b[1])) { fprintf(stderr, "These were different.\n"); continue; }
+        }
+        if ((n = password_bytes(out, b[0])) != 0) break;
+        fprintf(stderr, "Too long, at most 255 characters.\n");
+    }
+    memset(b, 0, sizeof b);
+    return n;
+}
+static const struct plugin_os plugin_functions = { plugload, plugunload, 0, plugrandom, secret };
+static void load_codec(int id) { unxpk_load(id); plugin_codec(id); }
 
 static void *mem(void *c, long n) { (void)c; return malloc((size_t)n); }
 static void unmem(void *c, void *p, long n) { (void)c; (void)n; free(p); }
@@ -277,6 +356,7 @@ static const char *errtext(int e)
     case AA_E_PATH: return "path too long or not allowed";
     case AA_E_LIMIT: return "too many entries or segments; choose a larger segment size";
     case AA_E_UNSUPPORTED: return "archive uses features this program does not know";
+    case AA_E_PLUGIN: return plugin_problem();
     }
     return "unknown error";
 }
@@ -298,6 +378,7 @@ static int usage(int rc)
 #ifndef AA_EXTRACT_ONLY
 "  " PROG " create SOURCE TARGET\n"
 #endif
+"  " PROG " plugins\n"
 "\nReading:\n"
 "  --overwrite          replace existing files (default: ask, or skip if no terminal)\n"
 "  --skip               never replace existing files\n"
@@ -305,12 +386,16 @@ static int usage(int rc)
 "  --metadata FILE      write Amiga protection bits, dates and comments to FILE\n"
 "  --windows-names      replace names Windows cannot store (always on under Windows)\n"
 "  --report FILE        also write all messages to FILE\n"
+"\nPlugins:\n"
+"  --plugin-dir FOLDER  where they are, default: plugins next to this program\n"
+"  --password-file FILE the first line is the password; default: ask\n"
 #ifndef AA_EXTRACT_ONLY
 "\nCreating:\n"
 "  --fast               LZ4, fast\n"
 "  --best               LZ4, smaller but slower\n"
 "  --arca               Arca, much smaller than LZ4 (default); also --arca-normal, --arca-best\n"
 "  --store              no compression\n"
+"  --plugin ID          a plugin, see \"" PROG " plugins\"; also --level N, from 1\n"
 "  --segment-size SIZE  bytes, or with k, m; or dd (Amiga 880 KB), 720, 1440 (PC disks);\n"
 "                       default 100m\n"
 "  --block-size KB      16, 32 or 64 (default)\n"
@@ -435,6 +520,32 @@ static int cmd_extract(const char *arg, struct aa_extract_opt *o)
     return r.warnings || r.skipped || r.meta || renames ? RC_WARN : RC_OK;
 }
 
+static void one_plugin(const char *id)
+{
+    const struct aap_plugin *p = plugin_look(id);
+    int i, n = p ? plugin_levels(p) : 0;
+    char b[200];
+    if (!p) { printf("%s  cannot be used: %s\n", id, plugin_problem()); return; }
+    name_text(b, sizeof b, p->name);
+    printf("%s  %s\n", id, b);
+    name_text(b, sizeof b, p->info);
+    printf("      %s\n", b);
+    for (i = 0; i < n; i++) {
+        name_text(b, sizeof b, p->levels[i]);
+        printf("%s%d %s%s", i ? ", " : "      levels: ", i + 1, b, i == p->deflevel ? " (default)" : "");
+    }
+    if (n) printf("\n");
+    if (p->flags & AAP_SECRET) printf("      asks for a password\n");
+    if (p->flags & AAP_CATALOG) printf("      also needed for listing an archive\n");
+}
+static int cmd_plugins(void)
+{
+    const char *d = plugload_where();
+    printf("Plugins in %s:\n", *d ? d : "?");
+    if (!plugin_find(&fs, d, one_plugin)) printf("none\n");
+    return RC_OK;
+}
+
 #ifndef AA_EXTRACT_ONLY
 static struct aa_ignore rules;
 static unsigned long strange;                   /* names the Amiga cannot show */
@@ -550,15 +661,18 @@ static int run(int ac, char **av)
     char *alt = 0, *full[2] = { 0, 0 };
     struct aa_extract_opt x;
     const char *cmd, *metaname = 0, *repname = 0, **pos;
+    char *plugdir = 0;
     int i, n = 0, rc = RC_FAIL, plain = 0;
 #ifndef AA_EXTRACT_ONLY
     struct aa_backup_opt b;
-    const char *config = 0;
+    const char *config = 0, *plugin = 0;
+    long level = 0;
     int e;
     memset(&b, 0, sizeof b);
     b.segsize = 100 * 1024 * 1024; b.blocksize = 65536; b.codec = AF_ARCA;
 #endif
-    aa_codec_loader(unxpk_load);
+    aa_codec_loader(load_codec);
+    plugin_init(&env, &plugin_functions);
     memset(&x, 0, sizeof x);
     hostfs_init(&fs, &hfs);
     hfs.renamed = renamed;
@@ -588,6 +702,12 @@ static int run(int ac, char **av)
         else if (OPT("--windows-names")) hfs.windows_names = 1;
         else if (ARG("--metadata")) metaname = av[++i];
         else if (ARG("--report")) repname = av[++i];
+        else if (ARG("--password-file")) passfile = av[++i];
+        else if (ARG("--plugin-dir")) {
+            free(plugdir);
+            if (!(plugdir = host_absolute(av[++i]))) goto end;
+            plugload_dir(plugdir);
+        }
 #ifndef AA_EXTRACT_ONLY
         else if (OPT("--fast")) { b.codec = AF_LZ4; b.level = 0; }
         else if (OPT("--best")) { b.codec = AF_LZ4; b.level = 1; }
@@ -595,6 +715,12 @@ static int run(int ac, char **av)
         else if (OPT("--arca-normal")) { b.codec = AF_ARCA; b.level = 1; }
         else if (OPT("--arca-best")) { b.codec = AF_ARCA; b.level = 2; }
         else if (OPT("--store")) b.codec = AF_STORE;
+        else if (ARG("--plugin")) plugin = av[++i];
+        else if (ARG("--level")) {
+            char *end;
+            level = strtol(av[++i], &end, 10);
+            if (*end || level < 1) { fprintf(stderr, PROG ": invalid level\n"); goto end; }
+        }
         else if (ARG("--segment-size")) {
             if (!(b.segsize = parse_size(av[++i]))) { fprintf(stderr, PROG ": invalid segment size\n"); goto end; }
         } else if (ARG("--block-size")) {
@@ -610,6 +736,7 @@ static int run(int ac, char **av)
 #endif
         else { fprintf(stderr, PROG ": unknown option %s\n", a); goto end; }
     }
+    if (n == 1 && !strcmp(pos[0], "plugins")) { rc = cmd_plugins(); goto end; }
     if (n < 2) { rc = usage(RC_FAIL); goto end; }
     cmd = pos[0];
     for (i = 1; i < n && i < 3; i++) if (!(pos[i] = full[i - 1] = host_absolute(pos[i]))) goto end;
@@ -650,7 +777,15 @@ static int run(int ac, char **av)
         if (hfs.meta && (ferror(hfs.meta) | fclose(hfs.meta))) { fprintf(stderr, PROG ": metadata file incomplete\n"); rc = RC_FAIL; }
     }
 #ifndef AA_EXTRACT_ONLY
-    else if (!strcmp(cmd, "create") && n == 3) { b.src = pos[1]; b.dst = pos[2]; rc = cmd_create(&b, config); }
+    else if (!strcmp(cmd, "create") && n == 3) {
+        b.src = pos[1]; b.dst = pos[2];
+        if (level && !plugin) { fprintf(stderr, PROG ": --level is only for --plugin\n"); goto end; }
+        if (plugin) {
+            if (!plugin_use(&b, plugin, level)) { fprintf(stderr, PROG ": %s\n", plugin_problem()); goto end; }
+            if (!quiet) fprintf(stderr, "Note: unpacking needs the plugin %s, on an Amiga or a PC.\n", b.codec_param);
+        }
+        rc = cmd_create(&b, config);
+    }
 #endif
     else rc = usage(RC_FAIL);
 end:
@@ -663,6 +798,8 @@ end:
     free(full[0]); free(full[1]);
     if (report && (ferror(report) | fclose(report))) rc = RC_FAIL;
     if (ferror(stdout) | fflush(stdout)) rc = RC_FAIL;
+    plugin_free();
+    free(plugdir);
     hostfs_free(&hfs);
     free(pos);
     return rc;

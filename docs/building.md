@@ -7,6 +7,8 @@ Needs a C99 compiler and `make`; the tests also need Python 3.9 or newer.
 ```sh
 make host        # bin/host/amiarca and bin/host/amiarca-extract
 make host-test   # tests of the command line program with real files
+make plugins     # the example plugins, bin/host/plugins
+make plugin-test # tests them without AmiArca
 ```
 
 Without the Amiga compiler, run `make pc-test`. `make test` also compiles the core for
@@ -29,8 +31,8 @@ mingw32-make pc-test   # all tests that need no Amiga compiler
 Without `make`, from the project folder:
 
 ```sh
-gcc -std=gnu99 -O2 -Iinclude -Isrc/core -o amiarca.exe src/host/*.c src/core/*.c -lshell32
-gcc -std=gnu99 -O2 -DAA_EXTRACT_ONLY -Iinclude -Isrc/core -o amiarca-extract.exe src/host/*.c src/core/*.c -lshell32
+gcc -std=gnu99 -O2 -Iinclude -Isrc/core -Isrc/plugin -o amiarca.exe src/host/*.c src/plugin/*.c src/core/*.c -lshell32
+gcc -std=gnu99 -O2 -DAA_EXTRACT_ONLY -Iinclude -Isrc/core -Isrc/plugin -o amiarca-extract.exe src/host/*.c src/plugin/*.c src/core/*.c -lshell32
 ```
 
 The programs only need DLLs that belong to Windows. MinGW has no sanitizers, so the
@@ -44,6 +46,7 @@ emulator and Kickstart files. XPK and PowerPacker need no developer files.
 
 ```sh
 make amiga       # AmiArca (window) and AmiArcaCLI in bin/amiga/, for 68000 and .020
+make plugins-amiga  # the example plugins, bin/amiga/Plugins
 make core        # archive core for the 68000
 make emu-test    # core tests on an emulated A500 with 1 MB
 make emu-fs      # file system layer on real OFS/FFS volumes, RAM: and a host folder

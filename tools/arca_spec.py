@@ -279,7 +279,7 @@ def unarca(s, cap):
     return bytes(out)
 
 
-def rle1(s, num, c):
+def rle1(s, num, c, password):
     out, i = bytearray(), 0
     while i < len(s):
         k = s[i]
@@ -293,7 +293,7 @@ def rle1(s, num, c):
     return bytes(out), c
 
 
-def xor1(s, num, c, password=b'sesame'):
+def xor1(s, num, c, password):
     """demo plugin with a password, plugins/xor1.c"""
     def step(x):
         x ^= x << 13 & NONE32
@@ -313,11 +313,11 @@ def xor1(s, num, c, password=b'sesame'):
 PLUGINS = {b'RLE1': rle1, b'XOR1': xor1}
 
 
-def unplug(s, n, num, c):
+def unplug(s, n, num, c, password):
     """method 5: -> raw data, CRC32 they must have"""
     if len(s) < 13 or struct.unpack('>I', s[:4])[0] != crc(s[4:]) or s[4:8] not in PLUGINS or s[8:12] != b'\0\1\0\0':
         raise Bad('plugin')
-    r, c = PLUGINS[s[4:8]](s[12:], num, c)
+    r, c = PLUGINS[s[4:8]](s[12:], num, c, password)
     return (unarca(r[1], n) if isinstance(r, tuple) else r), c
 
 
@@ -355,7 +355,7 @@ def blockhead(s, i, bs, ident):
     return kind, m, num, raw, stored, c
 
 
-def read(segs):
+def read(segs, password=b'sesame'):
     """-> (files {path: contents}, folders, problems [text], lost, end)"""
     known, problems, bs, ident = {}, [], None, None
     for s in segs:
@@ -400,7 +400,7 @@ def read(segs):
                 if len(d) != stored:
                     r = None
                 elif m == PLUGIN:
-                    r, c = unplug(d, raw, num, c)
+                    r, c = unplug(d, raw, num, c, password)
                 else:
                     r = unpack(m, d, raw)
                 if r is None or len(r) != raw or crc(r) != c:
