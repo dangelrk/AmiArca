@@ -161,6 +161,13 @@ Boot disk without Workbench (done, `make emu-boot`; Kickstart 3.2 in the emulato
 A500 (as soon as possible), manual with boot disk instructions, compatibility table
 that strictly separates emulator and hardware tests, release packages.
 
+### Plugins (January 2027)
+
+Interface, core, PC programs and both Amiga programs are written. Tested: core and PC programs on
+Windows; `AmiArcaCLI` and the plugins as 68000 and 68020 code in vamos, with a replacement for the packet call
+that vamos lacks, in both directions with the PC. **Not run yet:** `make emu-cli`, `make emu-gui` (the
+window, including the password window), `make emu-make-bootdisk` with plugins, macOS and Linux.
+
 ## 4. Open points and risks
 
 | Point | State |

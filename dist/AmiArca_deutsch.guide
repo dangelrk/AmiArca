@@ -29,6 +29,7 @@ Beschriftungen so, wie sie auf dem Bildschirm stehen.
   @{"   VERIFY, LIST    " link Verify}  Prüfen, Inhalt zeigen
   @{" Dateien auslassen " link Exclude}  Muster und amiarca.cfg
   @{" Komprimierung     " link Pack}  LZ4, Arca, PowerPacker, XPK
+  @{" Plugins           " link Plugins}  Verfahren anderer Autoren
 
   @{" Bootdiskette      " link Boot}  Wiederherstellen ohne Festplatte
   @{" Mehrere Disketten " link Disks}  Disketten und andere Medien
@@ -121,6 +122,7 @@ alles. Zum Entfernen löschst du die Schublade.
     Make-Bootdisk         erstellt eine Bootdiskette
     AmiArca-Boot.adf      fertige Bootdiskette ohne AmigaOS
     Icons                 dieselben Icons für andere Auflösungen
+    Developer             zum Schreiben von @{"Plugins" link Plugins}
 
 Willst du die Fassungen für den 68020 benutzen, benenne sie in
 AmiArca und AmiArcaCLI um. Kopiere AmiArcaCLI nach C:, wenn du es
@@ -174,9 +176,10 @@ Dasselbe in der Shell:
                     wiederhergestellt wird
     Archive         Schublade des Backups
     Pack            Komprimierung
-    XPK             das Modul, wenn unter Pack XPK steht: eintippen
-                    oder mit "..." oder der Taste M aus der Liste der
-                    installierten wählen
+    Name            das XPK-Modul oder das @{"Plugin" link Plugins}, wenn unter Pack
+                    XPK oder Plugin steht: eintippen oder mit "..."
+                    oder der Taste M aus der Liste der installierten
+                    wählen
     Level           LZ4: Fast oder Best; Arca: Fast, Normal, Best;
                     PowerPacker: 0 bis 4;
                     XPK: 10 bis 100, bei Auto entscheidet das Modul
@@ -250,6 +253,7 @@ der Schublade des Programms angehängt.
     AmiArcaCLI RESTORE Archiv Ziel [Pfad ...] [Optionen]
     AmiArcaCLI VERIFY Archiv
     AmiArcaCLI LIST Archiv
+    AmiArcaCLI PLUGINS
 
 "Archiv" ist die Schublade mit den Segmenten oder irgendeine der
 Dateien darin. AmiArcaCLI ohne Argumente zeigt eine Übersicht,
@@ -261,6 +265,8 @@ Für alle Befehle:
     NOASK         nie fragen, keine Systemdialoge
     QUIET         keine Versionszeile, kein Fortschritt
     STATS         benutzten Speicher und Stack anzeigen
+    PASSFILE Datei
+                  Passwort für ein @{"Plugin" link Plugins}: die erste Zeile
 
 Ctrl-C bricht ab.
 
@@ -293,7 +299,8 @@ KEYMAP Datei lädt eine. Die Bootdiskette benutzt das.
 @{b}BACKUP Quelle Ziel@{ub}
 
     PACK          STORE, FAST, BEST, ARCA, PP oder XPK-Modul
-    LEVEL n       für ARCA, PP und XPK-Module
+    PLUGIN id     statt PACK, siehe @{"Plugins" link Plugins}
+    LEVEL n       für ARCA, PP, XPK-Module und Plugins
     SEGSIZE n     Größe der Segmente: Bytes, mit k oder m, oder
                   dd (Amiga-Diskette), 720, 1440 (PC-Disketten).
                   Voreinstellung 100m
@@ -406,7 +413,7 @@ amiarca.cfg selbst wird mitgesichert, außer mit EXCLUDECONFIG.
 @node Pack "Komprimierung"
 @toc Main
 @prev Exclude
-@next Boot
+@next Plugins
 @{b}KOMPRIMIERUNG@{ub}
 
     STORE         keine
@@ -433,9 +440,52 @@ auf einem 68000.
 
 @endnode
 
-@node Boot "Bootdiskette"
+@node Plugins "Plugins"
 @toc Main
 @prev Pack
+@next Boot
+@{b}PLUGINS@{ub}
+
+Ein Plugin ist eine Datei mit einem weiteren Verfahren zum Packen oder
+Verschlüsseln. Jeder kann eines schreiben. Es heißt ID.aap, die ID hat
+vier Buchstaben oder Ziffern. Kopiere es in die Schublade Plugins
+neben AmiArca (lege sie an, wenn sie fehlt) oder nach LIBS:AmiArca.
+
+    AmiArcaCLI PLUGINS
+    AmiArcaCLI BACKUP Work: Backup:Work-1 PLUGIN ABCD LEVEL 2
+
+PLUGINS zeigt die installierten und ihre Stufen. Im Fenster wählst du
+unter Pack den Eintrag Plugin und dann den Namen.
+
+@{b}Ohne das Plugin kann niemand das Archiv auspacken.@{ub} Hebe seine Datei
+neben dem Backup auf, auch die für den PC, und nimm sie mit auf die
+Bootdiskette.
+
+@{b}Ein Plugin darf alles, was ein Programm darf.@{ub} Benutze nur Plugins von
+Leuten, denen du vertraust.
+
+@{u}Passwörter@{uu}
+
+Manche Plugins fragen nach einem Passwort, beim Sichern zweimal. Ohne
+das Passwort sind die Daten verloren, einen Ausweg gibt es nicht. Mit
+PASSFILE liest AmiArcaCLI es aus der ersten Zeile einer Datei.
+
+Wie sicher die Daten sind, hängt allein vom Plugin ab. Die Zahl der
+Dateien und die Größe des Archivs sind immer zu sehen. Während des
+Sicherns stehen die Dateinamen lesbar in backup.tmp im Ziel. Die Datei
+wird danach gelöscht, aber nicht überschrieben.
+
+@{u}Plugins schreiben@{uu}
+
+In der Schublade Developer liegen eine Beschreibung (plugins.md,
+englisch), die Schnittstelle für C und zwei Beispiele. XOR1 zeigt, wie
+Passwörter funktionieren, @{b}schützt aber nichts@{ub}.
+
+@endnode
+
+@node Boot "Bootdiskette"
+@toc Main
+@prev Plugins
 @next Disks
 @{b}BOOTDISKETTE@{ub}
 
@@ -447,7 +497,8 @@ nicht mehr startet. Es gibt zwei Wege dorthin.
 Ein Script für den Installer deines AmigaOS. Starte es mit einem
 Doppelklick. Es formatiert eine Diskette und kopiert darauf beide
 Programme, den Dateiauswähler, die Tastaturbelegung, die du benutzt,
-die Uhr und ein paar Befehle, auf Wunsch auch PowerPacker und XPK.
+die Uhr und ein paar Befehle, auf Wunsch auch PowerPacker, XPK und
+die Plugins von AmiArca.
 Fehlt etwas, fragt es nach der Systemdiskette. Aktiviere deren
 Schreibschutz, bevor du sie einlegst.
 
@@ -516,6 +567,7 @@ gesehen hat. Bis dahin fragt es "Is there a segment 5?".
 Das Kommandozeilenprogramm amiarca kann Archive anzeigen, prüfen,
 auspacken und erstellen. Nicht auspacken kann es Archive mit anderen
 XPK-Modulen als RAKE und NUKE, siehe @{"Komprimierung" link Pack}.
+@{"Plugins" link Plugins} brauchen eine eigene Datei für den PC.
 
     amiarca list Backup
     amiarca verify Backup
@@ -603,6 +655,10 @@ Alles andere wurde gesichert, der Rückgabewert ist 5.
 
 Installiere XPK mit dem Modul, das beim Sichern benutzt wurde.
 
+@{u}"plugin ABCD: not found"@{uu}
+
+Kopiere ABCD.aap in die Schublade Plugins neben AmiArca.
+
 @{u}"The target is the running system"@{uu}
 
 Dateien in Benutzung lassen sich nicht ersetzen. Nimm die
@@ -638,6 +694,7 @@ Nimm FAST und BLOCKSIZE 16, oder die Bootdiskette.
     System unterscheidet ihn nicht.
   - Passt ein Name, aber nicht mehr mit .info dahinter, bekommt nur
     das Icon einen gekürzten Namen.
+  - Plugins sind neu und auf echter Hardware noch nicht getestet.
   - Kommentare haben bis zu 79 Zeichen, wie in AmigaOS.
 
 @endnode
@@ -679,7 +736,7 @@ Deshalb:
 @prev Data
 @{b}LIZENZ@{ub}
 
-Copyright (C) 2026 Ronny Krueger
+Copyright (C) 2026-2027 Ronny Krueger
 
 AmiArca ist freie Software. Du darfst es unter den Bedingungen der GNU
 General Public License weitergeben und verändern, Version 3. Der

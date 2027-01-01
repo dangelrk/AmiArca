@@ -37,6 +37,11 @@ the appendix.
 | E30 | Method of our own, **Arca**, with the levels fast, normal, best | client. Smaller and faster than RAKE and NUKE, no library, unpacks everywhere. Reviewed independently: every assembler instruction simulated, own decoder in Python (`tools/arca_spec.py`) |
 | E31 | **Arca fast is the default** from 68020 on and on a PC; a 68000 keeps LZ4 fast; LZ4 best stays | client. On the A1200 12 points smaller for 14 s more per 5.5 MB; on a 68000 it packs at a third of the speed and needs twice the memory |
 | E32 | Read-protected files and `amiarca.cfg` are **always saved**, unless switched off | client. A backup should be complete without knowing an option |
+| E33 | **Plugins** as method 5, on the Amiga and on a PC; one kind for everything, whatever it does with the data | client. XPK modules already worked, but only on the Amiga, and XPK stores blocks raw that do not get smaller |
+| E34 | On the Amiga a file for `LoadSeg()`, no library | much less to write, no version and open count needed; the same C source as on a PC |
+| E35 | A plugin says what it needs (never store raw, catalog too, password); then a **critical feature bit** is set | otherwise an encrypting plugin would leave readable blocks and file names. AmiArca 0.1 rejects such archives. Archives without plugins are unchanged to the byte |
+| E36 | Plugins are never loaded from the folder of the archive; passwords never as an argument | an archive must not start programs; arguments are visible to others |
+| E37 | Interface and examples under the MIT licence, additional permission of the GPL for plugins | everybody may choose the licence of a plugin; text in [plugins.md](plugins.md) |
 
 ## Appendix: compression measurements
 

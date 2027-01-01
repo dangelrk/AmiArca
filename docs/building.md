@@ -59,6 +59,7 @@ make emu-make-bootdisk SYSTEM=folder   # runs the Installer script Make-Bootdisk
 make package SYSTEM=folder   # files for Aminet in build/release-..., nothing is uploaded
 python3 tools/mkicon.py --sheet build/icons.png   # all icons in all three versions, to look at
 make emu-hello   # check of compiler and emulator
+make -C plugins amigatest   # tester for plugins as Amiga programs, build/plugins/amitest-...
 ```
 
 Other file systems are not part of the repository. `test_amifs` also tests them if

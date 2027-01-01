@@ -18,6 +18,7 @@ Arca, PowerPacker, XPK RAKE and XPK NUKE, but not other XPK modules.
 - segments of any size, for floppy disks, FAT media or CD
 - two methods built in: LZ4 (fast) and Arca (much smaller); PowerPacker
   and XPK if installed
+- plugins: add your own compression or encryption; examples in C included
 - damaged archives: everything that is still readable is restored, the rest
   is listed by name
 - never cuts long file names silently
