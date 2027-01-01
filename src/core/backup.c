@@ -20,7 +20,7 @@ struct job {
     aa_u32 bs, used;            /* used: bytes used in the raw block */
     aa_u8 *rawmem, *pkmem, *raw;        /* raw = rawmem + AF_BLKHEAD */
     void *work;
-    long rawsize, worksize;
+    long rawsize, pksize, worksize;
     aa_u32 nblk, ndata;
     void *cat;                  /* temporary catalog file */
     int catmade;
@@ -54,23 +54,31 @@ static int poll(struct job *j)
 static int flush(struct job *j, int type)
 {
     aa_u8 *b = j->rawmem;
-    aa_u32 n = j->used, stored = n, method = AF_STORE;
-    int e;
+    aa_u32 n = j->used, stored = n, method = AF_STORE, crc;
+    int e, always;
     const struct aa_codec *c = j->codec;
     /* the catalog stays readable everywhere, so every system can list the files */
-    if (c && c->external && type == AF_BLK_CATALOG) c = aa_codec_find(AF_LZ4);
+    if (c && c->external && type == AF_BLK_CATALOG && !(c->ext && c->ext->catalog)) c = aa_codec_find(AF_LZ4);
+    always = c && c->ext && c->ext->always;
     if (!n) return AA_OK;
+    crc = aa_crc32(0, j->raw, (long)n);
     if (c && type == AF_BLK_DATA) {
         j->prog.slow = 1;
         e = poll(j);
         j->prog.slow = 0;
         if (e) return e;
     }
-    if (c && type != AF_BLK_END && n > 8) {
-        aa_u32 pre = c->external ? 4 : 0;
-        long k = c->pack(j->raw, (long)n, j->pkmem + AF_BLKHEAD + pre, (long)(n - 1 - pre),
+    if (c && type != AF_BLK_END && (n > 8 || always)) {
+        aa_u32 pre = c->external ? 4 : 0, pcrc = crc;
+        long k;
+        if (c->ext) c->ext->block(j->nblk, &pcrc);
+        k = c->pack(j->raw, (long)n, j->pkmem + AF_BLKHEAD + pre,
+                    always ? (long)n + c->ext->expand : (long)(n - 1 - pre),
                                 j->work, c == j->codec ? j->o->level : 0, j->o->codec_param);
+        /* raw data in such an archive could be the very thing nobody may see */
+        if (k <= 0 && always) return AA_E_PLUGIN;
         if (k > 0) {
+            crc = pcrc;
             b = j->pkmem;
             if (pre) put32(b + AF_BLKHEAD, aa_crc32(0, b + AF_BLKHEAD + pre, k));
             stored = (aa_u32)k + pre;
@@ -84,7 +92,7 @@ static int flush(struct job *j, int type)
     put32(b + 12, n);
     put32(b + 16, stored);
     put32(b + 20, (aa_u32)j->w.id);
-    put32(b + 24, aa_crc32(0, j->raw, (long)n));
+    put32(b + 24, crc);
     put32(b + 28, aa_crc32(0, b, 28));
     j->nblk++;
     j->used = 0;
@@ -478,7 +486,8 @@ int aa_backup(struct aa_fs *fs, struct aa_env *env, const struct aa_backup_opt *
     j->rawsize = (long)j->bs + AF_BLKHEAD;
     j->rawmem = env->alloc(env->ctx, j->rawsize);
     if (j->codec) {
-        j->pkmem = env->alloc(env->ctx, j->rawsize);
+        j->pksize = j->rawsize + (j->codec->ext ? AF_PLUGEXTRA : 0);
+        j->pkmem = env->alloc(env->ctx, j->pksize);
         j->worksize = j->codec->pack_work((long)j->bs, o->level);
         if (j->codec->external && j->worksize < aa_codec_find(AF_LZ4)->pack_work((long)j->bs, 0))
             j->worksize = aa_codec_find(AF_LZ4)->pack_work((long)j->bs, 0);
@@ -490,7 +499,8 @@ int aa_backup(struct aa_fs *fs, struct aa_env *env, const struct aa_backup_opt *
         while (!id) id = env->random(env->ctx);
         j->w.fs = fs; j->w.dst = o->dst; j->w.name83 = o->name83;
         j->w.segsize = o->segsize; j->w.blocksize = j->bs;
-        j->w.methods = 1u | (o->codec ? 1u << o->codec : 0) | (j->codec && j->codec->external ? 1u << AF_LZ4 : 0);
+        j->w.methods = 1u | (o->codec ? 1u << o->codec : 0) | (j->codec && j->codec->external && !(j->codec->ext && j->codec->ext->catalog) ? 1u << AF_LZ4 : 0);
+        if (j->codec && j->codec->ext && (j->codec->ext->always || j->codec->ext->catalog)) j->w.features = AF_FEAT_PLUGIN;
         if (j->codec && o->codec_param && *o->codec_param) {
             aa_u8 d[4] = { ' ', ' ', ' ', ' ' };
             int i;
@@ -521,7 +531,7 @@ int aa_backup(struct aa_fs *fs, struct aa_env *env, const struct aa_backup_opt *
     res->segments = j->w.n; res->packed = j->w.pos; res->id = id;
     res->has_end = e == AA_OK;
     if (j->work) env->free(env->ctx, j->work, j->worksize);
-    if (j->pkmem) env->free(env->ctx, j->pkmem, j->rawsize);
+    if (j->pkmem) env->free(env->ctx, j->pkmem, j->pksize);
     if (j->rawmem) env->free(env->ctx, j->rawmem, j->rawsize);
     env->free(env->ctx, j, sizeof *j);
     if (!e && !o->no_verify) {

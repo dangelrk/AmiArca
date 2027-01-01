@@ -28,7 +28,10 @@
 #define AF_ARCA           2             /* our own, src/core/arca.c */
 #define AF_XPK            3             /* Amiga only, xpkmaster.library */
 #define AF_POWERPACKER    4             /* PP20 data, powerpacker.library */
+#define AF_PLUGIN         5             /* plugin, include/amiarca_plugin.h */
 #define AF_METHODS        32
+#define AF_PLUGEXTRA      256           /* a block of method 5 may be this much longer than raw */
+#define AF_FEAT_PLUGIN    1u            /* critical: blocks longer than raw, or the catalog needs the plugin */
 
 /* records */
 #define AF_RECMARK        0xAA

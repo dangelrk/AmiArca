@@ -70,7 +70,7 @@ static int look(struct reader *r, const char *path, aa_u64 size, aa_u32 want, in
     bad = r->fs->read(r->fs->ctx, f, h, AF_SEGHEAD) != AF_SEGHEAD || !head_valid(h);
     if (!bad) {
         if (get16(h + 8) != AF_VERSION || get16(h + 10) != AF_SEGHEAD) { *why = AA_E_VERSION; goto out; }
-        if (get32(h + 12)) { *why = AA_E_UNSUPPORTED; goto out; }
+        if (get32(h + 12) & ~AF_FEAT_PLUGIN) { *why = AA_E_UNSUPPORTED; goto out; }
         id = get64(h + 20);
         bs = get32(h + 44);
         s.no = get32(h + 28); s.pos = get64(h + 32); s.first = get32(h + 40);
@@ -120,7 +120,7 @@ static int probe(struct reader *r, const struct seg *s, aa_u8 *b, long cap)
     int res = -1;
     if (r->fs->open(r->fs->ctx, s->path, 0, &f)) return -1;
     /* the first block starts within the length of one block */
-    if (end > at + 65536 + 2 * AF_BLKHEAD) end = at + 65536 + 2 * AF_BLKHEAD;
+    if (end > at + 65536 + AF_PLUGEXTRA + 2 * AF_BLKHEAD) end = at + 65536 + AF_PLUGEXTRA + 2 * AF_BLKHEAD;
     while (res < 0 && at + AF_BLKHEAD <= end) {
         long n, i;
         if (r->fs->seek(r->fs->ctx, f, at)) break;
@@ -408,7 +408,7 @@ static int head_ok(struct reader *r, const aa_u8 *h, struct head *b)
     b->num = get32(h + 8); b->raw = get32(h + 12); b->stored = get32(h + 16);
     b->crc = get32(h + 24);
     return !get16(h + 6) && get32(h + 20) == (aa_u32)r->id && b->raw >= 1 && b->raw <= r->blocksize &&
-           b->stored >= 1 && b->stored <= b->raw && (b->method != AF_STORE || b->stored == b->raw);
+           b->stored >= 1 && b->stored <= b->raw + (b->method == AF_PLUGIN ? AF_PLUGEXTRA : 0) && (b->method != AF_STORE || b->stored == b->raw);
 }
 
 /* first block of a segment behind pos; 0 = none left */
@@ -504,6 +504,7 @@ int rd_block(struct reader *r)
                 if (n < 5 || get32(src) != aa_crc32(0, src + 4, n - 4)) n = -1;
                 else { src += 4; n -= 4; }
             }
+            if (c && c->ext) c->ext->block(b.num, &b.crc);
             if (c && n > 0) n = c->unpack(src, n, r->raw, (long)b.raw, r->work);
             if (!c || n == AA_UNPACK_OTHER) {
                 r->damage = 1;
@@ -577,7 +578,7 @@ int rd_open(struct reader *r, struct aa_fs *fs, struct aa_env *env, const char *
     }
     r->rawsize = (long)r->blocksize + slack;
     r->raw = env->alloc(env->ctx, r->rawsize);
-    r->pk = env->alloc(env->ctx, (long)r->blocksize);
+    r->pk = env->alloc(env->ctx, (long)r->blocksize + AF_PLUGEXTRA);
     if (r->worksize) r->work = env->alloc(env->ctx, r->worksize);
     res->id = r->id;
     res->segments = r->nseg;
@@ -589,7 +590,7 @@ void rd_close(struct reader *r)
     aa_u32 k;
     seg_leave(r);
     if (r->work) r->env->free(r->env->ctx, r->work, r->worksize);
-    if (r->pk) r->env->free(r->env->ctx, r->pk, (long)r->blocksize);
+    if (r->pk) r->env->free(r->env->ctx, r->pk, (long)r->blocksize + AF_PLUGEXTRA);
     if (r->raw) r->env->free(r->env->ctx, r->raw, r->rawsize);
     for (k = 0; k < r->nseg; k++) r->env->free(r->env->ctx, r->segs[k].path, r->segs[k].pathsize);
     if (r->segs) r->env->free(r->env->ctx, r->segs, (long)(r->capseg * sizeof *r->segs));

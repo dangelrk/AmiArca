@@ -269,8 +269,8 @@ static long no_pack_work(long bs, int level) { (void)bs; (void)level; return 0; 
 static long no_pack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *work, int level, const char *param)
 { (void)s; (void)n; (void)d; (void)cap; (void)work; (void)level; (void)param; return 0; }
 static const char *const pp_levels[] = { "fast", "mediocre", "good", "very good", "best", 0 };
-static const struct aa_codec xpk = { AF_XPK, 1, "xpk", 0, 0, no_pack_work, no_work, no_pack, xpk_unpack };
-static const struct aa_codec pp = { AF_POWERPACKER, 1, "powerpacker", pp_levels, 0, no_pack_work, no_work, no_pack, pp_unpack };
+static const struct aa_codec xpk = { AF_XPK, 1, "xpk", 0, 0, no_pack_work, no_work, no_pack, xpk_unpack, 0 };
+static const struct aa_codec pp = { AF_POWERPACKER, 1, "powerpacker", pp_levels, 0, no_pack_work, no_work, no_pack, pp_unpack, 0 };
 
 void unxpk_load(int id)
 {

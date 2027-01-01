@@ -19,7 +19,7 @@ import sys
 import zlib
 
 NONE32 = 0xFFFFFFFF
-STORE, LZ4, ARCA = 0, 1, 2
+STORE, LZ4, ARCA, PLUGIN = 0, 1, 2, 5
 crc = zlib.crc32
 
 
@@ -279,6 +279,48 @@ def unarca(s, cap):
     return bytes(out)
 
 
+def rle1(s, num, c):
+    out, i = bytearray(), 0
+    while i < len(s):
+        k = s[i]
+        i += 1
+        if k < 128:
+            out += s[i:i + k + 1]
+            i += k + 1
+        else:
+            out += s[i:i + 1] * (k - 125)
+            i += 1
+    return bytes(out), c
+
+
+def xor1(s, num, c, password=b'sesame'):
+    """demo plugin with a password, plugins/xor1.c"""
+    def step(x):
+        x ^= x << 13 & NONE32
+        x ^= x >> 17
+        return x ^ x << 5 & NONE32
+    key = 0x12345678
+    for p in password:
+        key = step(key ^ p) + 1 & NONE32
+    x = (step(key ^ int.from_bytes(s[:4], 'big') or 1) ^ num) or 1
+    d = bytearray()
+    for b in s[4:]:
+        x = step(x)
+        d.append(b ^ x >> 11 & 255)
+    return (bytes(d[8:]) if not d[0] else ('arca', bytes(d[8:]))), int.from_bytes(d[4:8], 'big')
+
+
+PLUGINS = {b'RLE1': rle1, b'XOR1': xor1}
+
+
+def unplug(s, n, num, c):
+    """method 5: -> raw data, CRC32 they must have"""
+    if len(s) < 13 or struct.unpack('>I', s[:4])[0] != crc(s[4:]) or s[4:8] not in PLUGINS or s[8:12] != b'\0\1\0\0':
+        raise Bad('plugin')
+    r, c = PLUGINS[s[4:8]](s[12:], num, c)
+    return (unarca(r[1], n) if isinstance(r, tuple) else r), c
+
+
 def unpack(m, s, n):
     try:
         if m == STORE:
@@ -308,7 +350,7 @@ def blockhead(s, i, bs, ident):
     if len(h) < 32 or h[:4] != b'AAbk' or crc(h[:28]) != struct.unpack('>I', h[28:])[0]:
         return None
     kind, m, flags, num, raw, stored, aid, c = struct.unpack('>BBHIIIII', h[4:28])
-    if aid != ident & NONE32 or flags or not 1 <= stored <= raw <= bs or (m == STORE and stored != raw):
+    if aid != ident & NONE32 or flags or not 1 <= raw <= bs or not 1 <= stored <= raw + 256 * (m == PLUGIN) or (m == STORE and stored != raw):
         return None
     return kind, m, num, raw, stored, c
 
@@ -321,9 +363,9 @@ def read(segs):
             problems.append('segment header damaged')
             continue
         ver, hl, crit, _, aid, n, pos, first, b, _, methods, _ = struct.unpack('>HHIIQIQIIIII', s[8:60])
-        if ver != 1 or hl != 64 or crit or b not in (16384, 32768, 65536):
+        if ver != 1 or hl != 64 or crit & ~1 or b not in (16384, 32768, 65536):
             raise Bad('unknown version')
-        if methods & ~(1 << STORE | 1 << LZ4 | 1 << ARCA):
+        if methods & ~(1 << STORE | 1 << LZ4 | 1 << ARCA | 1 << PLUGIN):
             problems.append('archive uses unknown methods')
         ident = ident or aid
         if aid != ident or n in known:
@@ -355,8 +397,13 @@ def read(segs):
             d = bytes(s[i + 32:i + 32 + stored])
             i += 32 + stored
             try:
-                r = unpack(m, d, raw) if len(d) == stored else None
-                if r is None or crc(r) != c:
+                if len(d) != stored:
+                    r = None
+                elif m == PLUGIN:
+                    r, c = unplug(d, raw, num, c)
+                else:
+                    r = unpack(m, d, raw)
+                if r is None or len(r) != raw or crc(r) != c:
                     raise Bad('CRC')
             except Bad as e:
                 problems.append('block %d damaged (%s)' % (num, e))

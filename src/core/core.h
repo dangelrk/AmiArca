@@ -22,7 +22,7 @@ struct segw {
     struct aa_fs *fs;
     const char *dst;
     int name83;
-    aa_u32 segsize, blocksize, methods, detail;
+    aa_u32 segsize, blocksize, methods, detail, features;
     aa_u64 id, pos;             /* pos: length of the block stream so far */
     aa_u32 n;                   /* number of the last segment */
     aa_u32 used, crc;

@@ -10,9 +10,9 @@ export VBCC FSUAE KICK_68000 KICK_A1200 ZLIB LZ4
 VC       = PATH="$(VBCC)/bin:$$PATH" vc +aos68k -c99 -O2 -I$(NDK_INC)
 
 DATE    := $(shell date +%d.%m.%Y)
-INC      = -Iinclude -Isrc/core
+INC      = -Iinclude -Isrc/core -Isrc/plugin
 CORE     = $(wildcard src/core/*.c)
-HDR      = $(wildcard include/*.h src/core/*.h tests/*.h)
+HDR      = $(wildcard include/*.h src/core/*.h src/plugin/*.h tests/*.h)
 CORE_O   = $(CORE:src/core/%.c=build/m68k/%.o) build/m68k/aa_68k.o build/m68k/arca_68k.o
 HOSTFLAGS = -std=c99 -g -O1 -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations $(INC) -Itests
 # Windows: Git Bash with MinGW-w64, which has no sanitizers
@@ -28,10 +28,11 @@ HOSTCC  ?= cc
 SAN     ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
 endif
 
-.PHONY: help amiga host host-test core test pc-test xtest emu-test emu-fs emu-cli emu-gui emu-console emu-boot emu-make-bootdisk bootdisk package hello emu-hello proto spec-test clean
+.PHONY: help amiga host host-test core test pc-test xtest emu-test emu-fs emu-cli emu-gui emu-console emu-boot emu-make-bootdisk bootdisk package hello emu-hello proto spec-test plugins plugins-amiga plugin-test clean
 help:
 	@echo "make host       amiarca and amiarca-extract for this computer (bin/host/)"
 	@echo "make amiga      AmiArca and AmiArcaCLI for the Amiga, 68000 and 68020 (bin/amiga/)"
+	@echo "make plugins    example plugins for this computer; plugins-amiga for the Amiga"
 	@echo "make core       compile the archive core for the 68000"
 	@echo "make test       compile the core for the 68000, then run all host tests"
 	@echo "make pc-test    the host tests only, without the Amiga compiler"
@@ -62,12 +63,20 @@ build/test_unxpk$(EXE): tests/test_unxpk.c src/host/unxpk.c src/host/unxpk.h $(C
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOSTFLAGS) $(SAN) -o $@ tests/test_unxpk.c $(CORE)
 
+# the example plugins are linked into this test, each under a name of its own
+build/test_plugin$(EXE): tests/test_plugin.c tests/test_core.c src/plugin/plugin.c plugins/rle1.c plugins/xor1.c $(CORE) $(HDR)
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOSTFLAGS) $(SAN) -Daap_plugin=rle_plugin -Daap_get=rle_get -c -o build/t_rle1.o plugins/rle1.c
+	$(HOSTCC) $(HOSTFLAGS) $(SAN) -Daap_plugin=xor_plugin -Daap_get=xor_get -c -o build/t_xor1.o plugins/xor1.c
+	$(HOSTCC) $(HOSTFLAGS) $(SAN) -o $@ tests/test_plugin.c src/plugin/plugin.c build/t_rle1.o build/t_xor1.o $(CORE)
+
 test: core pc-test
 
 # everything that needs no Amiga compiler
-pc-test: build/test_core$(EXE) build/test_faults$(EXE) build/test_unxpk$(EXE) spec-test xtest host-test
+pc-test: build/test_core$(EXE) build/test_faults$(EXE) build/test_unxpk$(EXE) build/test_plugin$(EXE) spec-test xtest host-test plugin-test
 	build/test_core$(EXE)
 	build/test_faults$(EXE)
+	build/test_plugin$(EXE)
 	build/test_unxpk$(EXE) tests/data/rake.arca tests/data/nuke.arca tests/data/pp.arca
 
 # programs for macOS, Linux and Windows
@@ -91,10 +100,13 @@ ifeq ($(OS),Windows_NT)
 endif
 
 # Exchange with the independent Python reader in both directions
-xtest: build/test_core$(EXE)
+xtest: build/test_core$(EXE) build/test_plugin$(EXE)
 	rm -rf build/x && mkdir -p build/x/py
 	for m in 0 1 2; do for s in 1024 40000 1000000; do \
 	  mkdir -p build/x/$$m-$$s && build/test_core$(EXE) dump build/x/$$m-$$s $$m $$s && \
+	  $(PYTHON) tools/arca_spec.py check build/x/$$m-$$s || exit 1; done; done
+	for m in RLE1 XOR1; do for s in 1024 40000 1000000; do \
+	  mkdir -p build/x/$$m-$$s && build/test_plugin$(EXE) dump build/x/$$m-$$s $$m $$s && \
 	  $(PYTHON) tools/arca_spec.py check build/x/$$m-$$s || exit 1; done; done
 	$(PYTHON) tools/arca_spec.py export build/x/py
 	for l in build/x/py/list*.txt; do build/test_core$(EXE) load $$l || exit 1; done
@@ -177,5 +189,13 @@ proto:
 spec-test:
 	$(PYTHON) tools/arca_spec.py selftest
 
+# the examples in plugins/, and the tester for plugins
+plugins:
+	$(MAKE) -C plugins host HOSTCC="$(HOSTCC)"
+plugins-amiga:
+	$(MAKE) -C plugins amiga VC='$(VC)'
+plugin-test:
+	$(MAKE) -C plugins test HOSTCC="$(HOSTCC)" SAN="$(SAN)"
+
 clean:
-	rm -rf bin obj lib build/emu build/proto build/m68k build/x build/test_core$(EXE) build/test_faults$(EXE) build/host build/hosttest build/wincontest
+	rm -rf bin obj lib build/emu build/proto build/m68k build/x build/test_core$(EXE) build/test_faults$(EXE) build/test_plugin$(EXE) build/plugins build/host build/hosttest build/wincontest

@@ -54,6 +54,7 @@ static int seg_open(struct segw *w)
     memcpy(h, "AmiArca\x1a", 8);
     put16(h + 8, AF_VERSION);
     put16(h + 10, AF_SEGHEAD);
+    put32(h + 12, w->features);
     put64(h + 20, w->id);
     put32(h + 28, w->n);
     put64(h + 32, w->pos);
