@@ -19,6 +19,7 @@
 #include <proto/asl.h>
 #include <string.h>
 #include "job.h"
+#include "plugload.h"
 #include "version.h"
 
 /* The vbcc startup code switches to a stack of this size before main() */
@@ -35,8 +36,8 @@ enum { G_FILES = 1, G_FILES_ASL, G_ARCHIVE, G_ARCHIVE_ASL, G_PACK, G_MODULE, G_L
        G_EXCLUDE, G_EXISTING, G_CHECK, G_BACKUP, G_RESTORE, G_VERIFY, G_LIST, G_STOP, G_LOG, G_MODULE_LIST, G_COUNT };
 enum { M_ABOUT = 1, M_SAVE, M_QUIT, M_DAMAGED, M_FORCEREAD, M_SHORT, M_CONFIG, M_LOG };
 
-enum { P_LZ4, P_ARCA, P_STORE, P_PP, P_XPK, P_COUNT };
-static STRPTR packs[] = { (STRPTR)"LZ4", (STRPTR)"Arca", (STRPTR)"Store", (STRPTR)"PowerPacker", (STRPTR)"XPK", 0 };
+enum { P_LZ4, P_ARCA, P_STORE, P_PP, P_XPK, P_PLUGIN, P_COUNT };
+static STRPTR packs[] = { (STRPTR)"LZ4", (STRPTR)"Arca", (STRPTR)"Store", (STRPTR)"PowerPacker", (STRPTR)"XPK", (STRPTR)"Plugin", 0 };
 static STRPTR sizes[] = { (STRPTR)"100 MB", (STRPTR)"10 MB", (STRPTR)"650 MB (CD)", (STRPTR)"880 KB disk",
                           (STRPTR)"1440 KB disk", (STRPTR)"720 KB disk", 0 };
 static const char *const sizearg[] = { "100m", "10m", "650m", "dd", "1440", "720" };
@@ -46,8 +47,13 @@ static STRPTR arcalevels[] = { (STRPTR)"Fast", (STRPTR)"Normal", (STRPTR)"Best",
 static STRPTR pplevels[] = { (STRPTR)"0", (STRPTR)"1", (STRPTR)"2", (STRPTR)"3", (STRPTR)"4", 0 };
 static STRPTR xpklevels[] = { (STRPTR)"Auto", (STRPTR)"10", (STRPTR)"20", (STRPTR)"30", (STRPTR)"40", (STRPTR)"50",
                               (STRPTR)"60", (STRPTR)"70", (STRPTR)"80", (STRPTR)"90", (STRPTR)"100", 0 };
-static STRPTR *const levels[P_COUNT] = { lz4levels, arcalevels, nolevel, pplevels, xpklevels };
-static int levelsel[P_COUNT] = { 0, 0, 0, 2, 0 };     /* each method keeps its own */
+#define PLUGLEVELS 20
+static char plugtext[PLUGLEVELS][16], plugknown[8];   /* plugin the texts belong to, "" = none */
+static STRPTR pluglevels[PLUGLEVELS + 1] = { (STRPTR)"-", 0 };
+static int plugcount;                                 /* its levels, 0 = it has none */
+static STRPTR *const levels[P_COUNT] = { lz4levels, arcalevels, nolevel, pplevels, xpklevels, pluglevels };
+static int levelsel[P_COUNT] = { 0, 0, 0, 2, 0, 0 };  /* each method keeps its own */
+static char names[2][8];                              /* in the gadget "Name": XPK module, plugin */
 static STRPTR exists[] = { (STRPTR)"Ask", (STRPTR)"Replace", (STRPTR)"Keep", 0 };
 static const int existarg[] = { AA_OVER_ASK, AA_OVER_REPLACE, AA_OVER_SKIP };
 
@@ -315,7 +321,52 @@ static void g_progress(const struct aa_progress *p, const struct job_stat *k)
         status_at(b, B_SIZE);
     }
 }
-static const struct ui window_ui = { g_text, g_progress, g_stopped, 1, 1, g_replace, g_segment, g_names, g_confirm };
+/* ---- password: Intuition has no gadget that hides what is typed --------------------- */
+static void stars(struct Window *w, const char *q, int n)
+{
+    struct RastPort *rp = w->RPort;
+    int cw = font->tf_XSize, x = w->BorderLeft + cw, y = w->BorderTop + 4, max = (w->Width - w->BorderLeft - w->BorderRight) / cw - 3;
+    char b[80];
+    SetFont(rp, font);
+    SetAPen(rp, dri->dri_Pens[TEXTPEN]); SetBPen(rp, dri->dri_Pens[BACKGROUNDPEN]); SetDrMd(rp, JAM2);
+    Move(rp, x, y + font->tf_Baseline); Text(rp, (STRPTR)q, (long)strlen(q));
+    if (n > max - 1) n = max - 1;
+    memset(b, '*', (size_t)n); b[n++] = '_'; memset(b + n, ' ', (size_t)(max - n));
+    Move(rp, x, y + font->tf_YSize + 4 + font->tf_Baseline); Text(rp, (STRPTR)b, max);
+    Move(rp, x, y + 2 * (font->tf_YSize + 4) + font->tf_Baseline); Text(rp, (STRPTR)"Return: ok   Esc: none", 22);
+}
+static int g_secret(const char *q, char *b)
+{
+    int cw = font->tf_XSize, ch = font->tf_YSize, n = 0, done = 0;
+    int ww = 44 * cw + scr->WBorLeft + scr->WBorRight, wh = scr->WBorTop + scr->Font->ta_YSize + 1 + 3 * (ch + 4) + 4 + scr->WBorBottom;
+    struct Window *w;
+    struct IntuiMessage *m;
+    show();
+    w = OpenWindowTags(0, WA_Left, (ULONG)((scr->Width - ww) / 2), WA_Top, (ULONG)((scr->Height - wh) / 2), WA_Width, (ULONG)ww, WA_Height, (ULONG)wh,
+        WA_Title, (ULONG)"Password", WA_PubScreen, (ULONG)scr, WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_VANILLAKEY,
+        WA_Flags, WFLG_CLOSEGADGET | WFLG_DRAGBAR | WFLG_DEPTHGADGET | WFLG_ACTIVATE | WFLG_SMART_REFRESH | WFLG_NOCAREREFRESH, TAG_END);
+    if (!w) { DisplayBeep(scr); return 0; }
+    stars(w, q, 0);
+    while (!done) {
+        if (Wait(1UL << w->UserPort->mp_SigBit | SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) { stop = 1; done = -1; }
+        while ((m = (struct IntuiMessage *)GetMsg(w->UserPort)) != 0) {
+            ULONG c = m->Class;
+            UWORD code = m->Code;
+            ReplyMsg((struct Message *)m);
+            if (done) continue;
+            if (c == IDCMP_CLOSEWINDOW || code == 27) done = -1;
+            else if (code == 13) done = 1;
+            else if (code == 8 || code == 127) { if (n) n--; }
+            else if (code >= 32 && n < 255) b[n++] = (char)code;
+            stars(w, q, n);
+        }
+    }
+    CloseWindow(w);
+    if (done < 0) n = 0;
+    b[n] = 0;
+    return n;
+}
+static const struct ui window_ui = { g_text, g_progress, g_stopped, 1, 1, g_replace, g_segment, g_names, g_confirm, g_secret };
 
 static void enable(void)
 {
@@ -324,13 +375,41 @@ static void enable(void)
         int off = busy;
         if (i == G_LOG) continue;
         if (i == G_STOP) off = !busy;
-        if ((i == G_MODULE || i == G_MODULE_LIST) && packsel != P_XPK) off = 1;
-        if (i == G_LEVEL && packsel == P_STORE) off = 1;
+        if ((i == G_MODULE || i == G_MODULE_LIST) && packsel != P_XPK && packsel != P_PLUGIN) off = 1;
+        if (i == G_LEVEL && (packsel == P_STORE || (packsel == P_PLUGIN && !plugcount))) off = 1;
         if (((gad[i]->Flags & GFLG_DISABLED) != 0) != off) GT_SetGadgetAttrs(gad[i], win, 0, GA_Disabled, (ULONG)off, TAG_END);
     }
 }
+static void set_name(const char *s) { GT_SetGadgetAttrs(gad[G_MODULE], win, 0, GTST_String, (ULONG)s, TAG_END); }
+
+/* the plugin in the gadget may be another one now: its levels. 0 = cannot be used */
+static int plugin_changed(void)
+{
+    const char *s = field(G_MODULE);
+    int i, n, preset = 0;
+    if (*plugknown && job_same(s, plugknown)) return 1;
+    /* the gadget must not look at texts that change */
+    GT_SetGadgetAttrs(gad[G_LEVEL], win, 0, GTCY_Labels, (ULONG)nolevel, GTCY_Active, 0, TAG_END);
+    n = *s ? job_levels(s, plugtext, PLUGLEVELS, &preset) : -1;
+    *plugknown = 0;
+    if (n >= 0 && plugin_id(plugknown, s) && strcmp(s, plugknown)) set_name(plugknown);     /* rle1 -> RLE1 */
+    plugcount = n < 0 ? 0 : n;
+    for (i = 0; i < plugcount; i++) pluglevels[i] = (STRPTR)plugtext[i];
+    if (!i) pluglevels[i++] = (STRPTR)"-";
+    pluglevels[i] = 0;
+    levelsel[P_PLUGIN] = preset;
+    return n >= 0;
+}
 static void pack_changed(void)
 {
+    static int was;                     /* 1 XPK, 2 plugin: whose name is in the gadget */
+    int is = packsel == P_XPK ? 1 : packsel == P_PLUGIN ? 2 : 0;
+    if (is && is != was) {
+        if (was) strcpy(names[was - 1], field(G_MODULE));
+        set_name(names[is - 1]);
+        was = is;
+    }
+    if (packsel == P_PLUGIN) plugin_changed();
     GT_SetGadgetAttrs(gad[G_LEVEL], win, 0, GTCY_Labels, (ULONG)levels[packsel],
         GTCY_Active, (ULONG)levelsel[packsel], TAG_END);
     enable();
@@ -378,6 +457,14 @@ static int backup(void)
     o.no_config = !option(M_CONFIG); o.name83 = option(M_SHORT);
     o.no_verify = !(gad[G_CHECK]->Flags & GFLG_SELECTED);
     afs->forceread = option(M_FORCEREAD);
+    if (packsel == P_PLUGIN) {          /* the name may have been typed without Return */
+        if (!*field(G_MODULE)) return complain("please choose a plugin");
+        if (!plugin_changed()) { pack_changed(); return complain(job_why); }
+        pack_changed();
+        level = levelsel[P_PLUGIN] + 1;
+        if (job_plugin(&o, field(G_MODULE), plugcount ? &level : 0)) return RC_FAIL;
+        return job_backup(field(G_FILES), field(G_ARCHIVE), &o, patterns(), 0);
+    }
     if (packsel == P_XPK && strlen(pack) != 4) return complain("please choose an XPK module");
     if (job_pack(&o, pack, packsel == P_PP || packsel == P_ARCA || (packsel == P_XPK && level) ? &level : 0, module)) return RC_FAIL;
     return job_backup(field(G_FILES), field(G_ARCHIVE), &o, patterns(), 0);
@@ -499,7 +586,7 @@ static void save(void)
     status(bad ? "The file is incomplete." : "Messages saved.");
 }
 
-/* ---- list of the XPK modules -------------------------------------------------- */
+/* ---- list of the XPK modules or plugins --------------------------------------- */
 static int add_module(struct List *l, const char *name)     /* sorted, each one once */
 {
     struct Node *n, *at = 0;
@@ -510,8 +597,8 @@ static int add_module(struct List *l, const char *name)     /* sorted, each one 
         if (k > 0) break;
         at = n;
     }
-    if (!(x = AllocMem((long)sizeof *x + 4, MEMF_ANY | MEMF_CLEAR))) return 0;
-    x->size = sizeof *x + 4; strcpy(x->s, name); x->n.ln_Name = x->s;
+    if (!(x = AllocMem((long)(sizeof *x + strlen(name)), MEMF_ANY | MEMF_CLEAR))) return 0;
+    x->size = (UWORD)(sizeof *x + strlen(name)); strcpy(x->s, name); x->n.ln_Name = x->s;
     Insert(l, &x->n, at);
     return 1;
 }
@@ -543,6 +630,14 @@ static int find_modules(struct List *l)
     if (f) FreeDosObject(DOS_FIB, f);
     return count;
 }
+/* "RLE1  Run length"; the ID is taken from it again */
+static void one_plugin(void *l, const char *id)
+{
+    char b[80];
+    strcpy(b, id); strcat(b, "  "); strcat(b, job_about(id, 22));     /* the list has 42 columns */
+    add_module(l, b);
+}
+
 static void choose_module(void)
 {
     struct List mods;
@@ -550,26 +645,29 @@ static void choose_module(void)
     struct NewGadget ng;
     struct Window *w = 0;
     struct IntuiMessage *m;
-    struct Library *xpk = OpenLibrary((STRPTR)"xpkmaster.library", 2);
+    int plug = packsel == P_PLUGIN;
+    struct Library *xpk = plug ? 0 : OpenLibrary((STRPTR)"xpkmaster.library", 2);
     int cw = font->tf_XSize, ch = font->tf_YSize, top = scr->WBorTop + scr->Font->ta_YSize + 1, n, done = 0;
-    if (!xpk) { request("xpkmaster.library is missing.\nXPK has to be installed first.", "Ok", 0, 0); return; }
-    CloseLibrary(xpk);
+    if (!plug && !xpk) { request("xpkmaster.library is missing.\nXPK has to be installed first.", "Ok", 0, 0); return; }
+    if (xpk) CloseLibrary(xpk);
     newlist(&mods);
-    n = find_modules(&mods);
-    if (!n) { request("There are no XPK modules in LIBS:compressors.", "Ok", 0, 0); return; }
+    n = plug ? plugfind(&mods, one_plugin) : find_modules(&mods);
+    if (!n) { request(plug ? "There are no plugins in the drawer\nPlugins of this program or in LIBS:AmiArca." : "There are no XPK modules in LIBS:compressors.", "Ok", 0, 0); return; }
     if (n > 12) n = 12;
     if (n < 4) n = 4;
     memset(&ng, 0, sizeof ng);
-    ng.ng_LeftEdge = scr->WBorLeft + 4; ng.ng_TopEdge = top + 2; ng.ng_Width = 20 * cw; ng.ng_Height = n * ch + 4;
+    ng.ng_LeftEdge = scr->WBorLeft + 4; ng.ng_TopEdge = top + 2; ng.ng_Width = (plug ? 42 : 20) * cw; ng.ng_Height = n * ch + 4;
     ng.ng_TextAttr = &ta; ng.ng_VisualInfo = vi; ng.ng_GadgetID = 1;
     if ((g = CreateContext(&list)) != 0) g = CreateGadget(LISTVIEW_KIND, g, &ng, GTLV_Labels, (ULONG)&mods, TAG_END);
     if (g) {
         int ww = ng.ng_LeftEdge + ng.ng_Width + 4 + scr->WBorRight, wh = ng.ng_TopEdge + ng.ng_Height + 2 + scr->WBorBottom;
         int x = win->LeftEdge + gad[G_MODULE]->LeftEdge, y = win->TopEdge + gad[G_MODULE]->TopEdge + gad[G_MODULE]->Height;
+        if (x + ww > scr->Width) x = scr->Width - ww;
+        if (x < 0) x = 0;
         if (y + wh > scr->Height) y = scr->Height - wh;
         if (y < 0) y = 0;
         w = OpenWindowTags(0, WA_Left, (ULONG)x, WA_Top, (ULONG)y, WA_Width, (ULONG)ww, WA_Height, (ULONG)wh,
-            WA_Title, (ULONG)"XPK modules", WA_PubScreen, (ULONG)scr, WA_Gadgets, (ULONG)list,
+            WA_Title, (ULONG)(plug ? "Plugins" : "XPK modules"), WA_PubScreen, (ULONG)scr, WA_Gadgets, (ULONG)list,
             WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_REFRESHWINDOW | IDCMP_VANILLAKEY | LISTVIEWIDCMP,
             WA_Flags, WFLG_CLOSEGADGET | WFLG_DRAGBAR | WFLG_DEPTHGADGET | WFLG_ACTIVATE | WFLG_SMART_REFRESH, TAG_END);
     }
@@ -587,7 +685,7 @@ static void choose_module(void)
                 else if (c == IDCMP_GADGETUP && !done) {
                     struct Node *k = mods.lh_Head;
                     while (code-- && k->ln_Succ) k = k->ln_Succ;
-                    if (k->ln_Succ) GT_SetGadgetAttrs(gad[G_MODULE], win, 0, GTST_String, (ULONG)k->ln_Name, TAG_END);
+                    if (k->ln_Succ) { k->ln_Name[4] = 0; set_name(k->ln_Name); }
                     done = 1;
                 }
             }
@@ -602,6 +700,34 @@ static void choose_module(void)
     }
     FreeGadgets(list);
     while (mods.lh_Head->ln_Succ) drop(&mods);
+}
+
+static char only[8];
+static void first_plugin(void *n, const char *id) { if (!(*(int *)n)++) strcpy(only, id); }
+static void about_plugin(void)
+{
+    char b[120];
+    const char *s = field(G_MODULE);
+    if (!*plugknown) { if (*s) status(job_why); return; }
+    format(b, "Plugin %s: ", (ULONG)s);
+    strcat(b, job_about(plugknown, 40));
+    status(b);
+}
+/* "Plugin" was chosen, and there is no name yet. mouse: a window may open; with the key, one goes
+ * on to the next method */
+static void suggest(int mouse)
+{
+    int n = 0;
+    if (packsel != P_PLUGIN) { status(""); return; }
+    if (!*field(G_MODULE)) {
+        plugfind(&n, first_plugin);
+        if (!n) { status("No plugins found. Copy them to Plugins next to AmiArca or to LIBS:AmiArca."); return; }
+        if (n == 1) set_name(only);
+        else if (mouse) choose_module();
+        else { status("There are several plugins: press M for the list."); return; }
+        pack_changed();
+    }
+    about_plugin();
 }
 
 /* ---- layout ----------------------------------------------------------------- */
@@ -631,7 +757,7 @@ static int layout(void)                 /* 0 = does not fit with this font, -1 =
         g = make(g, BUTTON_KIND, i ? G_ARCHIVE_ASL : G_FILES_ASL, left + w - 4 * cw, y, 4 * cw, h, "...", TAG_IGNORE, 0, TAG_IGNORE, 0);
     }
     g = make(g, CYCLE_KIND, G_PACK, lab, y, 15 * cw, h, "Pac_k", GTCY_Labels, (ULONG)packs, GTCY_Active, (ULONG)packsel);
-    g = make(g, STRING_KIND, G_MODULE, left + 29 * cw, y, 13 * cw / 2, h, "XPK", GTST_MaxChars, 4, GA_Disabled, 1);
+    g = make(g, STRING_KIND, G_MODULE, left + 29 * cw, y, 13 * cw / 2, h, "Name", GTST_MaxChars, 4, GA_Disabled, 1);
     g = make(g, BUTTON_KIND, G_MODULE_LIST, left + 71 * cw / 2, y, 3 * cw, h, "...", GA_Disabled, 1, TAG_IGNORE, 0);
     g = make(g, CYCLE_KIND, G_LEVEL, left + 45 * cw, y, 19 * cw / 2, h, "Level", GTCY_Labels, (ULONG)levels[packsel], GTCY_Active, (ULONG)levelsel[packsel]);
     g = make(g, CYCLE_KIND, G_SEGSIZE, left + w - 15 * cw, y, 15 * cw, h, "Part_s", GTCY_Labels, (ULONG)sizes, TAG_IGNORE, 0);
@@ -680,9 +806,15 @@ static void gadget(int id, UWORD code)
         if (choose(id == G_FILES_ASL ? "Drawer with the files" : "Drawer of the archive", field(id - 1), 0, p, sizeof p))
             GT_SetGadgetAttrs(gad[id - 1], win, 0, GTST_String, (ULONG)p, TAG_END);
         break;
-    case G_PACK: packsel = code; pack_changed(); break;
+    case G_PACK: packsel = code; pack_changed(); suggest(1); break;
     case G_LEVEL: levelsel[packsel] = code; break;
-    case G_MODULE_LIST: choose_module(); break;
+    case G_MODULE_LIST: choose_module(); /* fall through */
+    case G_MODULE:
+        if (packsel != P_PLUGIN) break;
+        if (!plugin_changed() && *field(G_MODULE)) request("This plugin cannot be used:\n%s", "Ok", job_why, 0);
+        pack_changed();
+        about_plugin();
+        break;
     case G_SEGSIZE: sizesel = code; break;
     case G_EXISTING: existsel = code; break;
     case G_BACKUP: case G_RESTORE: case G_VERIFY: case G_LIST: start(id); break;
@@ -695,8 +827,8 @@ static void key(int c)
     const char *k = c ? strchr(keys, c | 32) : 0;
     if (k && *k) { if (k - keys < 3) ActivateGadget(gad[ids[k - keys]], win, 0); else start(ids[k - keys]); return; }
     switch (c | 32) {
-    case 'k': packsel = packsel == P_COUNT - 1 ? 0 : packsel + 1; GT_SetGadgetAttrs(gad[G_PACK], win, 0, GTCY_Active, (ULONG)packsel, TAG_END); pack_changed(); break;
-    case 'm': if (packsel == P_XPK) choose_module(); break;
+    case 'k': packsel = packsel == P_COUNT - 1 ? 0 : packsel + 1; GT_SetGadgetAttrs(gad[G_PACK], win, 0, GTCY_Active, (ULONG)packsel, TAG_END); pack_changed(); suggest(0); break;
+    case 'm': if (packsel == P_XPK || packsel == P_PLUGIN) gadget(G_MODULE_LIST, 0); break;
     case 's': sizesel = sizesel == 5 ? 0 : sizesel + 1; GT_SetGadgetAttrs(gad[G_SEGSIZE], win, 0, GTCY_Active, (ULONG)sizesel, TAG_END); break;
     case 'e': existsel = existsel == 2 ? 0 : existsel + 1; GT_SetGadgetAttrs(gad[G_EXISTING], win, 0, GTCY_Active, (ULONG)existsel, TAG_END); break;
     case 't': GT_SetGadgetAttrs(gad[G_CHECK], win, 0, GTCB_Checked, (ULONG)!(gad[G_CHECK]->Flags & GFLG_SELECTED), TAG_END); break;
@@ -710,7 +842,7 @@ static void menupick(UWORD code)
         switch ((int)GTMENUITEM_USERDATA(m)) {
         case M_ABOUT:
             request(AA_NAME " " AA_VERSION " (" AA_DATE ")\nBackups in a documented format\n\n"
-                    "Copyright 2026 Ronny Krueger\nGNU General Public License, version 3", "Ok", 0, 0);
+                    "Copyright 2026-2027 Ronny Krueger\nGNU General Public License, version 3", "Ok", 0, 0);
             break;
         case M_SAVE: save(); break;
         case M_QUIT: quit = 1; break;

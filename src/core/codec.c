@@ -45,8 +45,8 @@ static long arca_pack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *work, in
 static const char *const arca_levels[] = { "fast", "normal", "best", 0 };
 
 static const struct aa_codec table[] = {
-    { AF_LZ4, 0, "lz4", lz4_levels, 0, lz4_work, none_work, lz4_pack, lz4_unpack },
-    { AF_ARCA, 0, "arca", arca_levels, 0, arca_pack_work, arca_unpack_work, arca_pack, aa_arca_unpack },
+    { AF_LZ4, 0, "lz4", lz4_levels, 0, lz4_work, none_work, lz4_pack, lz4_unpack, 0 },
+    { AF_ARCA, 0, "arca", arca_levels, 0, arca_pack_work, arca_unpack_work, arca_pack, aa_arca_unpack, 0 },
 };
 
 #define BUILTIN  ((int)(sizeof table / sizeof *table))
@@ -104,6 +104,7 @@ void aa_compression_text(char *out, aa_u32 methods, aa_u32 detail)
     if (c && strlen(c->name) < 24) strcpy(out, c->name);
     else if (m == AF_XPK) strcpy(out, "xpk");
     else if (m == AF_POWERPACKER) strcpy(out, "powerpacker");
+    else if (m == AF_PLUGIN) strcpy(out, "plugin");
     else {
         strcpy(out, "method 00");
         out[7] = (char)('0' + m / 10); out[8] = (char)('0' + m % 10);

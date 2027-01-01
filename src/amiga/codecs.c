@@ -78,7 +78,7 @@ static long x_unpack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *work)
 }
 
 static const struct aa_codec xpk_codec =
-    { AF_XPK, 1, "xpk", 0, XPK_MARGIN, pack_work, no_work, x_pack, x_unpack };
+    { AF_XPK, 1, "xpk", 0, XPK_MARGIN, pack_work, no_work, x_pack, x_unpack, 0 };
 
 int amicodec_check_xpk(const char *module)
 {
@@ -145,7 +145,7 @@ static long p_unpack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *work)
 }
 
 static const struct aa_codec pp_codec =
-    { AF_POWERPACKER, 1, "powerpacker", pp_levels, 8, pack_work, no_work, p_pack, p_unpack };
+    { AF_POWERPACKER, 1, "powerpacker", pp_levels, 8, pack_work, no_work, p_pack, p_unpack, 0 };
 
 /* ---- loading ------------------------------------------------------------------------ */
 void amicodec_load(int id)

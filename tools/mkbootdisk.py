@@ -126,11 +126,12 @@ def main():
 
     s = ['FailAt 21']
     s += ['Echo "AmiArca is being loaded..."'] + o.before + ['AmiArca'] + o.after
-    s += ['Echo "*NType AmiArca to start it again, AmiArcaCLI for the Shell. The disk may be removed after the start."']
+    s += ['Echo "*NType AmiArca to start it again, AmiArcaCLI for the Shell. The disk may be removed after the start; plugins need it again."']
     add('S/Startup-Sequence', ('\n'.join(s) + '\n').encode('latin-1'), 0x40)
     add('AmiArca', o.amiarca.read_bytes())
     add('AmiArcaCLI', o.cli.read_bytes())
     add('AmiArca.readme', o.readme.read_bytes())
+    d.folder(ROOT, 'Plugins')           # empty: the place where AmiArca looks for them
     o.out.write_bytes(d.finish())
     print('%s: %d KB free' % (o.out, (N - len(d.used)) // 2))
 

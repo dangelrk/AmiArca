@@ -33,7 +33,8 @@ enum {
     AA_E_PARAM = -11,
     AA_E_PATH = -12,        /* path too long or not allowed */
     AA_E_LIMIT = -13,       /* limit of the format reached */
-    AA_E_UNSUPPORTED = -14
+    AA_E_UNSUPPORTED = -14,
+    AA_E_PLUGIN = -15       /* backup: the plugin could not process a block */
 };
 
 struct aa_date { aa_u32 days, mins, ticks; };
@@ -153,6 +154,17 @@ aa_u32 aa_crc32(aa_u32 crc, const void *p, long n);     /* start with crc = 0 */
 
 #define AA_UNPACK_OTHER (-2L)
 
+/* What a plugin needs beyond the others */
+struct aa_codec_ext {
+    aa_u8 always;               /* never store a block raw: the backup fails instead */
+    aa_u8 catalog;              /* the catalog goes through this method, too */
+    long  expand;               /* with always: packed may be this much longer than raw */
+    /* called before every block. archive: lower half of the archive ID. *crc is the CRC32 of
+     * the raw data: pack() may replace what is stored, unpack() must put the real one back.
+     * Valid until it returns. */
+    void (*block)(aa_u32 num, int type, aa_u32 archive, aa_u32 *crc);
+};
+
 /* A compression method. Built-in ones are in codec.c; external ones (XPK or
  * powerpacker.library on the Amiga) are added with aa_codec_register(). */
 struct aa_codec {
@@ -171,6 +183,7 @@ struct aa_codec {
     /* raw length, -1 = damaged, AA_UNPACK_OTHER = intact, but not possible with
      * this program; never writes beyond cap + slack */
     long (*unpack)(const aa_u8 *src, long n, aa_u8 *dst, long cap, void *work);
+    const struct aa_codec_ext *ext;     /* 0 = nothing special */
 };
 const struct aa_codec *aa_codec_find(int id);           /* 0 = not available */
 const struct aa_codec *aa_codec_at(int index);          /* 0 = end */
@@ -223,6 +236,8 @@ struct aa_result {
     aa_u32 failed;              /* could not be created, rejected */
     aa_u32 skipped;             /* existing, skipped */
     aa_u32 defects;             /* damaged blocks and segments */
+    aa_u32 unusable;            /* how many of the defects are intact blocks that this program could
+                                   not unpack: module or plugin missing, wrong password */
     aa_u8  has_end;             /* end block present */
     aa_u8  verified;            /* backup.sum written or matching */
     aa_u64 id;

@@ -161,6 +161,13 @@ Boot disk without Workbench (done, `make emu-boot`; Kickstart 3.2 in the emulato
 A500 (as soon as possible), manual with boot disk instructions, compatibility table
 that strictly separates emulator and hardware tests, release packages.
 
+### Plugins (January 2027)
+
+Interface, core, PC programs and both Amiga programs are written and tested: core and PC programs on Windows (before the
+changes of 1 January) and macOS, the Amiga programs in the emulator with `make emu-cli` and `make emu-gui`, in both directions with the PC.
+**Not tested yet:** changing disks with one drive (the plugin is on the boot disk, the archive in the drive),
+`make emu-make-bootdisk` with plugins, real hardware, Linux.
+
 ## 4. Open points and risks
 
 | Point | State |

@@ -619,7 +619,7 @@ static long x_pack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *w, int lv, 
 { (void)lv; memset(w, 1, 4096); CHECK(par && !strcmp(par, "TEST")); while (n > 1 && !s[n - 1]) n--; if (n > cap) return 0; memcpy(d, s, (size_t)n); return n; }
 static long x_unpack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *w)
 { memset(w, 2, 2048); if (n > cap) return -1; memcpy(d, s, (size_t)n); memset(d + n, 0, (size_t)(cap - n)); memset(d + cap, 0x55, 256); return cap; }
-static const struct aa_codec xcodec = { AF_XPK, 1, "dummy", 0, 256, x_work, x_uwork, x_pack, x_unpack };
+static const struct aa_codec xcodec = { AF_XPK, 1, "dummy", 0, 256, x_work, x_uwork, x_pack, x_unpack, 0 };
 
 static void t_external(void)
 {

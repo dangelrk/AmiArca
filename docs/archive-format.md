@@ -42,7 +42,7 @@ including header and footer is never larger than the chosen segment size.
 | 0 | 8 bytes | magic `AmiArca` and `0x1A` |
 | 8 | u16 | format version = 1 |
 | 10 | u16 | header length = 64 |
-| 12 | u32 | critical features; unknown bit: reject the archive |
+| 12 | u32 | critical features; unknown bit: reject the archive. Bit 0: data of a plugin that stores blocks longer than they were or packs the catalog, see 4b |
 | 16 | u32 | optional features; unknown bit: ignore |
 | 20 | u64 | archive ID, the same in all segments, not 0 |
 | 28 | u32 | segment number, from 1 |
@@ -57,7 +57,7 @@ including header and footer is never larger than the chosen segment size.
 **Compression in the header:** the fields at 52 and 56 tell in every segment how
 the archive was packed. The setting is the level for method 1 (0 fast, 1
 best), method 2 (0 fast, 1 normal, 2 best) and method 4 (efficiency), and four ASCII characters for method 3 (XPK
-module, such as `NUKE`). If no method above 0 is in use, it is 0. If several methods are in use, the setting
+module, such as `NUKE`) and method 5 (ID of the plugin). If no method above 0 is in use, it is 0. If several methods are in use, the setting
 belongs to the one with the highest number: next to methods 3 and 4 there is
 method 1 for the catalog. The setting is for display only; a reader does not need it for unpacking.
 
@@ -90,7 +90,7 @@ Header (32 bytes), then the stored data.
 | 6 | u16 | features = 0; else reject |
 | 8 | u32 | running number over all blocks, from 0 |
 | 12 | u32 | raw length, 1 to block size |
-| 16 | u32 | stored length, 1 to raw length |
+| 16 | u32 | stored length, 1 to raw length; with method 5 up to raw length + 256 |
 | 20 | u32 | low 32 bits of the archive ID |
 | 24 | u32 | CRC32 of the **raw data** |
 | 28 | u32 | CRC32 of bytes 0-27 |
@@ -105,7 +105,8 @@ the blocks of an AmiArca archive that was itself *saved* as a file.
 | 2 | Arca, see section 4a | everywhere |
 | 3 | XPK | Amiga with `xpkmaster.library` and the same module; `amiarca` on a PC for `RAKE` and `NUKE` |
 | 4 | PowerPacker | Amiga with `powerpacker.library`; `amiarca` on a PC |
-| 5-31 | free | - |
+| 5 | plugin, see section 4b | wherever the plugin is installed |
+| 6-31 | free | - |
 
 - **Methods 3 and 4** store a `u32` CRC32 of all following stored bytes first. It
   **must** be checked before unpacking, because these packers do not reliably
@@ -113,7 +114,7 @@ the blocks of an AmiArca archive that was itself *saved* as a file.
   - Method 3: then a complete XPK stream (`XPKF`) for this one block. It names
     the module itself.
   - Method 4: then a complete PowerPacker file (`PP20`), not encrypted.
-- If packing does not make a block smaller, method 0 **must** be used. All methods
+- If packing does not make a block smaller, method 0 **must** be used (exception: section 4b). All methods
   may occur mixed in one archive.
 - Unpacking must give exactly the raw length, and the CRC32 must match.
 - **Every reader must support methods 0, 1 and 2 and all block sizes.**
@@ -154,6 +155,33 @@ A reader must check that no distance goes back beyond the start of the block, th
 not exceed the raw length, and that nothing is read beyond the stored data. The longest copy is 65537, a block has at most 65536 bytes.
 
 The level (0 fast, 1 normal, 2 best) only changes how the packer searches; *best* uses bit 15.
+
+### 4b. Method 5, plugins
+
+| At | Type | Field |
+|---|---|---|
+| 0 | u32 | CRC32 of all following stored bytes, **must** be checked before unpacking |
+| 4 | 4 bytes | ID of the plugin, `A-Z` and `0-9` only; anything else: treat the block as damaged |
+| 8 | u16 | version of the plugin's data |
+| 10 | u16 | 0; anything else: treat the block as damaged |
+| 12 | bytes | data of the plugin |
+
+What the plugin does is not part of this format; see [plugins.md](plugins.md). A reader without it treats
+the blocks like those of any unknown method.
+
+A plugin may ask for two things. If it does, bit 0 of the critical features is set in every segment, so that
+older readers reject the archive with a clear message:
+
+- **Always:** no data block is stored with method 0, and a block may be longer than before.
+- **Catalog:** the catalog blocks are made with method 5, too, not with method 1 (method 0 if they do not get
+  smaller and *always* is not wanted).
+
+The CRC32 of the raw data in the block header may be replaced by the plugin, for example with 0. After
+unpacking, the plugin supplies the right value, and the result is checked against that one. The end block always has method 0.
+The plugin also gets the number and the type of the block and the lower half of the archive ID, all from the block header, and may
+make the data depend on them.
+
+Without these wishes bit 0 stays 0: a reader that knows only methods 0 to 2 can then list the archive.
 
 **Further methods** can get a number later without changing the rest of the
 format. A reader that does not know one can tell from the segment header, treats
@@ -246,8 +274,8 @@ it is skipped; otherwise the entry is reported as not readable.
 
 They follow the data blocks. For every entry they hold one record of kind 16, in
 the same order and with the same entry number. If the data blocks use an external
-method (3 or 4), the catalog is packed with LZ4, so that every reader can
-list the archive.
+method (3, 4 or 5), the catalog is packed with LZ4, so that every reader can
+list the archive. Exception: a plugin that wants the catalog, section 4b.
 
 | At | Type | Field |
 |---|---|---|

@@ -101,6 +101,13 @@ independent of the other:
 | 3 | `xpkmaster.library` | module, such as `NUKE` or `SQSH` | any installed XPK module |
 | 4 | `powerpacker.library` | efficiency | direct, without XPK; data is a normal `PP20` file, which `amiarca` unpacks on a PC |
 
+**Plugins** (`src/plugin/plugin.c`, for users [plugins.md](plugins.md)) are method 5, the same code on all systems. Only loading
+a file differs: `src/amiga/plugload.c` uses `LoadSeg()`, `src/host/plugload.c` `LoadLibraryW()` or `dlopen()`. The codec has an
+additional `struct aa_codec_ext`, which tells the core that blocks must not be stored raw, may grow or include the
+catalog, and which gets number, type, archive and CRC of every block. The ID comes from an archive and becomes part of a file name, so
+`plugin_id()` lets nothing but letters and digits through. One plugin is loaded at a time. The password is overwritten
+at the end of the job.
+
 The libraries are only opened when a backup or an archive needs them
 (`aa_codec_loader()`). A missing library is no error: the data blocks concerned are
 reported, and the catalog can still be listed. Consequences that

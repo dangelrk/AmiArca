@@ -115,11 +115,13 @@
   (abort (cat "Your system or this program runs from " drive "\n\nPlease use another drive. With one drive and no hard disk, use AmiArca-Boot.adf instead.")))
 (if (<> where "other") (abort (cat "The drive " drive " cannot be used.")))
 
+; plugins that are installed may be needed to restore
+(set preset (if (OR (exists (tackon drawer "Plugins") (noreq)) (exists "LIBS:AmiArca" (noreq))) 79 15))
 (set parts (askoptions
   (prompt (cat "What shall be on the disk besides AmiArca?\n\nThe keymap in use is: " mapname))
   (help help-all)
-  (choices "File requester (asl.library)" "Keymap" "Clock (SetClock)" "Dir, Info, Copy, Assign" "PowerPacker library" "XPK libraries")
-  (default 15)))
+  (choices "File requester (asl.library)" "Keymap" "Clock (SetClock)" "Dir, Info, Copy, Assign" "PowerPacker library" "XPK libraries" "Plugins of AmiArca")
+  (default preset)))
 
 (set quick (askchoice
   (prompt (cat "Insert the disk into " drive "\n\nEVERYTHING ON IT WILL BE ERASED.\n\nHow shall it be formatted?"))
@@ -208,6 +210,17 @@
       (copyfiles (source "LIBS:compressors") (dest (cat newdisk "Libs/compressors")) (all))
     )
     (set left (cat left "\nLIBS:xpkmaster.library"))))
+; AmiArca looks into both drawers, its own one first
+(if (IN parts 6)
+  (
+    (set plug 0)
+    (makedir (cat newdisk "Plugins"))
+    (if (exists "LIBS:AmiArca" (noreq))
+      ((copyfiles (source "LIBS:AmiArca") (dest (cat newdisk "Plugins")) (all)) (set plug 1)))
+    (if (exists (tackon drawer "Plugins") (noreq))
+      ((copyfiles (source (tackon drawer "Plugins")) (dest (cat newdisk "Plugins")) (all)) (set plug 1)))
+    (if (= plug 0) (set left (cat left "\nPlugins")))
+  ))
 (complete 90)
 
 (textfile (dest (cat newdisk "S/Startup-Sequence"))

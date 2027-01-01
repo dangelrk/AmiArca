@@ -40,6 +40,9 @@ AmiArcaCLI LIST Backup:Work
 AmiArcaCLI RESTORE Backup:Work Work:Restored
 ```
 
+Compression or encryption of your own can be added with [plugins](docs/plugins.md), on the Amiga and on a PC,
+without compiling AmiArca.
+
 [docs/amiga.md](docs/amiga.md) explains the options. On a PC, `amiarca --help` lists them. `amiarca-extract` is the same program
 without `create`.
 
@@ -49,6 +52,7 @@ without `create`.
 | [dist/AmiArca_deutsch.guide](dist/AmiArca_deutsch.guide) | the same in German |
 | [website](website/README.md) | web page (German) |
 | [docs/archive-format.md](docs/archive-format.md) | archive format, version 1 |
+| [docs/plugins.md](docs/plugins.md) | using and writing plugins |
 | [docs/architecture.md](docs/architecture.md) | structure of the program, rules for the Amiga part |
 | [docs/building.md](docs/building.md) | building and testing |
 | [docs/PLAN.md](docs/PLAN.md) | development plan |
@@ -59,7 +63,8 @@ without `create`.
 
 Copyright (C) 2026 Ronny Krueger, licensed under the GNU General Public License,
 version 3 (GPLv3), see
-[LICENSE](LICENSE). This program comes without any warranty, also for the safety of your data.
+[LICENSE](LICENSE), with an additional permission for plugins, [LICENSE-PLUGINS](LICENSE-PLUGINS). The interface and the examples
+for plugins are under the MIT licence. This program comes without any warranty, also for the safety of your data.
 
 The unpackers for XPK and PowerPacker in the PC program are based on
 [ancient](https://github.com/temisu/ancient), Copyright (c) 2017-2026 Teemu Suutari, BSD 2-Clause

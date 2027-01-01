@@ -11,6 +11,7 @@
 #include <stdarg.h>
 #include <string.h>
 #include "job.h"
+#include "plugload.h"
 #include "version.h"
 
 extern struct ExecBase *SysBase;
@@ -123,6 +124,7 @@ static void note(void *c, int code, const char *path, aa_u32 num)
         if (num == AF_NONE) say("damaged block\n"); else say("block %lu is damaged\n", num);
         return;
     case AA_N_METHOD:
+        if (num == AF_PLUGIN) { say("%s\n", (ULONG)name_text(plugin_problem())); return; }
         say(num == AF_XPK ? "this archive needs xpkmaster.library\n" : num == AF_POWERPACKER ?
              "this archive needs powerpacker.library\n" : "compression method %lu is not available in this program\n", num);
         return;
@@ -269,6 +271,110 @@ static aa_u64 random_id(void *c)
 }
 static struct aa_env env = { 0, mem, unmem, poll, note, ask, now, random_id };
 
+/* ---- plugins ------------------------------------------------------------------------ */
+const char *job_passfile, *job_why;
+
+static aap_s32 plugrandom(void *b, aap_u32 n)
+{
+    UBYTE *d = b;
+    while (n) {
+        aa_u64 r = random_id(0);
+        int i;
+        for (i = 0; i < 8 && n; i++, n--) { *d++ = (UBYTE)r; r >>= 8; }
+    }
+    return 0;                           /* an Amiga has nothing nobody could guess */
+}
+
+static int secret(const char *id, int fresh, int again, char *buf, const char **why)
+{
+    static char twice[600];             /* or the beginning of the file */
+    char q[60];
+    int n = 0, differ = 0;
+    if (job_passfile) {
+        BPTR f;
+        LONG k;
+        if (again) return 0;            /* it will not get better */
+        amifs_leave(afs);               /* the path starts in the drawer of the user */
+        if (!(f = Open((STRPTR)job_passfile, MODE_OLDFILE))) { *why = "the password file cannot be opened"; return 0; }
+        k = Read(f, twice, sizeof twice);
+        Close(f);
+        if (k < 0) *why = "the password file cannot be read";
+        else n = plugin_password(buf, twice, k, why);
+        memset(twice, 0, sizeof twice);
+        return n;
+    }
+    while (ui->asking && !stopped) {
+        format(q, differ ? "These were different. Password for %s:" : again ? "Wrong password. Plugin %s:" : "Password for the plugin %s:", (ULONG)id);
+        n = ui->secret(q, buf);
+        if (!n || !fresh) break;
+        if (!ui->secret("The same again:", twice)) { n = 0; break; }
+        if (!strcmp(buf, twice)) break;
+        differ = 1;
+    }
+    memset(twice, 0, sizeof twice);
+    return n;
+}
+static const struct plugin_os plugin_functions = { plugload, plugunload, plugcpu, plugrandom, secret };
+static void load_codec(int id) { amicodec_load(id); plugin_codec(id); }
+
+const char *job_about(const char *id, int max)
+{
+    static char b[64];
+    const struct aap_plugin *p;
+    char name[5];
+    plugin_init(&env, &plugin_functions);
+    strcpy(b, "cannot be used");
+    if (plugin_id(name, id) && (p = plugin_look(name)) != 0) {
+        const char *s = name_text(p->name);
+        strncpy(b, s, max); b[max] = 0;
+        if (p->flags & AAP_SECRET) strcat(b, " (password)");
+    }
+    plugin_free();
+    return b;
+}
+int job_levels(const char *id, char (*out)[16], int max, int *preset)
+{
+    static char why[160];
+    const struct aap_plugin *p;
+    char name[5];
+    int i, n = -1;
+    plugin_init(&env, &plugin_functions);
+    if (!plugin_id(name, id)) { job_why = "The name of a plugin has four letters or digits."; return -1; }
+    if ((p = plugin_look(name)) != 0) {
+        n = plugin_levels(p);
+        if (n > max) n = max;
+        *preset = (int)p->deflevel < n ? (int)p->deflevel : 0;
+        for (i = 0; i < n; i++) { strncpy(out[i], name_text(p->levels[i]), LEVELTEXT); out[i][LEVELTEXT] = 0; }
+    } else { strcpy(why, plugin_problem()); job_why = why; }
+    plugin_free();                      /* out holds copies */
+    return n;
+}
+
+static void one_plugin(void *c, const char *id)
+{
+    const struct aap_plugin *p = plugin_look(id);
+    int i, n = p ? plugin_levels(p) : 0;
+    (void)c;
+    if (!p) { say("%s  cannot be used: ", (ULONG)id); say("%s\n", (ULONG)name_text(plugin_problem())); return; }
+    say("%s  ", (ULONG)id); say("%s\n", (ULONG)name_text(p->name));
+    say("      %s\n", (ULONG)name_text(p->info));
+    for (i = 0; i < n; i++) {
+        say(i ? ", %lu " : "      levels: %lu ", (ULONG)i + 1);
+        say("%s", (ULONG)name_text(p->levels[i]));
+        if (i == (int)p->deflevel) say(" (default)");
+    }
+    if (n) say("\n");
+    if (p->flags & AAP_SECRET) say("      asks for a password\n");
+    if (p->flags & AAP_CATALOG) say("      also needed for listing an archive\n");
+    else if (p->flags & AAP_SECRET) say("      names of files stay readable\n");
+}
+int job_plugins(void)
+{
+    say("Plugins in PROGDIR:Plugins and LIBS:AmiArca:\n");
+    if (!plugfind(0, one_plugin)) say("none\n");
+    return RC_OK;
+}
+
 static const char *errtext(int e)
 {
     switch (e) {
@@ -285,6 +391,7 @@ static const char *errtext(int e)
     case AA_E_PARAM: return "invalid settings (is the target the source folder itself?)";
     case AA_E_PATH: return "path too long or not allowed";
     case AA_E_LIMIT: return "too many entries or segments; choose a larger segment size";
+    case AA_E_PLUGIN: return plugin_problem();
     case AA_E_UNSUPPORTED: return "not possible here, or the archive uses unknown features";
     }
     return "unknown error";
@@ -351,6 +458,8 @@ int job_list(const char *arg)
     
     say("%lu files, %lu drawers, %lu links, ", r.files, r.dirs, r.links);
     say("%s bytes\n", big(b, r.bytes));
+    if (r.unusable) say("The list could not be unpacked. %s\n", (ULONG)(r.defects > r.unusable || !r.has_end ?
+        "Apart from that, the archive is damaged or incomplete." : "That does not mean that the archive is damaged."));
     header(&r);
     if (r.fstype) { char t[40]; aa_fstype_text(t, r.fstype); say("Saved from: %s\n", t); }
     return r.has_end && !r.defects ? RC_OK : RC_ERROR;
@@ -469,8 +578,15 @@ int job_extract(const char *arg, const char *to, struct aa_extract_opt *o, const
     if (r.failed) say("%lu could not be created\n", r.failed);
     if (r.damaged) say("%lu DAMAGED\n", r.damaged);
     if (r.lost) say("%lu MISSING\n", r.lost);
-    if (o->nselect && !r.files && !r.dirs && !r.links && !r.skipped && !r.failed && !r.damaged && !r.lost) {
+    if (o->nselect && !r.unusable && !r.files && !r.dirs && !r.links && !r.skipped && !r.failed && !r.damaged && !r.lost) {
         complain("no entry matches the given paths");
+        return RC_ERROR;
+    }
+    if (r.unusable) {
+        say("%s", "Not everything could be unpacked here, see the message above. Keep the\n"
+            "archive, and try again with what is missing.\n");
+        say("%s", r.defects > r.unusable || !r.has_end ? "Apart from that, the archive is damaged or incomplete.\n" :
+            "That does not mean that the archive is damaged.\n");
         return RC_ERROR;
     }
     if (!AA_CLEAN(&r)) {
@@ -482,6 +598,15 @@ int job_extract(const char *arg, const char *to, struct aa_extract_opt *o, const
 }
 
 /* ---- backup ------------------------------------------------------------------------------------ */
+int job_plugin(struct aa_backup_opt *o, const char *id, const LONG *level)
+{
+    /* LEVEL 0 is no level either, but must not silently mean the preset */
+    if (!plugin_use(o, id, level ? *level ? (long)*level : -1 : 0)) return complain(name_text(plugin_problem()));
+    if (job_passfile && !plugin_asks()) return complain("this plugin does not use a password");
+    say("Note: unpacking needs the plugin %s, on an Amiga or a PC.\n", (ULONG)o->codec_param);
+    return RC_OK;
+}
+
 ULONG job_size(const char *s)
 {
     aa_u64 v = 0;
@@ -522,7 +647,7 @@ int job_pack(struct aa_backup_opt *o, const char *pack, const LONG *level, char 
             o->codec = AF_XPK; o->codec_param = module;
             o->level = level ? (int)*level : 0;
             if (o->level < 0 || o->level > 100) return complain("XPK has the levels 1 to 100");
-            if (!amicodec_check_xpk(module)) return complain("this XPK module or xpkmaster.library is not available");
+            if (!amicodec_check_xpk(module)) return complain("this XPK module or xpkmaster.library is not available (plugins: PLUGIN instead of PACK)");
         } else return complain("unknown value for PACK");
         if (o->codec == AF_XPK || o->codec == AF_POWERPACKER) {
             int pc = o->codec == AF_POWERPACKER || job_same(module, "RAKE") || job_same(module, "NUKE");
@@ -595,7 +720,11 @@ int job_backup(const char *from, const char *to, struct aa_backup_opt *o, char *
     if (afs->longnames) say("%lu names are longer than 30 characters and do not fit every file system.\n", afs->longnames);
     timing();
     if (r.warnings) say("%lu entries not or not completely saved\n", r.warnings);
-    return r.warnings || lossy ? RC_WARN : RC_OK;
+    if (plugin_failures()) {
+        say("%lu blocks were stored as they are, because of an error:\n", plugin_failures());
+        say("%s\n", (ULONG)name_text(plugin_failure()));
+    }
+    return r.warnings || lossy || plugin_failures() ? RC_WARN : RC_OK;
 }
 
 
@@ -613,11 +742,13 @@ int job_begin(const struct ui *u)
     path2 = path1 + AA_FULLPATH;
     if (!(afs = amifs_new(&fs))) { job_end(); return 0; }
     afs->renamed = renamed; afs->unrestored = unrestored;
-    aa_codec_loader(amicodec_load);
+    plugin_init(&env, &plugin_functions);
+    aa_codec_loader(load_codec);
     return 1;
 }
 void job_end(void)
 {
+    plugin_free();
     amifs_free(afs);
     afs = 0;
     amicodec_free();

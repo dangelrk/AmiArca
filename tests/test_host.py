@@ -167,6 +167,95 @@ for k in t:
     n = k.split('/')[-1]
     assert not set(n) & set('<>:"\\|?*') and n[-1] not in '. ' and n.upper().split('.')[0] != 'CON'
 
+# ---- plugins: real files, loaded by the program
+P = pathlib.Path(__file__).resolve().parent.parent / 'bin' / 'host' / 'plugins'
+D = ('--plugin-dir', P)
+pw = W / 'pw.txt'
+pw.write_bytes('Schlüssel "1"\r\nsecond line'.encode('utf-8'))
+out = run('plugins', *D)
+assert 'RLE1  Run length' in out and 'XOR1  ' in out and 'asks for a password' in out and '2 packed (default)' in out
+assert 'none' in run('plugins', '--plugin-dir', S)
+for id_, opts in (('RLE1', ()), ('xor1', ('--password-file', pw)), ('XOR1', ('--password-file', pw, '--level', '1'))):
+    A, R = fresh('a'), fresh('r')
+    out = run('create', *D, *opts, '--plugin', id_, '--segment-size', '100k', S, A)
+    assert 'verified' in out and 'needs the plugin ' + id_.upper() in out
+    segs = sorted(A.glob('*.arca'))
+    assert 'compression=plugin %s\n' % id_.upper() in (A / 'backup.sum').read_text()
+    o = opts[:2]
+    run('extract', *D, *o, segs[-1], R)
+    assert tree(R) == want
+    assert 'Grüße ß' in run('list', *D, *o, A)
+    raw = b''.join(p.read_bytes() for p in segs)
+    assert ('Grüße'.encode('utf-8') in raw) == (id_ == 'RLE1')
+# the password is the same as the one typed on an Amiga, in ISO-8859-1
+files, *_, prob, lost, end = spec.read([p.read_bytes() for p in segs], password='Schlüssel "1"'.encode('latin-1'))
+assert {k.decode(): v for k, v in files.items()} == {k: v for k, v in want.items() if v is not None} and not prob
+# wrong password, none, no plugin: said once, nothing written, no question without a terminal
+(W / 'wrong.txt').write_text('sesame')
+for o, text in (((*D, '--password-file', W / 'wrong.txt'), 'plugin XOR1: wrong password'), (D, 'plugin XOR1: no password'),
+                (('--plugin-dir', S), 'plugin XOR1: not found; copy XOR1.aap')):
+    R = fresh('r')
+    out = run('extract', *o, A, R, rc=10)
+    assert out.count(text) == 1 and not [v for v in tree(R).values() if v is not None], out
+    assert 'archive is damaged or' not in out and 'try again with what is missing' in out, out
+    assert text in run('list', *o, A, rc=10)
+    assert 'no entry matches' not in run('extract', *o, A, fresh('r'), 'text', rc=10)
+# the same password from every kind of file; those that would give another one are refused
+for i, (data, text) in enumerate(((b'\xef\xbb\xbf' + 'Schlüssel "1"'.encode(), None), ('Schlüssel "1"\n'.encode('latin-1'), None),
+                                  *((('Schlu\u0308ssel "1"'.encode(), None),) if sys.platform == 'darwin' else ()),
+                                  ('Schlüssel "1"'.encode('utf-16'), 'UTF-16'), ('Schlüssel "1"'.encode('utf-16-le'), 'UTF-16'),
+                                  ('5 €'.encode(), 'do not exist on an Amiga'), (b'x' * 256, 'too long'), (b'\n', 'is empty'))):
+    f = W / ('pw%d' % i)
+    f.write_bytes(data)
+    out = run('verify', *D, '--password-file', f, A, rc=10 if text else 0)
+    assert not text or text in out, out
+assert 'cannot be opened' in run('verify', *D, '--password-file', W / 'missing', A, rc=10)
+# plugin missing and a part as well: the real damage is not hidden
+for id_ in ('RLE1', 'XOR1'):
+    A2 = fresh('a2' + id_)
+    run('create', *D, *(('--password-file', pw) if id_ == 'XOR1' else ()), '--plugin', id_, '--segment-size', '40k', S, A2)
+    for cut in (None, 1, -1):           # complete, a part is missing, the end is missing
+        if cut: sorted(A2.glob('*.arca'))[cut].unlink()
+        for cmd in ('verify', 'list'):
+            if (cmd, id_) == ('list', 'RLE1'): continue
+            out = run(cmd, '--plugin-dir', S, A2, rc=10)
+            assert ('archive is damaged or incomplete' in out, 'does not mean that the archive is damaged' in out) == (bool(cut), not cut), out
+            assert id_ == 'RLE1' or 'could be unpacked' in out or 'could not be unpacked' in out, out
+N = W / 'nocrypt'                       # a password that nobody uses is not ignored
+assert 'nothing else encrypts' in run('create', '--password-file', pw, S, N, rc=20)
+assert 'does not use a password' in run('create', *D, '--password-file', pw, '--plugin', 'RLE1', S, N, rc=20)
+assert not N.exists()
+assert 'takes no names' in run('plugins', 'foo', rc=20)
+B = fresh('b')
+for o, text in ((('--plugin', '../X'), 'four letters or digits'), (('--plugin', 'NONE'), 'not found'), (('--plugin', 'RLE1', '--level', '1'), 'no levels'),
+                (('--plugin', 'XOR1', '--level', '3'), 'no such level'), (('--plugin', 'XOR1'), 'no password'), (('--level', '1'), 'only for --plugin'),
+                (('--plugin', 'RLE1', '--fast'), 'exclude each other'), (('--store', '--plugin', 'RLE1'), 'exclude each other')):
+    assert text in run('create', *D, *o, S, B, rc=20), text
+assert not list(B.iterdir())
+assert 'only for create' in run('list', *D, '--plugin', 'XOR1', A, rc=20) and 'only for create' in run('verify', '--level', '1', A, rc=20)
+# files that are not what they say
+Q = fresh('q')
+(Q / 'JUNK.aap').write_bytes(b'not a library')
+shutil.copy(P / 'RLE1.aap', Q / 'OTHR.aap')
+out = run('plugins', '--plugin-dir', Q)
+assert 'JUNK  cannot be used: plugin JUNK: cannot be loaded' in out and 'OTHR: the file has the name of another plugin' in out
+# links, and small letters where the case matters
+if not WIN:
+    L = fresh('links')
+    (L / 'rle1.aap').symlink_to(P / 'RLE1.aap')
+    assert 'RLE1  Run length' in run('plugins', '--plugin-dir', L)
+# never from the folder of the archive or the current one
+shutil.copy(P / 'XOR1.aap', A / 'XOR1.aap')
+(A / 'plugins').mkdir()
+shutil.copy(P / 'XOR1.aap', A / 'plugins' / 'XOR1.aap')
+cwd = os.getcwd()
+os.chdir(A)
+assert 'not found' in run('verify', '--plugin-dir', S, '--password-file', pw, A, rc=10)
+os.chdir(cwd)
+# the program that only reads can do it as well
+x = subprocess.run([str(P.parent / ('amiarca-extract' + ('.exe' if WIN else ''))), 'verify', '--password-file', str(pw), str(A)], capture_output=True)
+assert x.returncode == 0, x
+
 # ---- permissions: executable and read-only survive, as does a long path
 if not WIN:
     S3, A, R = fresh('src3'), fresh('a'), fresh('r')

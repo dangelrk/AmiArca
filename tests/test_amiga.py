@@ -23,6 +23,16 @@ S = W / 'src'
 (S / 'empty').mkdir()
 shutil.copy(prog, W / 'AmiArcaCLI')
 shutil.copy(amifs, W / 'mount')
+PLUG = Path(__file__).resolve().parent.parent / 'bin'
+shutil.copytree(PLUG / 'amiga/Plugins', W / 'Plugins')
+(W / 'Plugins/PROG.aap').write_bytes(prog.read_bytes())         # a program is not a plugin
+(W / 'Plugins/JUNK.aap').write_bytes(b'junk' * 9)
+(W / 'pass').write_bytes('Schlüssel\n'.encode('latin-1'))
+(W / 'wrong').write_bytes(b'sesame\n')
+(W / 'pass.pc').write_text('Schlüssel\n', encoding='utf-8')
+(W / 'pass.16').write_bytes('Schlüssel\n'.encode('utf-16'))
+(W / 'Libs/AmiArca').mkdir(parents=True)
+shutil.copy(PLUG / 'amiga/Plugins/RLE1.aap', W / 'Libs/AmiArca')         # in both drawers
 (S / 'text').write_text('hello\n' * 500)
 (S / 'random').write_bytes(os.urandom(70000))
 (S / 'nothing').write_bytes(b'')
@@ -36,6 +46,9 @@ def pc(*a, rc=0):
     p = subprocess.run([str(host), *map(str, a)], capture_output=True, text=True)
     assert p.returncode == rc, (a, p.returncode, p.stdout + p.stderr)
     return p.stdout + p.stderr
+
+
+PP = ('--plugin-dir', PLUG / 'host/plugins', '--password-file', W / 'pass.pc')
 
 
 def tree(d):
@@ -137,10 +150,30 @@ do('RESTORE np TST:prot', 0)
 do('BACKUP TST:prot arcp', 0)               # the protection is lifted ...
 protected = do('BACKUP TST:prot arcp2 SKIPPROTECTED', 5)        # ... and was put back
 nocfg = do('BACKUP src arcnc EXCLUDECONFIG', 0)
+pc('create', *PP, '--plugin', 'XOR1', '--segment-size', '40k', S, W / 'arcpx')
+plugins = do('PLUGINS', 0)
+rle = do('BACKUP src arcr PLUGIN rle1 SEGSIZE 40k STATS', 0)
+do('RESTORE arcr backr', 0)
+xor = do('BACKUP src arcx PLUGIN XOR1 PASSFILE pass SEGSIZE 40k STATS', 0)
+do('RESTORE arcx backx PASSFILE pass STATS', 0)
+do('RESTORE arcpx backpx PASSFILE pass', 0)
+do('LIST arcx PASSFILE pass', 0)
+wrong = do('RESTORE arcx backw PASSFILE wrong NOASK', 10)
+nopass = do('VERIFY arcx NOASK', 10)
+utf8 = do('VERIFY arcx PASSFILE pass.pc', 0)         # the same file as on the PC
+utf16 = do('VERIFY arcx PASSFILE pass.16', 10)
+nofile = do('VERIFY arcx PASSFILE missing', 10)
+do('RESTORE arcx backs text PASSFILE pass', 0)
+none = do('BACKUP src arcq PLUGIN NONE', 20)
+do('BACKUP src arcq PLUGIN XOR1 LEVEL 3 PASSFILE pass', 20)
+do('BACKUP src arcq PLUGIN RLE1 PACK FAST', 20)
+do('BACKUP src arcq PLUGIN PROG', 20)
+nocrypt = do('BACKUP src arcq PASSFILE pass', 20)
+nocrypt2 = do('BACKUP src arcq PLUGIN RLE1 PASSFILE pass', 20)
 
-env = dict(os.environ)
+env = dict(os.environ, RETRY=os.environ.get('RETRY', '8'), STALL='40')
 r = subprocess.run([str(Path(__file__).resolve().parent.parent / 'tools' / 'emu.sh'), machine, str(W),
-                    '\n'.join(script), os.environ.get('AA_TIME', '500')], env=env, capture_output=True, text=True)
+                    '\n'.join(script), os.environ.get('AA_TIME', '500')], env=env, stdout=subprocess.PIPE, text=True)
 got = (W / 'rc.txt').read_text().split()
 text = {i: (W / ('%d.txt' % i)).read_text('latin-1') if (W / ('%d.txt' % i)).exists() else '' for i in range(1, n + 1)}
 if '-v' in sys.argv:
@@ -185,4 +218,26 @@ for a, w in (('arcf', {X.decode(): b'precious'}), ('arcd', {X.decode(): None, X.
 assert 'could not be created: makefile' in text[case]
 pc('extract', W / 'arccase', W / 'hcase')
 assert tree(W / 'hcase') == {'Makefile': b'one'}
+assert 'RLE1  Run length' in text[plugins] and '2 packed (default)' in text[plugins] and text[plugins].count('cannot be used') == 2 and text[plugins].count('RLE1') == 1, text[plugins]
+assert 'not found in PROGDIR:Plugins or LIBS:AmiArca' in text[none], text[none]
+assert 'nothing else encrypts' in text[nocrypt] and 'does not use a password' in text[nocrypt2], (text[nocrypt], text[nocrypt2])
+
+# like the boot disk: no drawer Libs, so LIBS: is the root, and LIBS:AmiArca is a program
+V = W.parent / (W.name + '-root')
+shutil.rmtree(V, ignore_errors=True); V.mkdir()
+shutil.copy(prog, V / 'AmiArca'); shutil.copytree(W / 'arcpx', V / 'arcpx')
+subprocess.run([str(Path(__file__).resolve().parent.parent / 'tools' / 'emu.sh'), machine, str(V),
+                'AmiArca <NIL: >DH0:1.txt VERIFY arcpx NOASK\nEcho >DH0:rc.txt "$RC"', '100'], env=env, stdout=subprocess.PIPE, check=True)
+root = (V / '1.txt').read_text('latin-1')
+assert 'XOR1: not found in' in root and 'cannot be loaded' not in root and (V / 'rc.txt').read_text().split() == ['10'], root
+assert 'UTF-16' in text[utf16] and 'cannot be opened' in text[nofile]
+for i in (wrong, nopass): assert 'archive is damaged or' not in text[i] and 'try again with what is missing' in text[i], text[i]
+assert tree(W / 'backs') == {'text': want['text']}
+assert 'compression: plugin RLE1' in text[rle] and 'still in use 0' in text[rle] and 'still in use 0' in text[xor]
+for d in ('backr', 'backx', 'backpx'):
+    assert tree(W / d) == want, d
+assert 'plugin XOR1: wrong password' in text[wrong] and 'plugin XOR1: no password' in text[nopass] and not (W / 'arcq').exists()
+for a in ('arcr', 'arcx'):
+    pc('extract', *PP, W / a, W / ('h' + a))
+    assert tree(W / ('h' + a)) == want, a
 print('test_amiga (%s): %d program runs, ok' % (machine, n))
