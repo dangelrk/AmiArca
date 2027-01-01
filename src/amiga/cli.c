@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Ronny Krueger
  *
- * cli.c -- AmiArcaCLI, the program for the Shell: BACKUP, RESTORE, VERIFY, LIST.
+ * cli.c -- AmiArcaCLI, the program for the Shell: BACKUP, RESTORE, VERIFY, LIST, PLUGINS.
  * The window is a program of its own (gui.c). No stdio, only dos.library.
  */
 #include <exec/memory.h>
@@ -99,7 +99,32 @@ static int sh_confirm(const char *q)
     FPrintf(out, "%s [y]es, [n]o: ", q);
     return read_line(b, sizeof b) && (*b | 32) == 'y';
 }
-static struct ui shell = { sh_text, sh_progress, sh_stopped, 0, 0, sh_replace, sh_segment, sh_names, sh_confirm };
+/* raw keys, so that nothing but stars appears */
+static int sh_secret(const char *q, char *b)
+{
+    int n = 0, esc = 0, ok = 0;
+    UBYTE c;
+    clear_progress();
+    FPrintf(out, "%s ", q);
+    Flush(out);
+    if (!SetMode(Input(), 1)) { FPuts(out, (STRPTR)"\nThis console cannot hide it. Please use PASSFILE.\n"); return 0; }
+    while (Read(Input(), &c, 1) == 1) {
+        if (esc) { if (c >= 64 && c != '[') esc = 0; continue; }        /* cursor keys and the like */
+        if (c == 0x9B || c == 27) { esc = 1; continue; }
+        if (c == 3 || c == 28) { Signal(FindTask(0), SIGBREAKF_CTRL_C); break; }        /* no longer done by the console */
+        if (c == 13 || c == 10) { ok = 1; break; }
+        if (c == 8 || c == 127) { if (n) { n--; FPuts(out, (STRPTR)"\b \b"); } }
+        else if (c >= 32 && n < 255) { b[n++] = (char)c; FPuts(out, (STRPTR)"*"); }
+        Flush(out);
+    }
+    SetMode(Input(), 0);
+    FPuts(out, (STRPTR)"\n");
+    Flush(out);
+    if (!ok) n = 0;
+    b[n] = 0;
+    return n;
+}
+static struct ui shell = { sh_text, sh_progress, sh_stopped, 0, 0, sh_replace, sh_segment, sh_names, sh_confirm, sh_secret };
 
 static int usage(int rc)
 {
@@ -110,11 +135,13 @@ TITLE "\n\n",
 "  " PROG " BACKUP source target [options]\n",
 "  " PROG " RESTORE archive target [path ...] [options]\n",
 "  " PROG " VERIFY archive\n",
-"  " PROG " LIST archive\n\nBACKUP:\n",
+"  " PROG " LIST archive\n",
+"  " PROG " PLUGINS\n\nBACKUP:\n",
 "  PACK STORE|FAST|BEST        LZ4 compression; FAST is the default on a 68000\n",
 "  PACK ARCA [LEVEL 1-3]       much smaller than BEST and faster; 1 fast (default from 68020 on), 2 normal, 3 best\n",
 "  PACK PP [LEVEL 0-4]         powerpacker.library (Amiga only)\n",
 "  PACK NUKE [LEVEL 1-100]     any XPK module by its four letters (Amiga only)\n",
+"  PLUGIN id [LEVEL n]         instead of PACK: a plugin, see " PROG " PLUGINS\n",
 "  SEGSIZE n|nk|nm|dd|720|1440 size of the segments, default 100m\n",
 "  BLOCKSIZE 16|32|64          KB, default 64\n",
 "  EXCLUDE pattern ...         leave out, syntax as in .gitignore;\n"
@@ -129,6 +156,7 @@ TITLE "\n\n",
 "  KEEPDAMAGED                 keep readable parts of damaged files as NAME.damaged\n",
 "  LONGNAMES SHORTEN|SKIP|STOP names too long for the target; default: ask\n\n",
 "All: REPORT file, NOASK, QUIET, STATS\n",
+"     PASSFILE file            password for a plugin: the first line; default: ask\n",
 "Return codes: 0 ok, 5 warnings, 10 damaged or incomplete, 20 failed\n" };
     int i;
     for (i = 0; i < (int)(sizeof t / sizeof *t); i++) FPuts(out, (STRPTR)t[i]);
@@ -168,15 +196,15 @@ static int selections(char **files, struct aa_extract_opt *x, const char ***list
     return AA_OK;
 }
 
-#define COMMON ",REPORT/K,NOASK/S,QUIET/S,STATS/S"
+#define COMMON ",REPORT/K,NOASK/S,QUIET/S,STATS/S,PASSFILE/K"
 enum { B_FROM, B_TO, B_PACK, B_LEVEL, B_SEGSIZE, B_BLOCKSIZE, B_EXCLUDE, B_CONFIG, B_EXCLUDECONFIG,
-       B_SHORTNAMES, B_NOVERIFY, B_SKIPPROTECTED, B_COMMON };
+       B_SHORTNAMES, B_NOVERIFY, B_SKIPPROTECTED, B_PLUGIN, B_COMMON };
 enum { X_ARCHIVE, X_TO, X_FILES, X_OVERWRITE, X_SKIP, X_KEEPDAMAGED, X_LONGNAMES, X_COMMON };
 enum { C_BACKUP, C_RESTORE, C_VERIFY, C_LIST, COMMANDS };
 static const char *const command[COMMANDS] = { "BACKUP", "RESTORE", "VERIFY", "LIST" };
 static const char *const template[COMMANDS] = {
     "FROM/A,TO/A,PACK/K,LEVEL/K/N,SEGSIZE/K,BLOCKSIZE/K/N,EXCLUDE/K/M,CONFIG/K,EXCLUDECONFIG/S,"
-        "SHORTNAMES/S,NOVERIFY/S,SKIPPROTECTED/S" COMMON,
+        "SHORTNAMES/S,NOVERIFY/S,SKIPPROTECTED/S,PLUGIN/K" COMMON,
     "ARCHIVE/A,TO/A,FILES/M,OVERWRITE/S,SKIP/S,KEEPDAMAGED/S,LONGNAMES/K" COMMON,
     "ARCHIVE/A" COMMON, "ARCHIVE/A" COMMON };
 static const UBYTE common[COMMANDS] = { B_COMMON, X_COMMON, 1, 1 };
@@ -187,6 +215,7 @@ static int run(int cmd, LONG *a)
     int rc = RC_FAIL;
     if (a[common[cmd] + 1]) shell.asking = 0;
     if (a[common[cmd] + 2]) quiet = job_quiet = 1;
+    job_passfile = (const char *)a[common[cmd] + 4];
     if (rep && !(report = Open((STRPTR)rep, MODE_NEWFILE))) return complain("cannot write the report");
     if (cmd == C_BACKUP) {
         struct aa_backup_opt o;
@@ -199,7 +228,9 @@ static int run(int cmd, LONG *a)
         afs->forceread = !a[B_SKIPPROTECTED];
         if (!o.segsize) return complain("invalid segment size");
         if (bs != 16 && bs != 32 && bs != 64) return complain("BLOCKSIZE must be 16, 32 or 64");
-        if (job_pack(&o, (char *)a[B_PACK], (LONG *)a[B_LEVEL], module)) return RC_FAIL;
+        if (a[B_PLUGIN] && a[B_PACK]) return complain("PACK and PLUGIN exclude each other");
+        if (a[B_PLUGIN] ? job_plugin(&o, (char *)a[B_PLUGIN], (LONG *)a[B_LEVEL]) :
+            job_pack(&o, (char *)a[B_PACK], (LONG *)a[B_LEVEL], module)) return RC_FAIL;
         return job_backup((char *)a[B_FROM], (char *)a[B_TO], &o, (char **)a[B_EXCLUDE], (char *)a[B_CONFIG]);
     }
     if (cmd == C_LIST) return job_list((char *)a[X_ARCHIVE]);
@@ -234,7 +265,7 @@ int main(int argc, char **argv)
 {
     struct Task *me = FindTask(0);
     struct RDArgs *rd = 0, *ra = 0;
-    LONG args[20];
+    LONG args[24];
     const char *line = (const char *)GetArgStr();
     char word[12], *buf = 0;
     UBYTE *low = (UBYTE *)me->tc_SPLower + 64;
@@ -262,6 +293,12 @@ int main(int argc, char **argv)
         return keymap(f);
     }
     if (job_same(word, "SAMEDRIVE")) return same_drive();
+    if (job_same(word, "PLUGINS")) {
+        if (!job_begin(&shell)) return RC_FAIL;
+        job_plugins();
+        job_end();
+        return RC_OK;
+    }
     for (cmd = 0; cmd < COMMANDS && !job_same(word, command[cmd]); cmd++) ;
     if (cmd == COMMANDS) return usage(RC_FAIL);
     /* everything below this function: how deep does the stack get? */

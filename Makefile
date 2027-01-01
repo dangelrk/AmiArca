@@ -122,8 +122,8 @@ emu-test: build/emu/core/test_core
 
 # two Amiga programs with the same core: AmiArca (window) and AmiArcaCLI (Shell),
 # each for the 68000 (runs everywhere) and for the 68020 or better
-AMISHARED = src/amiga/job.c src/amiga/amifs.c src/amiga/codecs.c
-AMIHDR   = $(HDR) src/amiga/amifs.h src/amiga/job.h
+AMISHARED = src/amiga/job.c src/amiga/amifs.c src/amiga/codecs.c src/amiga/plugload.c src/plugin/plugin.c
+AMIHDR   = $(HDR) src/amiga/amifs.h src/amiga/job.h src/amiga/plugload.h
 AMIPROG  = bin/amiga/AmiArca bin/amiga/AmiArcaCLI
 amiga: $(AMIPROG) $(AMIPROG:%=%.020) bin/amiga/AmiArca.info bin/amiga/AmiArca.020.info
 bin/amiga/AmiArca.info bin/amiga/AmiArca.020.info: tools/mkicon.py
@@ -146,7 +146,7 @@ emu-fs: build/emu/fs/test_amifs
 build/emu/gui_drive: tests/gui_drive.c
 	@mkdir -p $(@D)
 	$(VC) -cpu=68000 -o $@ $< -lamiga
-emu-gui: amiga build/emu/gui_drive bin/host/amiarca$(EXE)
+emu-gui: amiga plugins plugins-amiga build/emu/gui_drive bin/host/amiarca$(EXE)
 	$(PYTHON) tests/test_gui.py a500 bin/amiga/AmiArca build/emu/gui_drive bin/host/amiarca$(EXE) build/emu/gui
 
 emu-boot: amiga build/emu/gui_drive bin/host/amiarca$(EXE)
@@ -156,7 +156,7 @@ emu-boot: amiga build/emu/gui_drive bin/host/amiarca$(EXE)
 emu-make-bootdisk: amiga build/emu/gui_drive bin/host/amiarca$(EXE)
 	$(PYTHON) tests/test_make_bootdisk.py bin/amiga/AmiArca build/emu/gui_drive bin/host/amiarca$(EXE) build/emu/mb "$(SYSTEM)" $(KEYMAP)
 
-emu-cli: amiga build/emu/fs/test_amifs bin/host/amiarca$(EXE)
+emu-cli: amiga plugins plugins-amiga build/emu/fs/test_amifs bin/host/amiarca$(EXE)
 	$(PYTHON) tests/test_amiga.py a1200 bin/amiga/AmiArcaCLI.020 build/emu/fs/test_amifs bin/host/amiarca$(EXE) build/emu/cli20
 	$(PYTHON) tests/test_amiga.py a1200 bin/amiga/AmiArcaCLI build/emu/fs/test_amifs bin/host/amiarca$(EXE) build/emu/cli00
 
@@ -196,7 +196,7 @@ spec-test:
 plugins:
 	$(MAKE) -C plugins host HOSTCC="$(HOSTCC)"
 plugins-amiga:
-	$(MAKE) -C plugins amiga VC='$(VC)'
+	$(MAKE) -C plugins amiga VC='$(subst $$,$$$$,$(VC))'
 plugin-test:
 	$(MAKE) -C plugins test HOSTCC="$(HOSTCC)" SAN="$(SAN)"
 

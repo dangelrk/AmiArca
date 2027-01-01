@@ -118,7 +118,7 @@
 (set parts (askoptions
   (prompt (cat "What shall be on the disk besides AmiArca?\n\nThe keymap in use is: " mapname))
   (help help-all)
-  (choices "File requester (asl.library)" "Keymap" "Clock (SetClock)" "Dir, Info, Copy, Assign" "PowerPacker library" "XPK libraries")
+  (choices "File requester (asl.library)" "Keymap" "Clock (SetClock)" "Dir, Info, Copy, Assign" "PowerPacker library" "XPK libraries" "Plugins of AmiArca")
   (default 15)))
 
 (set quick (askchoice
@@ -208,6 +208,17 @@
       (copyfiles (source "LIBS:compressors") (dest (cat newdisk "Libs/compressors")) (all))
     )
     (set left (cat left "\nLIBS:xpkmaster.library"))))
+; AmiArca looks into both drawers, its own one first
+(if (IN parts 6)
+  (
+    (set plug 0)
+    (makedir (cat newdisk "Plugins"))
+    (if (exists "LIBS:AmiArca" (noreq))
+      ((copyfiles (source "LIBS:AmiArca") (dest (cat newdisk "Plugins")) (all)) (set plug 1)))
+    (if (exists (tackon drawer "Plugins") (noreq))
+      ((copyfiles (source (tackon drawer "Plugins")) (dest (cat newdisk "Plugins")) (all)) (set plug 1)))
+    (if (= plug 0) (set left (cat left "\nPlugins")))
+  ))
 (complete 90)
 
 (textfile (dest (cat newdisk "S/Startup-Sequence"))

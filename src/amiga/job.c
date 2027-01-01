@@ -11,6 +11,7 @@
 #include <stdarg.h>
 #include <string.h>
 #include "job.h"
+#include "plugload.h"
 #include "version.h"
 
 extern struct ExecBase *SysBase;
@@ -123,6 +124,7 @@ static void note(void *c, int code, const char *path, aa_u32 num)
         if (num == AF_NONE) say("damaged block\n"); else say("block %lu is damaged\n", num);
         return;
     case AA_N_METHOD:
+        if (num == AF_PLUGIN) { say("%s\n", (ULONG)name_text(plugin_problem())); return; }
         say(num == AF_XPK ? "this archive needs xpkmaster.library\n" : num == AF_POWERPACKER ?
              "this archive needs powerpacker.library\n" : "compression method %lu is not available in this program\n", num);
         return;
@@ -269,6 +271,92 @@ static aa_u64 random_id(void *c)
 }
 static struct aa_env env = { 0, mem, unmem, poll, note, ask, now, random_id };
 
+/* ---- plugins ------------------------------------------------------------------------ */
+const char *job_passfile, *job_why;
+
+static aap_s32 plugrandom(void *b, aap_u32 n)
+{
+    UBYTE *d = b;
+    while (n) {
+        aa_u64 r = random_id(0);
+        int i;
+        for (i = 0; i < 8 && n; i++, n--) { *d++ = (UBYTE)r; r >>= 8; }
+    }
+    return 0;                           /* an Amiga has nothing nobody could guess */
+}
+
+static int secret(const char *id, int fresh, int again, char *buf)
+{
+    static char twice[256];
+    char q[60];
+    int n = 0;
+    if (job_passfile) {
+        BPTR f = again ? 0 : Open((STRPTR)job_passfile, MODE_OLDFILE);  /* it will not get better */
+        if (!f) return 0;
+        if (FGets(f, (STRPTR)buf, 256)) {
+            n = (int)strlen(buf);
+            if (n == 255 && buf[254] != '\n') n = 0;            /* more than the format allows, or close to it */
+            while (n && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = 0;
+        }
+        Close(f);
+        return n;
+    }
+    while (ui->asking && !stopped) {
+        format(q, again ? "Wrong password. Plugin %s:" : "Password for the plugin %s:", (ULONG)id);
+        n = ui->secret(q, buf);
+        if (!n || !fresh) break;
+        if (!ui->secret("The same again:", twice)) { n = 0; break; }
+        if (!strcmp(buf, twice)) break;
+        say("These were different.\n");
+    }
+    memset(twice, 0, sizeof twice);
+    return n;
+}
+static const struct plugin_os plugin_functions = { plugload, plugunload, plugcpu, plugrandom, secret };
+static void load_codec(int id) { amicodec_load(id); plugin_codec(id); }
+
+int job_levels(const char *id, char (*out)[16], int max, int *preset)
+{
+    static char why[120];
+    const struct aap_plugin *p;
+    char name[5];
+    int i, n = -1;
+    plugin_init(&env, &plugin_functions);
+    if (!plugin_id(name, id)) { job_why = "The name of a plugin has four letters or digits."; return -1; }
+    if ((p = plugin_look(name)) != 0) {
+        n = plugin_levels(p);
+        if (n > max) n = max;
+        *preset = (int)p->deflevel < n ? (int)p->deflevel : 0;
+        for (i = 0; i < n; i++) { strncpy(out[i], name_text(p->levels[i]), 15); out[i][15] = 0; }
+    } else { strcpy(why, plugin_problem()); job_why = why; }
+    plugin_free();                      /* out holds copies */
+    return n;
+}
+
+static void one_plugin(void *c, const char *id)
+{
+    const struct aap_plugin *p = plugin_look(id);
+    int i, n = p ? plugin_levels(p) : 0;
+    (void)c;
+    if (!p) { say("%s  cannot be used: ", (ULONG)id); say("%s\n", (ULONG)name_text(plugin_problem())); return; }
+    say("%s  ", (ULONG)id); say("%s\n", (ULONG)name_text(p->name));
+    say("      %s\n", (ULONG)name_text(p->info));
+    for (i = 0; i < n; i++) {
+        say(i ? ", %lu " : "      levels: %lu ", (ULONG)i + 1);
+        say("%s", (ULONG)name_text(p->levels[i]));
+        if (i == (int)p->deflevel) say(" (default)");
+    }
+    if (n) say("\n");
+    if (p->flags & AAP_SECRET) say("      asks for a password\n");
+    if (p->flags & AAP_CATALOG) say("      also needed for listing an archive\n");
+}
+int job_plugins(void)
+{
+    say("Plugins in PROGDIR:Plugins and LIBS:AmiArca:\n");
+    if (!plugfind(0, one_plugin)) say("none\n");
+    return RC_OK;
+}
+
 static const char *errtext(int e)
 {
     switch (e) {
@@ -285,6 +373,7 @@ static const char *errtext(int e)
     case AA_E_PARAM: return "invalid settings (is the target the source folder itself?)";
     case AA_E_PATH: return "path too long or not allowed";
     case AA_E_LIMIT: return "too many entries or segments; choose a larger segment size";
+    case AA_E_PLUGIN: return plugin_problem();
     case AA_E_UNSUPPORTED: return "not possible here, or the archive uses unknown features";
     }
     return "unknown error";
@@ -482,6 +571,14 @@ int job_extract(const char *arg, const char *to, struct aa_extract_opt *o, const
 }
 
 /* ---- backup ------------------------------------------------------------------------------------ */
+int job_plugin(struct aa_backup_opt *o, const char *id, const LONG *level)
+{
+    /* LEVEL 0 is no level either, but must not silently mean the preset */
+    if (!plugin_use(o, id, level ? *level ? (long)*level : -1 : 0)) return complain(name_text(plugin_problem()));
+    say("Note: unpacking needs the plugin %s, on an Amiga or a PC.\n", (ULONG)o->codec_param);
+    return RC_OK;
+}
+
 ULONG job_size(const char *s)
 {
     aa_u64 v = 0;
@@ -613,11 +710,13 @@ int job_begin(const struct ui *u)
     path2 = path1 + AA_FULLPATH;
     if (!(afs = amifs_new(&fs))) { job_end(); return 0; }
     afs->renamed = renamed; afs->unrestored = unrestored;
-    aa_codec_loader(amicodec_load);
+    plugin_init(&env, &plugin_functions);
+    aa_codec_loader(load_codec);
     return 1;
 }
 void job_end(void)
 {
+    plugin_free();
     amifs_free(afs);
     afs = 0;
     amicodec_free();

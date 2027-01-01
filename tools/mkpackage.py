@@ -55,6 +55,13 @@ for g in ('AmiArca.guide', 'AmiArca_deutsch.guide'):
     text('dist/' + g, D / g)
 text('dist/AmiArca.readme', out / 'AmiArca.readme')
 shutil.copy(ROOT / 'LICENSE', D); shutil.copy(ROOT / 'dist/Make-Bootdisk', D)
+# for writing plugins: same layout as in the sources, so that the Makefile works
+for f in sorted((ROOT / 'plugins').iterdir()):
+    (D / 'Developer/plugins').mkdir(parents=True, exist_ok=True)
+    (D / 'Developer/plugins' / f.name).write_bytes(f.read_bytes().replace(b'\r\n', b'\n'))
+(D / 'Developer/include').mkdir()
+for src, dst in (('include/amiarca_plugin.h', 'include/amiarca_plugin.h'), ('docs/plugins.md', 'plugins.md')):
+    (D / 'Developer' / dst).write_bytes((ROOT / src).read_bytes().replace(b'\r\n', b'\n'))
 for name, picture, args, pos, pos2 in ICONS:
     assert (D / name).exists(), name
     mkicon(D / (name + '.info'), picture, *args, 'pos=' + pos)

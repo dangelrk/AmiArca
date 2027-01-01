@@ -23,6 +23,13 @@ S = W / 'src'
 (S / 'empty').mkdir()
 shutil.copy(prog, W / 'AmiArcaCLI')
 shutil.copy(amifs, W / 'mount')
+PLUG = Path(__file__).resolve().parent.parent / 'bin'
+shutil.copytree(PLUG / 'amiga/Plugins', W / 'Plugins')
+(W / 'Plugins/PROG.aap').write_bytes(prog.read_bytes())         # a program is not a plugin
+(W / 'Plugins/JUNK.aap').write_bytes(b'junk' * 9)
+(W / 'pass').write_bytes('Schlüssel\n'.encode('latin-1'))
+(W / 'wrong').write_bytes(b'sesame\n')
+(W / 'pass.pc').write_text('Schlüssel\n', encoding='utf-8')
 (S / 'text').write_text('hello\n' * 500)
 (S / 'random').write_bytes(os.urandom(70000))
 (S / 'nothing').write_bytes(b'')
@@ -36,6 +43,9 @@ def pc(*a, rc=0):
     p = subprocess.run([str(host), *map(str, a)], capture_output=True, text=True)
     assert p.returncode == rc, (a, p.returncode, p.stdout + p.stderr)
     return p.stdout + p.stderr
+
+
+PP = ('--plugin-dir', PLUG / 'host/plugins', '--password-file', W / 'pass.pc')
 
 
 def tree(d):
@@ -137,6 +147,20 @@ do('RESTORE np TST:prot', 0)
 do('BACKUP TST:prot arcp', 0)               # the protection is lifted ...
 protected = do('BACKUP TST:prot arcp2 SKIPPROTECTED', 5)        # ... and was put back
 nocfg = do('BACKUP src arcnc EXCLUDECONFIG', 0)
+pc('create', *PP, '--plugin', 'XOR1', '--segment-size', '40k', S, W / 'arcpx')
+plugins = do('PLUGINS', 0)
+rle = do('BACKUP src arcr PLUGIN rle1 SEGSIZE 40k STATS', 0)
+do('RESTORE arcr backr', 0)
+xor = do('BACKUP src arcx PLUGIN XOR1 PASSFILE pass SEGSIZE 40k STATS', 0)
+do('RESTORE arcx backx PASSFILE pass STATS', 0)
+do('RESTORE arcpx backpx PASSFILE pass', 0)
+do('LIST arcx PASSFILE pass', 0)
+wrong = do('RESTORE arcx backw PASSFILE wrong NOASK', 10)
+nopass = do('VERIFY arcx NOASK', 10)
+do('BACKUP src arcq PLUGIN NONE', 20)
+do('BACKUP src arcq PLUGIN XOR1 LEVEL 3 PASSFILE pass', 20)
+do('BACKUP src arcq PLUGIN RLE1 PACK FAST', 20)
+do('BACKUP src arcq PLUGIN PROG', 20)
 
 env = dict(os.environ)
 r = subprocess.run([str(Path(__file__).resolve().parent.parent / 'tools' / 'emu.sh'), machine, str(W),
@@ -185,4 +209,12 @@ for a, w in (('arcf', {X.decode(): b'precious'}), ('arcd', {X.decode(): None, X.
 assert 'could not be created: makefile' in text[case]
 pc('extract', W / 'arccase', W / 'hcase')
 assert tree(W / 'hcase') == {'Makefile': b'one'}
+assert 'RLE1  Run length' in text[plugins] and '2 packed (default)' in text[plugins] and text[plugins].count('cannot be used') == 2, text[plugins]
+assert 'compression: plugin RLE1' in text[rle] and 'still in use 0' in text[rle] and 'still in use 0' in text[xor]
+for d in ('backr', 'backx', 'backpx'):
+    assert tree(W / d) == want, d
+assert 'plugin XOR1: wrong password' in text[wrong] and 'plugin XOR1: no password' in text[nopass] and not (W / 'arcq').exists()
+for a in ('arcr', 'arcx'):
+    pc('extract', *PP, W / a, W / ('h' + a))
+    assert tree(W / ('h' + a)) == want, a
 print('test_amiga (%s): %d program runs, ok' % (machine, n))

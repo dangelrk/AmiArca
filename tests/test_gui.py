@@ -19,6 +19,7 @@ FILES, FILES_ASL, ARCHIVE, _, PACK, MODULE, LEVEL, SEGSIZE, EXCLUDE, EXISTING, C
 shutil.rmtree(W, ignore_errors=True)
 W.mkdir(parents=True)
 shutil.copy(prog, W / 'AmiArca'); shutil.copy(drive, W / 'gui_drive')
+shutil.copytree(ROOT / 'bin/amiga/Plugins', W / 'Plugins')
 S = W / 'src'
 rnd = random.Random(1)
 files = {'text': b'Hello Amiga\n' * 900, 'random': rnd.randbytes(70000), 'sub/deep/x': b'x' * 5000, 'sub/a.bak': b'no', 'sub/no way.txt': b'no'}
@@ -32,7 +33,7 @@ subprocess.run([host, 'create', '--segment-size', '40k', S, bad], check=True, st
 p = sorted(bad.glob('*.arca'))[0]; d = bytearray(p.read_bytes()); d[20000] ^= 255; p.write_bytes(d)
 
 def field(n, text): return ['click %d' % n, 'key-clear', 'type %s\\n' % text]
-steps = ['open', 'shot start', *(['type k'] * 4 if machine != 'a500' else []),        # from 68020 on Arca is preset, go to LZ4
+steps = ['open', 'shot start', *(['type k'] * 5 if machine != 'a500' else []),        # from 68020 on Arca is preset, go to LZ4
     *field(FILES, 'DH0:src'), *field(ARCHIVE, 'DH0:arc'), *field(EXCLUDE, '*.bak "no way.txt"'),
     'click %d' % LEVEL, 'click %d' % BACKUP, 'idle', 'shot backup',
     'click %d' % VERIFY, 'idle', 'shot verify', 'click %d' % LIST, 'idle', 'shot list',
@@ -53,6 +54,12 @@ if os.environ.get('AA_LIBS'):
             if (LIBS / ('compressors/xpk%s.library' % m)).exists(): shutil.copy(LIBS / ('compressors/xpk%s.library' % m), W / 'Libs/compressors')
         steps += ['type k', 'type k', 'shot powerpacker', 'type k', 'click %d' % MODULE_LIST, 'wait 100', 'shot modules', 'at 40 28', 'wait 50',      # the second one
             'click %d' % LEVEL, *field(FILES, 'DH0:src'), *field(ARCHIVE, 'DH0:xpk'), 'type b', 'idle', 'shot xpkdone', 'type v', 'idle', 'shot xpkverify']
+    steps += ['type k'] if xpk else ['type k'] * 4
+else: steps += ['type k'] * 4           # from Arca on
+steps += ['click %d' % MODULE, 'clear', 'type xor1\\n', 'wait 50', 'shot plugin', *field(FILES, 'DH0:src'), *field(ARCHIVE, 'DH0:plug'),
+    'type b', 'wait 150', 'type sesame', 'shot password', 'type \\n', 'wait 50', 'type sesame\\n', 'idle', 'shot plugindone',
+    'type v', 'wait 150', 'type no\\n', 'wait 100', 'type sesame\\n', 'idle', 'shot pluginverify',
+    'type m', 'wait 100', 'shot plugins', 'at 40 20', 'wait 50', 'shot pluginlist']      # the first one
 steps += ['close']
 text = []
 for s in steps:
@@ -84,4 +91,9 @@ assert not list((W / 'cut').glob('*.arca')), 'a stopped backup must leave nothin
 y = W / 'y'
 subprocess.run([host, 'extract', W / 'own', y], check=True, stdout=subprocess.DEVNULL)
 assert tree(y) == want
+assert log.count('compression: plugin XOR1') == 2, log
+z = W / 'z'
+(W / 'pw').write_text('sesame')
+subprocess.run([host, 'extract', '--plugin-dir', ROOT / 'bin/host/plugins', '--password-file', W / 'pw', W / 'plug', z], check=True, stdout=subprocess.DEVNULL)
+assert tree(z) == want
 print('test_gui (%s): ok, screenshots in %s' % (machine, W))
