@@ -13,6 +13,7 @@ F="-std=c99 -O2 -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations 
 cc $F -o "$d/amiarca" src/host/*.c src/plugin/*.c src/core/*.c
 cc $F -DAA_EXTRACT_ONLY -o "$d/amiarca-extract" src/host/*.c src/plugin/*.c src/core/*.c
 cp LICENSE "$d/LICENSE.txt"
+cp LICENSE-PLUGINS "$d/LICENSE-PLUGINS.txt"
 sed "s/@VERSION@/$v/" dist/macOS.txt > "$d/README.txt"
 sed -n '/^ \* Copyright (c) 2017/,/^ \*\//p' src/host/unxpk.c | sed 's/^ \*\/*//; s/^ //' > "$d/ancient-LICENSE.txt"
 (cd "$out" && ditto -c -k --norsrc --keepParent "$n" "$n.zip")

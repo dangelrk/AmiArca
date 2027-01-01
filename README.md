@@ -63,7 +63,7 @@ without `create`.
 
 Copyright (C) 2026 Ronny Krueger, licensed under the GNU General Public License,
 version 3 (GPLv3), see
-[LICENSE](LICENSE), with an additional permission for [plugins](docs/plugins.md#licence). The interface and the examples
+[LICENSE](LICENSE), with an additional permission for plugins, [LICENSE-PLUGINS](LICENSE-PLUGINS). The interface and the examples
 for plugins are under the MIT licence. This program comes without any warranty, also for the safety of your data.
 
 The unpackers for XPK and PowerPacker in the PC program are based on

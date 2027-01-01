@@ -159,9 +159,10 @@ struct aa_codec_ext {
     aa_u8 always;               /* never store a block raw: the backup fails instead */
     aa_u8 catalog;              /* the catalog goes through this method, too */
     long  expand;               /* with always: packed may be this much longer than raw */
-    /* called before every block. *crc is the CRC32 of the raw data: pack() may replace
-     * what is stored, unpack() must put the real one back. Valid until it returns. */
-    void (*block)(aa_u32 num, aa_u32 *crc);
+    /* called before every block. archive: lower half of the archive ID. *crc is the CRC32 of
+     * the raw data: pack() may replace what is stored, unpack() must put the real one back.
+     * Valid until it returns. */
+    void (*block)(aa_u32 num, int type, aa_u32 archive, aa_u32 *crc);
 };
 
 /* A compression method. Built-in ones are in codec.c; external ones (XPK or
@@ -235,6 +236,8 @@ struct aa_result {
     aa_u32 failed;              /* could not be created, rejected */
     aa_u32 skipped;             /* existing, skipped */
     aa_u32 defects;             /* damaged blocks and segments */
+    aa_u8  unusable;            /* intact blocks this program could not unpack: module or plugin
+                                   missing, wrong password. They also count as defects */
     aa_u8  has_end;             /* end block present */
     aa_u8  verified;            /* backup.sum written or matching */
     aa_u64 id;

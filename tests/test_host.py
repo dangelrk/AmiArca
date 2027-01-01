@@ -193,22 +193,41 @@ assert {k.decode(): v for k, v in files.items()} == {k: v for k, v in want.items
 # wrong password, none, no plugin: said once, nothing written, no question without a terminal
 (W / 'wrong.txt').write_text('sesame')
 for o, text in (((*D, '--password-file', W / 'wrong.txt'), 'plugin XOR1: wrong password'), (D, 'plugin XOR1: no password'),
-                (('--plugin-dir', S), 'plugin XOR1: not found')):
+                (('--plugin-dir', S), 'plugin XOR1: not found; copy XOR1.aap')):
     R = fresh('r')
     out = run('extract', *o, A, R, rc=10)
     assert out.count(text) == 1 and not [v for v in tree(R).values() if v is not None], out
+    assert 'archive is damaged or' not in out and 'try again with what is missing' in out, out
     assert text in run('list', *o, A, rc=10)
+    assert 'no entry matches' not in run('extract', *o, A, fresh('r'), 'text', rc=10)
+# the same password from every kind of file; those that would give another one are refused
+for i, (data, text) in enumerate(((b'\xef\xbb\xbf' + 'Schlüssel "1"'.encode(), None), ('Schlüssel "1"\n'.encode('latin-1'), None),
+                                  *((('Schlu\u0308ssel "1"'.encode(), None),) if sys.platform == 'darwin' else ()),
+                                  ('Schlüssel "1"'.encode('utf-16'), 'UTF-16'), ('Schlüssel "1"'.encode('utf-16-le'), 'UTF-16'),
+                                  ('5 €'.encode(), 'do not exist on an Amiga'), (b'x' * 256, 'too long'), (b'\n', 'is empty'))):
+    f = W / ('pw%d' % i)
+    f.write_bytes(data)
+    out = run('verify', *D, '--password-file', f, A, rc=10 if text else 0)
+    assert not text or text in out, out
+assert 'cannot be opened' in run('verify', *D, '--password-file', W / 'missing', A, rc=10)
 B = fresh('b')
 for o, text in ((('--plugin', '../X'), 'four letters or digits'), (('--plugin', 'NONE'), 'not found'), (('--plugin', 'RLE1', '--level', '1'), 'no levels'),
-                (('--plugin', 'XOR1', '--level', '3'), 'no such level'), (('--plugin', 'XOR1'), 'no password'), (('--level', '1'), 'only for --plugin')):
+                (('--plugin', 'XOR1', '--level', '3'), 'no such level'), (('--plugin', 'XOR1'), 'no password'), (('--level', '1'), 'only for --plugin'),
+                (('--plugin', 'RLE1', '--fast'), 'exclude each other'), (('--store', '--plugin', 'RLE1'), 'exclude each other')):
     assert text in run('create', *D, *o, S, B, rc=20), text
 assert not list(B.iterdir())
+assert 'only for create' in run('list', *D, '--plugin', 'XOR1', A, rc=20) and 'only for create' in run('verify', '--level', '1', A, rc=20)
 # files that are not what they say
 Q = fresh('q')
 (Q / 'JUNK.aap').write_bytes(b'not a library')
 shutil.copy(P / 'RLE1.aap', Q / 'OTHR.aap')
 out = run('plugins', '--plugin-dir', Q)
 assert 'JUNK  cannot be used: plugin JUNK: cannot be loaded' in out and 'OTHR: the file has the name of another plugin' in out
+# links, and small letters where the case matters
+if not WIN:
+    L = fresh('links')
+    (L / 'rle1.aap').symlink_to(P / 'RLE1.aap')
+    assert 'RLE1  Run length' in run('plugins', '--plugin-dir', L)
 # never from the folder of the archive or the current one
 shutil.copy(P / 'XOR1.aap', A / 'XOR1.aap')
 (A / 'plugins').mkdir()

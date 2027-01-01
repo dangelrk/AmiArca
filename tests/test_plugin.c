@@ -28,9 +28,9 @@ static void *p_load(const char *id, const struct aap_plugin **p, const char **wh
 static void p_unload(void *h) { (void)h; unloads++; }
 static int p_cpu(void) { return cpu; }
 static aap_s32 p_random(void *b, aap_u32 n) { aap_u8 *d = b; while (n--) *d++ = (aap_u8)(rnd() >> 3); return 0; }
-static int p_secret(const char *id, int fresh, int again, char *b)
+static int p_secret(const char *id, int fresh, int again, char *b, const char **why)
 {
-    (void)id; (void)again;
+    (void)id; (void)again; (void)why;
     asks++; asksfresh += fresh;
     if (giveup) return 0;
     strcpy(b, wrongs-- > 0 ? wrong : password);
@@ -127,6 +127,9 @@ static aap_s32 bad_pack(void *t, struct aap_block *b, const aap_u8 *s, aap_s32 n
 { return after-- > 0 ? rle_plugin.pack(t, b, s, n, d, cap) : AAP_E_MEMORY; }
 static aap_s32 liar_unpack(void *t, struct aap_block *b, const aap_u8 *s, aap_s32 n, aap_u8 *d, aap_s32 cap)
 { aap_s32 k = rle_plugin.unpack(t, b, s, n, d, cap); d[0] ^= 1; return k; }
+static long left;                       /* not enough memory for one block, later there is */
+static aap_s32 tight_unpack(void *t, struct aap_block *b, const aap_u8 *s, aap_s32 n, aap_u8 *d, aap_s32 cap)
+{ return left-- == 0 ? AAP_E_MEMORY : rle_plugin.unpack(t, b, s, n, d, cap); }
 static void *bad_open(const struct aap_host *h, const struct aap_open *o, aap_s32 *err) { (void)h; (void)o; *err = AAP_E_MEMORY; return 0; }
 
 static void t_faulty(void)
@@ -145,6 +148,8 @@ static void t_faulty(void)
     FRESH; faulty.size -= 4; CHECK(REFUSED("another version")); done();
     FRESH; faulty.flags = 8; CHECK(REFUSED("another version")); done();
     FRESH; faulty.expand = 241; CHECK(REFUSED("not valid")); done();
+    FRESH; faulty.flags = AAP_SECRET; CHECK(REFUSED("not hide everything")); done();
+    FRESH; faulty.size += 8; CHECK(plugin_use(&bo, "BAD1", 0)); done();     /* more members at the end */
     FRESH; faulty.deflevel = 1; CHECK(REFUSED("not valid")); done();
     FRESH; faulty.close = 0; CHECK(REFUSED("not valid")); done();
     FRESH; faulty.cpu = 20; CHECK(REFUSED("processor")); cpu = 20; CHECK(plugin_use(&bo, "BAD1", 0)); cpu = 0; done();
@@ -153,7 +158,15 @@ static void t_faulty(void)
 
     /* fails in the middle: stored instead, or with AAP_ALWAYS nothing is left behind */
     FRESH; faulty.pack = bad_pack; after = 2;
-    CHECK(save("BAD1", 0) == AA_OK && res.verified); done();
+    CHECK(save("BAD1", 0) == AA_OK && res.verified && plugin_failures() > 0 && strstr(plugin_problem(), "memory")); done();
+    CHECK(!plugin_failures());
+    CHECK(save("RLE1", 0) == AA_OK && !plugin_failures()); done();      /* does not fit is no error */
+    /* only the files in this block are lost */
+    opts(); source(0, 0); for (i = 0; i < 6; i++) { char t[16]; sprintf(t, "S/many%d", i); pattern(scratch, 60000, 0); madd(t, AF_KIND_FILE, scratch, 60000); nfiles++; }
+    FRESH; CHECK(save("BAD1", 0) == AA_OK); done();
+    FRESH; faulty.unpack = tight_unpack; left = 1;
+    e = restore(); CHECK(e == AA_OK && !AA_CLEAN(&res) && res.unusable && res.files >= 3 && (int)res.files < nfiles && notes[AA_N_METHOD] == 1); done();
+    source(4, 9000);
     for (i = 0; i < 3; i++) {           /* at the first data block, at the catalog, never */
         FRESH; faulty.pack = bad_pack; faulty.flags = AAP_ALWAYS | AAP_CATALOG; faulty.expand = 200;
         source(1, 10); after = i < 2 ? i : 1000;
@@ -201,6 +214,41 @@ static void t_forged(void)
     }
 }
 
+/* the same password, so only the plugin can notice that a block is from another archive */
+static void t_moved(void)
+{
+    int e; long size; aa_u8 *other; struct node *n; aa_u32 st;
+    source(3, 3000); opts(); bo.segsize = 1000000;
+    rndid = 42; CHECK(save("XOR1", 1) == AA_OK); rndid = 0; done();
+    n = segnode(0); size = n->size; other = malloc((size_t)size); memcpy(other, n->data, (size_t)size);
+    CHECK(save("XOR1", 1) == AA_OK); done();
+    n = segnode(0); CHECK(n->size == size && memcmp(other + 64 + 20, n->data + 64 + 20, 4));
+    /* the block under the head of the other one, all checksums right */
+    st = get32(n->data + 64 + 16);
+    CHECK(st == get32(other + 64 + 16));
+    memcpy(n->data + 64 + 32, other + 64 + 32, st);
+    e = restore(); CHECK(e == AA_OK && !AA_CLEAN(&res) && !res.files); done();
+    free(other);
+}
+
+static void t_password(void)
+{
+    static const struct { const char *in; int n; const char *out; } t[] = {
+        { "sesame", 6, "sesame" }, { "sesame\nmore", 11, "sesame" }, { "sesame\r\n", 8, "sesame" }, { "\xEF\xBB\xBFsesame\n", 10, "sesame" },
+        { " a b \n", 6, " a b " }, { "Schl\xC3\xBCssel", 10, "Schl\xFCssel" }, { "Schl\xFCssel\n", 10, "Schl\xFCssel" }, { "\xC3\xBF", 2, "\xFF" },
+        { "\xC2\xA7", 2, "\xA7" }, { "ab\xC3", 3, "ab\xC3" },
+        { "\xFF\xFEs\0e\0", 6, 0 }, { "\xFE\xFF\0s", 4, 0 }, { "s\0e\0s\0", 6, 0 }, { "\xE2\x82\xAC", 3, 0 }, { "o\xCC\x88", 3, 0 }, { "", 0, 0 }, { "\nx", 2, 0 } };
+    char b[256], big[600]; const char *why; int i, n;
+    for (i = 0; i < (int)(sizeof t / sizeof *t); i++) {
+        why = 0; n = plugin_password(b, t[i].in, t[i].n, &why);
+        if (t[i].out) CHECK(!why && n == (int)strlen(t[i].out) && !memcmp(b, t[i].out, (size_t)n)); else CHECK(!n && why);
+    }
+    memset(big, 'x', sizeof big);
+    why = 0; CHECK(plugin_password(b, big, 255, &why) == 255 && !why); CHECK(!plugin_password(b, big, 256, &why) && why);
+    for (i = 0; i < 256; i++) { big[2 * i] = (char)0xC3; big[2 * i + 1] = (char)0xA4; }
+    why = 0; CHECK(plugin_password(b, big, 510, &why) == 255 && !why); CHECK(!plugin_password(b, big, 512, &why) && why);
+}
+
 /* memory and files fail at every single point */
 static void t_fail(void)
 {
@@ -228,7 +276,7 @@ int main(int ac, char **av)
         rc = save(av[3], 0) ? 20 : spill(av[2]); done();
     } else {
         t_trip(); printf("Round trip\n"); t_hidden(); printf("Hidden\n"); t_wrong(); printf("Passwords\n");
-        t_faulty(); printf("Faulty plugins\n"); t_forged(); printf("Forged\n"); t_fail();
+        t_faulty(); printf("Faulty plugins\n"); t_forged(); printf("Forged\n"); t_moved(); t_password(); printf("Moved, passwords from files\n"); t_fail();
         madd("P", AF_KIND_DIR, 0, 0); madd("P/RLE1.aap", AF_KIND_FILE, "x", 1); madd("P/xor1.AAP", AF_KIND_FILE, "x", 1);
         madd("P/..A1.aap", AF_KIND_FILE, "x", 1); madd("P/LONG1.aap", AF_KIND_FILE, "x", 1);
         CHECK(plugin_find(&mfs, "P", seen) == 2 && saw == 2); done();

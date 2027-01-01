@@ -163,10 +163,10 @@ that strictly separates emulator and hardware tests, release packages.
 
 ### Plugins (January 2027)
 
-Interface, core, PC programs and both Amiga programs are written. Tested: core and PC programs on
-Windows; `AmiArcaCLI` and the plugins as 68000 and 68020 code in vamos, with a replacement for the packet call
-that vamos lacks, in both directions with the PC. **Not run yet:** `make emu-cli`, `make emu-gui` (the
-window, including the password window), `make emu-make-bootdisk` with plugins, macOS and Linux.
+Interface, core, PC programs and both Amiga programs are written and tested: core and PC programs on Windows (before the
+changes of 1 January) and macOS, the Amiga programs in the emulator with `make emu-cli` and `make emu-gui`, in both directions with the PC.
+**Not tested yet:** changing disks with one drive (the plugin is on the boot disk, the archive in the drive),
+`make emu-make-bootdisk` with plugins, real hardware, Linux.
 
 ## 4. Open points and risks
 

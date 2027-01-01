@@ -285,29 +285,31 @@ static aap_s32 plugrandom(void *b, aap_u32 n)
     return 0;                           /* an Amiga has nothing nobody could guess */
 }
 
-static int secret(const char *id, int fresh, int again, char *buf)
+static int secret(const char *id, int fresh, int again, char *buf, const char **why)
 {
-    static char twice[256];
+    static char twice[600];             /* or the beginning of the file */
     char q[60];
-    int n = 0;
+    int n = 0, differ = 0;
     if (job_passfile) {
-        BPTR f = again ? 0 : Open((STRPTR)job_passfile, MODE_OLDFILE);  /* it will not get better */
-        if (!f) return 0;
-        if (FGets(f, (STRPTR)buf, 256)) {
-            n = (int)strlen(buf);
-            if (n == 255 && buf[254] != '\n') n = 0;            /* more than the format allows, or close to it */
-            while (n && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = 0;
-        }
+        BPTR f;
+        LONG k;
+        if (again) return 0;            /* it will not get better */
+        amifs_leave(afs);               /* the path starts in the drawer of the user */
+        if (!(f = Open((STRPTR)job_passfile, MODE_OLDFILE))) { *why = "the password file cannot be opened"; return 0; }
+        k = Read(f, twice, sizeof twice);
         Close(f);
+        if (k < 0) *why = "the password file cannot be read";
+        else n = plugin_password(buf, twice, k, why);
+        memset(twice, 0, sizeof twice);
         return n;
     }
     while (ui->asking && !stopped) {
-        format(q, again ? "Wrong password. Plugin %s:" : "Password for the plugin %s:", (ULONG)id);
+        format(q, differ ? "These were different. Password for %s:" : again ? "Wrong password. Plugin %s:" : "Password for the plugin %s:", (ULONG)id);
         n = ui->secret(q, buf);
         if (!n || !fresh) break;
         if (!ui->secret("The same again:", twice)) { n = 0; break; }
         if (!strcmp(buf, twice)) break;
-        say("These were different.\n");
+        differ = 1;
     }
     memset(twice, 0, sizeof twice);
     return n;
@@ -315,9 +317,23 @@ static int secret(const char *id, int fresh, int again, char *buf)
 static const struct plugin_os plugin_functions = { plugload, plugunload, plugcpu, plugrandom, secret };
 static void load_codec(int id) { amicodec_load(id); plugin_codec(id); }
 
+const char *job_about(const char *id)
+{
+    static char b[64];
+    const struct aap_plugin *p;
+    plugin_init(&env, &plugin_functions);
+    strcpy(b, "cannot be used");
+    if ((p = plugin_look(id)) != 0) {
+        const char *s = name_text(p->name);
+        strncpy(b, s, 30); b[30] = 0;
+        if (p->flags & AAP_SECRET) strcat(b, " (password)");
+    }
+    plugin_free();
+    return b;
+}
 int job_levels(const char *id, char (*out)[16], int max, int *preset)
 {
-    static char why[120];
+    static char why[160];
     const struct aap_plugin *p;
     char name[5];
     int i, n = -1;
@@ -327,7 +343,7 @@ int job_levels(const char *id, char (*out)[16], int max, int *preset)
         n = plugin_levels(p);
         if (n > max) n = max;
         *preset = (int)p->deflevel < n ? (int)p->deflevel : 0;
-        for (i = 0; i < n; i++) { strncpy(out[i], name_text(p->levels[i]), 15); out[i][15] = 0; }
+        for (i = 0; i < n; i++) { strncpy(out[i], name_text(p->levels[i]), LEVELTEXT); out[i][LEVELTEXT] = 0; }
     } else { strcpy(why, plugin_problem()); job_why = why; }
     plugin_free();                      /* out holds copies */
     return n;
@@ -349,6 +365,7 @@ static void one_plugin(void *c, const char *id)
     if (n) say("\n");
     if (p->flags & AAP_SECRET) say("      asks for a password\n");
     if (p->flags & AAP_CATALOG) say("      also needed for listing an archive\n");
+    else if (p->flags & AAP_SECRET) say("      names of files stay readable\n");
 }
 int job_plugins(void)
 {
@@ -440,6 +457,7 @@ int job_list(const char *arg)
     
     say("%lu files, %lu drawers, %lu links, ", r.files, r.dirs, r.links);
     say("%s bytes\n", big(b, r.bytes));
+    if (r.unusable) say("The list could not be unpacked. That does not mean that the archive is damaged.\n");
     header(&r);
     if (r.fstype) { char t[40]; aa_fstype_text(t, r.fstype); say("Saved from: %s\n", t); }
     return r.has_end && !r.defects ? RC_OK : RC_ERROR;
@@ -558,8 +576,13 @@ int job_extract(const char *arg, const char *to, struct aa_extract_opt *o, const
     if (r.failed) say("%lu could not be created\n", r.failed);
     if (r.damaged) say("%lu DAMAGED\n", r.damaged);
     if (r.lost) say("%lu MISSING\n", r.lost);
-    if (o->nselect && !r.files && !r.dirs && !r.links && !r.skipped && !r.failed && !r.damaged && !r.lost) {
+    if (o->nselect && !r.unusable && !r.files && !r.dirs && !r.links && !r.skipped && !r.failed && !r.damaged && !r.lost) {
         complain("no entry matches the given paths");
+        return RC_ERROR;
+    }
+    if (r.unusable) {
+        say("%s", "Not everything could be unpacked here, see the message above. That does not\n"
+            "mean that the archive is damaged: keep it, and try again with what is missing.\n");
         return RC_ERROR;
     }
     if (!AA_CLEAN(&r)) {
@@ -619,7 +642,7 @@ int job_pack(struct aa_backup_opt *o, const char *pack, const LONG *level, char 
             o->codec = AF_XPK; o->codec_param = module;
             o->level = level ? (int)*level : 0;
             if (o->level < 0 || o->level > 100) return complain("XPK has the levels 1 to 100");
-            if (!amicodec_check_xpk(module)) return complain("this XPK module or xpkmaster.library is not available");
+            if (!amicodec_check_xpk(module)) return complain("this XPK module or xpkmaster.library is not available (plugins: PLUGIN instead of PACK)");
         } else return complain("unknown value for PACK");
         if (o->codec == AF_XPK || o->codec == AF_POWERPACKER) {
             int pc = o->codec == AF_POWERPACKER || job_same(module, "RAKE") || job_same(module, "NUKE");
@@ -692,7 +715,11 @@ int job_backup(const char *from, const char *to, struct aa_backup_opt *o, char *
     if (afs->longnames) say("%lu names are longer than 30 characters and do not fit every file system.\n", afs->longnames);
     timing();
     if (r.warnings) say("%lu entries not or not completely saved\n", r.warnings);
-    return r.warnings || lossy ? RC_WARN : RC_OK;
+    if (plugin_failures()) {
+        say("%lu blocks were stored as they are, because of an error:\n", plugin_failures());
+        say("%s\n", (ULONG)name_text(plugin_problem()));
+    }
+    return r.warnings || lossy || plugin_failures() ? RC_WARN : RC_OK;
 }
 
 

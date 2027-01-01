@@ -71,7 +71,7 @@ static int flush(struct job *j, int type)
     if (c && type != AF_BLK_END && (n > 8 || always)) {
         aa_u32 pre = c->external ? 4 : 0, pcrc = crc;
         long k;
-        if (c->ext) c->ext->block(j->nblk, &pcrc);
+        if (c->ext) c->ext->block(j->nblk, type, (aa_u32)j->w.id, &pcrc);
         k = c->pack(j->raw, (long)n, j->pkmem + AF_BLKHEAD + pre,
                     always ? (long)n + c->ext->expand : (long)(n - 1 - pre),
                                 j->work, c == j->codec ? j->o->level : 0, j->o->codec_param);

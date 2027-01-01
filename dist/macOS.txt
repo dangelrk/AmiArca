@@ -13,6 +13,12 @@ The programs are not signed by Apple. If macOS refuses to start them:
 
   xattr -d com.apple.quarantine amiarca amiarca-extract
 
+Plugins (ID.aap, made for macOS) belong into a folder "plugins" next to the
+programs; "./amiarca plugins" lists them. macOS also blocks plugins that were
+downloaded, and then says that it could not check them. If you trust the author:
+
+  xattr -d com.apple.quarantine plugins/*.aap
+
 NO GUARANTEE FOR YOUR DATA. Nobody guarantees that a backup is complete, that
 it can be restored, or that no data is lost. You use AmiArca at your own risk.
 The author gives no warranty and accepts no liability whatsoever, neither for
@@ -26,6 +32,6 @@ Haftung, weder für Datenverlust noch für sonstige Schäden.
 Behalte immer ein zweites Backup, das mit einem anderen Programm gemacht wurde.
 
 Copyright (C) 2026 Ronny Krueger, GNU General Public License, version 3 (GPLv3),
-see LICENSE.txt. Source code: https://github.com/dangelrk/AmiArca
+see LICENSE.txt and, for plugins, LICENSE-PLUGINS.txt. Source code: https://github.com/dangelrk/AmiArca
 The unpackers for XPK and PowerPacker are based on "ancient" by Teemu Suutari,
 see ancient-LICENSE.txt.

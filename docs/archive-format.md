@@ -178,6 +178,8 @@ older readers reject the archive with a clear message:
 
 The CRC32 of the raw data in the block header may be replaced by the plugin, for example with 0. After
 unpacking, the plugin supplies the right value, and the result is checked against that one. The end block always has method 0.
+The plugin also gets the number and the type of the block and the lower half of the archive ID, all from the block header, and may
+make the data depend on them.
 
 Without these wishes bit 0 stays 0: a reader that knows only methods 0 to 2 can then list the archive.
 

@@ -279,7 +279,7 @@ def unarca(s, cap):
     return bytes(out)
 
 
-def rle1(s, num, c, password):
+def rle1(s, num, c, password, kind, aid):
     out, i = bytearray(), 0
     while i < len(s):
         k = s[i]
@@ -293,7 +293,7 @@ def rle1(s, num, c, password):
     return bytes(out), c
 
 
-def xor1(s, num, c, password):
+def xor1(s, num, c, password, kind, aid):
     """demo plugin with a password, plugins/xor1.c"""
     def step(x):
         x ^= x << 13 & NONE32
@@ -303,6 +303,7 @@ def xor1(s, num, c, password):
     for p in password:
         key = step(key ^ p) + 1 & NONE32
     x = (step(key ^ int.from_bytes(s[:4], 'big') or 1) ^ num) or 1
+    x = (step(x) ^ aid & NONE32 ^ kind << 28) or 1
     d = bytearray()
     for b in s[4:]:
         x = step(x)
@@ -313,11 +314,11 @@ def xor1(s, num, c, password):
 PLUGINS = {b'RLE1': rle1, b'XOR1': xor1}
 
 
-def unplug(s, n, num, c, password):
+def unplug(s, n, num, c, password, kind, aid):
     """method 5: -> raw data, CRC32 they must have"""
     if len(s) < 13 or struct.unpack('>I', s[:4])[0] != crc(s[4:]) or s[4:8] not in PLUGINS or s[8:12] != b'\0\1\0\0':
         raise Bad('plugin')
-    r, c = PLUGINS[s[4:8]](s[12:], num, c, password)
+    r, c = PLUGINS[s[4:8]](s[12:], num, c, password, kind, aid)
     return (unarca(r[1], n) if isinstance(r, tuple) else r), c
 
 
@@ -400,7 +401,7 @@ def read(segs, password=b'sesame'):
                 if len(d) != stored:
                     r = None
                 elif m == PLUGIN:
-                    r, c = unplug(d, raw, num, c, password)
+                    r, c = unplug(d, raw, num, c, password, kind, ident)
                 else:
                     r = unpack(m, d, raw)
                 if r is None or len(r) != raw or crc(r) != c:

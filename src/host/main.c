@@ -235,21 +235,6 @@ static int ask(void *c, int what, const char *path, aa_u32 num, char *buf, long 
 /* ---- passwords for plugins ------------------------------------------------------- */
 static const char *passfile;
 
-/* ISO-8859-1 if possible: the same password has to give the same bytes on an Amiga.
- * Length, 0 = none or too long */
-static int password_bytes(char *out, const char *in)
-{
-    size_t o = 0;
-    int narrow = utf8_valid(in) && !utf8_not_latin1(in);
-    for (; *in; in++) {
-        unsigned char c = (unsigned char)*in;
-        if (o == 255) return 0;
-        if (narrow && c >= 0xC2) c = (unsigned char)(c << 6 | (*++in & 63));
-        out[o++] = (char)c;
-    }
-    return (int)o;
-}
-
 static int read_hidden(const char *question, char *b, size_t cap)
 {
     int ok;
@@ -279,17 +264,24 @@ static int read_hidden(const char *question, char *b, size_t cap)
     return ok && !stop;
 }
 
-static int secret(const char *id, int fresh, int again, char *out)
+static int secret(const char *id, int fresh, int again, char *out, const char **why)
 {
     static char b[2][1100];
     char q[80];
     int n = 0;
     if (passfile) {
-        FILE *f = again ? 0 : host_fopen(passfile, "rb");       /* it will not get better */
-        if (f) {
-            if (fgets(b[0], sizeof b[0], f)) { b[0][strcspn(b[0], "\r\n")] = 0; n = password_bytes(out, b[0]); }
-            fclose(f);
+        size_t len;
+        FILE *f;
+        if (again) return 0;                                    /* it will not get better */
+        if (!(f = host_fopen(passfile, "rb"))) { *why = "the password file cannot be opened"; return 0; }
+        len = fread(b[0], 1, sizeof b[0] - 1, f);
+        if (ferror(f)) { len = 0; *why = "the password file cannot be read"; }
+        else {
+            b[0][len] = 0;
+            if (strlen(b[0]) == len) { utf8_compose(b[0]); len = strlen(b[0]); }
+            n = plugin_password(out, b[0], (long)len, why);
         }
+        fclose(f);
     } else while (asking && !stop) {
         sprintf(q, "%sPassword for the plugin %s: ", again ? "Wrong password. " : "", id);
         if (!read_hidden(q, b[0], sizeof b[0]) || !*b[0]) break;
@@ -297,8 +289,12 @@ static int secret(const char *id, int fresh, int again, char *out)
             if (!read_hidden("The same again: ", b[1], sizeof b[1])) break;
             if (strcmp(b[0], b[1])) { fprintf(stderr, "These were different.\n"); continue; }
         }
-        if ((n = password_bytes(out, b[0])) != 0) break;
-        fprintf(stderr, "Too long, at most 255 characters.\n");
+        utf8_compose(b[0]);
+        {
+            const char *w = "";
+            if ((n = plugin_password(out, b[0], (long)strlen(b[0]), &w)) != 0) break;
+            fprintf(stderr, PROG ": %s\n", w);
+        }
     }
     memset(b, 0, sizeof b);
     return n;
@@ -466,6 +462,7 @@ static int cmd_list(const char *arg)
     clear_progress();
     printf("%lu files, %lu folders, %lu links, %llu bytes\n", (unsigned long)r.files, (unsigned long)r.dirs,
            (unsigned long)r.links, r.bytes);
+    if (r.unusable) printf("The list could not be unpacked. That does not mean that the archive is damaged.\n");
     header(&r);
     if (r.fstype) { char t[40]; aa_fstype_text(t, r.fstype); printf("Saved from: %s\n", t); }
     return r.has_end && !r.defects ? RC_OK : RC_ERROR;
@@ -508,8 +505,13 @@ static int cmd_extract(const char *arg, struct aa_extract_opt *o)
     if (r.failed) printf("%lu could not be created\n", (unsigned long)r.failed);
     if (r.damaged) printf("%lu DAMAGED\n", (unsigned long)r.damaged);
     if (r.lost) printf("%lu MISSING\n", (unsigned long)r.lost);
-    if (o->nselect && !r.files && !r.dirs && !r.links && !r.skipped && !r.failed && !r.damaged && !r.lost) {
+    if (o->nselect && !r.unusable && !r.files && !r.dirs && !r.links && !r.skipped && !r.failed && !r.damaged && !r.lost) {
         fprintf(stderr, PROG ": no entry matches the given paths\n");
+        return RC_ERROR;
+    }
+    if (r.unusable) {
+        printf("Not everything could be unpacked on this computer, see the message above. That does\n"
+               "not mean that the archive is damaged: keep it, and try again with what is missing.\n");
         return RC_ERROR;
     }
     if (!AA_CLEAN(&r)) {
@@ -537,6 +539,7 @@ static void one_plugin(const char *id)
     if (n) printf("\n");
     if (p->flags & AAP_SECRET) printf("      asks for a password\n");
     if (p->flags & AAP_CATALOG) printf("      also needed for listing an archive\n");
+    else if (p->flags & AAP_SECRET) printf("      names of files stay readable\n");
 }
 static int cmd_plugins(void)
 {
@@ -652,7 +655,10 @@ static int cmd_create(struct aa_backup_opt *o, const char *config)
     printf(r.verified ? "Archive verified.\n" : "Archive not verified.\n");
     if (strange) printf("%lu name%s cannot be restored unchanged on the Amiga\n", strange, strange == 1 ? "" : "s");
     if (r.warnings) printf("%lu entries not or not completely saved\n", (unsigned long)r.warnings);
-    return r.warnings || strange ? RC_WARN : RC_OK;
+    if (plugin_failures()) {
+        printf("%lu blocks were stored as they are, because of an error: %s\n", (unsigned long)plugin_failures(), plugin_problem());
+    }
+    return r.warnings || strange || plugin_failures() ? RC_WARN : RC_OK;
 }
 #endif
 
@@ -665,7 +671,7 @@ static int run(int ac, char **av)
     int i, n = 0, rc = RC_FAIL, plain = 0;
 #ifndef AA_EXTRACT_ONLY
     struct aa_backup_opt b;
-    const char *config = 0, *plugin = 0;
+    const char *config = 0, *plugin = 0, *method = 0;
     long level = 0;
     int e;
     memset(&b, 0, sizeof b);
@@ -709,12 +715,11 @@ static int run(int ac, char **av)
             plugload_dir(plugdir);
         }
 #ifndef AA_EXTRACT_ONLY
-        else if (OPT("--fast")) { b.codec = AF_LZ4; b.level = 0; }
-        else if (OPT("--best")) { b.codec = AF_LZ4; b.level = 1; }
-        else if (OPT("--arca")) { b.codec = AF_ARCA; b.level = 0; }
-        else if (OPT("--arca-normal")) { b.codec = AF_ARCA; b.level = 1; }
-        else if (OPT("--arca-best")) { b.codec = AF_ARCA; b.level = 2; }
-        else if (OPT("--store")) b.codec = AF_STORE;
+        else if (OPT("--fast") || OPT("--best") || OPT("--arca") || OPT("--arca-normal") || OPT("--arca-best") || OPT("--store")) {
+            method = a;
+            b.codec = OPT("--store") ? AF_STORE : OPT("--fast") || OPT("--best") ? AF_LZ4 : AF_ARCA;
+            b.level = OPT("--arca-best") ? 2 : OPT("--best") || OPT("--arca-normal");
+        }
         else if (ARG("--plugin")) plugin = av[++i];
         else if (ARG("--level")) {
             char *end;
@@ -752,6 +757,14 @@ static int run(int ac, char **av)
         sa.sa_handler = on_signal;
         sigaction(SIGINT, &sa, 0);
         sigaction(SIGTERM, &sa, 0);
+        sigaction(SIGHUP, &sa, 0);      /* else a hidden password would leave the terminal without echo */
+    }
+#endif
+#ifndef AA_EXTRACT_ONLY
+    if (plugin && method) { fprintf(stderr, PROG ": --plugin and %s exclude each other\n", method); goto end; }
+    if ((plugin || level) && strcmp(cmd, "create")) {
+        fprintf(stderr, PROG ": %s is only for create; the archive says which plugin it needs\n", plugin ? "--plugin" : "--level");
+        goto end;
     }
 #endif
     if (!quiet) fputs(PROG " " AA_VERSION " (" AA_DATE ")\n", stderr);

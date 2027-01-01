@@ -58,15 +58,15 @@ if os.environ.get('AA_LIBS'):
 else: steps += ['type k'] * 4           # from Arca on
 steps += ['click %d' % MODULE, 'clear', 'type xor1\\n', 'wait 50', 'shot plugin', *field(FILES, 'DH0:src'), *field(ARCHIVE, 'DH0:plug'),
     'type b', 'wait 150', 'type sesame', 'shot password', 'type \\n', 'wait 50', 'type sesame\\n', 'idle', 'shot plugindone',
-    'type v', 'wait 150', 'type no\\n', 'wait 100', 'type sesame\\n', 'idle', 'shot pluginverify',
-    'type m', 'wait 100', 'shot plugins', 'at 40 20', 'wait 50', 'shot pluginlist']      # the first one
+    'type v', 'wait 150', 'type no\\n', 'wait 400', 'type sesame\\n', 'idle', 'shot pluginverify',
+    'type m', 'wait 100', 'shot pluginids', 'at 40 20', 'wait 50', 'shot pluginlist']      # the first one
 steps += ['close']
 text = []
 for s in steps:
     if s == 'key-clear': text.append('clear')
     else: text.append(s)
 (W / 'steps').write_text('\n'.join(text) + '\n', 'latin1')
-env = dict(os.environ, EXTRA='ntsc_mode = 1')
+env = dict(os.environ, EXTRA='ntsc_mode = 1', RETRY=os.environ.get('RETRY', '5'), STALL='90')
 r = subprocess.run([ROOT / 'tools/emu.sh', machine, W, 'Run >NIL: <NIL: gui_drive steps >DH0:drive.txt\nAmiArca\nEcho >DH0:rc.txt "$RC"\nWait 2', os.environ.get('AA_TIME', '400')], env=env)
 
 from shot import png

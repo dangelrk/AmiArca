@@ -182,7 +182,8 @@ Dasselbe in der Shell:
                     wählen
     Level           LZ4: Fast oder Best; Arca: Fast, Normal, Best;
                     PowerPacker: 0 bis 4;
-                    XPK: 10 bis 100, bei Auto entscheidet das Modul
+                    XPK: 10 bis 100, bei Auto entscheidet das Modul;
+                    Plugins: ihre eigenen Stufen
     Parts           Größe der Segmentdateien
     Exclude         Muster für Dateien, die ausgelassen werden,
                     durch Leerzeichen getrennt; "in Anführungs-
@@ -455,7 +456,15 @@ neben AmiArca (lege sie an, wenn sie fehlt) oder nach LIBS:AmiArca.
     AmiArcaCLI BACKUP Work: Backup:Work-1 PLUGIN ABCD LEVEL 2
 
 PLUGINS zeigt die installierten und ihre Stufen. Im Fenster wählst du
-unter Pack den Eintrag Plugin und dann den Namen.
+unter Pack den Eintrag Plugin. Ein einzelnes Plugin wird gleich
+eingetragen, bei mehreren öffnet sich eine Liste (oder Taste M).
+
+Zum Wiederherstellen, Prüfen und Auflisten musst du nichts auswählen:
+Das Archiv sagt, welches Plugin es braucht. Es muss nur installiert
+sein.
+
+Liegt AmiArcaCLI in C:, findet es die Schublade Plugins von AmiArca
+nicht. Nimm dann LIBS:AmiArca, dort suchen beide Programme.
 
 @{b}Ohne das Plugin kann niemand das Archiv auspacken.@{ub} Hebe seine Datei
 neben dem Backup auf, auch die für den PC, und nimm sie mit auf die
@@ -469,6 +478,9 @@ Leuten, denen du vertraust.
 Manche Plugins fragen nach einem Passwort, beim Sichern zweimal. Ohne
 das Passwort sind die Daten verloren, einen Ausweg gibt es nicht. Mit
 PASSFILE liest AmiArcaCLI es aus der ersten Zeile einer Datei.
+
+AmiArca-Boot.adf hat die amerikanische Tastatur. Buchstaben ohne
+Umlaute, außer Y und Z, und Ziffern liegen überall gleich.
 
 Wie sicher die Daten sind, hängt allein vom Plugin ab. Die Zahl der
 Dateien und die Größe des Archivs sind immer zu sehen. Während des
@@ -497,8 +509,8 @@ nicht mehr startet. Es gibt zwei Wege dorthin.
 Ein Script für den Installer deines AmigaOS. Starte es mit einem
 Doppelklick. Es formatiert eine Diskette und kopiert darauf beide
 Programme, den Dateiauswähler, die Tastaturbelegung, die du benutzt,
-die Uhr und ein paar Befehle, auf Wunsch auch PowerPacker, XPK und
-die Plugins von AmiArca.
+die Uhr und ein paar Befehle, auf Wunsch auch PowerPacker und XPK,
+dazu vorhandene Plugins von AmiArca.
 Fehlt etwas, fragt es nach der Systemdiskette. Aktiviere deren
 Schreibschutz, bevor du sie einlegst.
 
@@ -513,7 +525,8 @@ Diese Diskette enthält Dateien deines AmigaOS. @{b}Gib sie nicht weiter.@{ub}
 Ein Diskettenabbild ohne Dateien von AmigaOS. Schreib es auf eine
 Diskette oder benutze es in einem Diskettenemulator. Pfade musst du
 hier tippen, die Tastatur ist amerikanisch, und die Uhr wird nicht
-gelesen.
+gelesen. Plugins, die du brauchst, kopierst du in ihre Schublade
+Plugins.
 
 @{u}Die Systempartition wiederherstellen@{uu}
 
@@ -655,9 +668,15 @@ Alles andere wurde gesichert, der Rückgabewert ist 5.
 
 Installiere XPK mit dem Modul, das beim Sichern benutzt wurde.
 
-@{u}"plugin ABCD: not found"@{uu}
+@{u}"plugin ABCD: not found in ..."@{uu}
 
-Kopiere ABCD.aap in die Schublade Plugins neben AmiArca.
+Kopiere ABCD.aap in die Schublade Plugins neben AmiArca oder nach
+LIBS:AmiArca. Das Archiv ist nicht beschädigt.
+
+@{u}"Not everything could be unpacked here"@{uu}
+
+Ein Plugin oder XPK-Modul fehlt, oder das Passwort ist falsch. Hebe
+das Archiv auf und versuche es noch einmal.
 
 @{u}"The target is the running system"@{uu}
 
@@ -740,7 +759,8 @@ Copyright (C) 2026-2027 Ronny Krueger
 
 AmiArca ist freie Software. Du darfst es unter den Bedingungen der GNU
 General Public License weitergeben und verändern, Version 3. Der
-Text steht in der Datei LICENSE.
+Text steht in der Datei LICENSE. Plugins dürfen jede Lizenz haben,
+siehe die Datei LICENSE-PLUGINS.
 
 AmiArca wird in der Hoffnung verteilt, dass es nützlich ist, aber
 @{b}ohne jede Gewährleistung@{ub}. Das gilt auch für die Sicherheit deiner

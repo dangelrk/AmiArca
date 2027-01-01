@@ -174,7 +174,7 @@ Name           the XPK module or the @{"plugin" link Plugins}, if Pack is XPK or
                with "..." or the key M
 Level          LZ4: Fast or Best; Arca: Fast, Normal or Best;
                PowerPacker: 0 to 4; XPK: 10 to 100, or Auto =
-               the module decides
+               the module decides; plugins: their own
 Parts          size of the segment files
 Exclude        @{"patterns" link Exclude} of files to leave out, separated by
                spaces, "in quotes" if they contain spaces
@@ -432,7 +432,14 @@ or into LIBS:AmiArca.
     AmiArcaCLI BACKUP Work: Backup:Work-1 PLUGIN ABCD LEVEL 2
 
 PLUGINS lists the installed ones and their levels. In the window,
-choose Plugin under Pack, then the name.
+choose Plugin under Pack. A single plugin is filled in, several are
+shown in a list (or press M).
+
+To restore, verify or list, you need not choose anything: the archive
+says which plugin it needs. It only has to be installed.
+
+If AmiArcaCLI is in C:, it does not find the drawer Plugins of AmiArca.
+Use LIBS:AmiArca then; both programs look there.
 
 @{b}Without the plugin nobody can unpack the archive.@{ub} Keep its file next
 to the backup, also the one for a PC, and take it to the boot disk.
@@ -445,6 +452,9 @@ people you trust.
 Some plugins ask for a password, twice for a backup. Without the
 password the data is lost; there is no way around it. With PASSFILE,
 AmiArcaCLI takes it from the first line of a file.
+
+AmiArca-Boot.adf has the American keyboard. Letters without accents,
+except Y and Z, and digits are the same on every keyboard.
 
 How safe the data is depends on the plugin alone. The number of files
 and the size of the archive can always be seen. While a backup runs, the
@@ -473,7 +483,7 @@ start any more. Two ways to get one:
 A script for the Installer of your AmigaOS. Start it with a
 double-click. It formats a disk and copies to it: both programs, the
 file requester, the keymap you use, the clock and a few commands, on
-request also PowerPacker, XPK and plugins. It asks for the system disk if
+request also PowerPacker and XPK, and plugins. It asks for the system disk if
 something is missing. Write protect your system disks before you
 insert them.
 
@@ -486,7 +496,8 @@ This disk contains files of your AmigaOS. @{b}Do not pass it on.@{ub}
 
 A disk image, free of files of AmigaOS. Write it to a floppy disk or
 use it in a floppy emulator. Paths have to be typed, the keyboard is
-American, the clock is not read.
+American, the clock is not read. Copy plugins you need into its drawer
+Plugins.
 
 @{b}Restoring the system partition@{ub}
 
@@ -625,8 +636,13 @@ PROBLEMS
 @{b}"this archive needs xpkmaster.library"@{ub}
   Install XPK with the module that was used for the backup.
 
-@{b}"plugin ABCD: not found"@{ub}
-  Copy ABCD.aap into the drawer Plugins next to AmiArca.
+@{b}"plugin ABCD: not found in ..."@{ub}
+  Copy ABCD.aap into the drawer Plugins next to AmiArca or into
+  LIBS:AmiArca. The archive is not damaged.
+
+@{b}"Not everything could be unpacked here"@{ub}
+  A plugin or an XPK module is missing, or the password is wrong. Keep
+  the archive and try again.
 
 @{b}The target is the running system@{ub}
   Files in use cannot be replaced. Use the @{"boot disk" link Boot}.
@@ -707,7 +723,7 @@ Copyright (C) 2026-2027 Ronny Krueger
 AmiArca is free software: you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the
 Free Software Foundation, version 3 of the License only. See the file
-LICENSE.
+LICENSE. Plugins may have any licence, see the file LICENSE-PLUGINS.
 
 This program is distributed in the hope that it will be useful, but
 @{b}WITHOUT ANY WARRANTY@{ub}; without even the implied warranty of

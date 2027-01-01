@@ -83,7 +83,8 @@ static void trip(void *a, void *b, long n, aap_u32 number)
     if (cap < 1) return;
     memset(pk, 0xEE, (size_t)(cap + GUARD)); memset(out, 0xEE, (size_t)(n + GUARD));
     memcpy(out, raw, (size_t)n);
-    x.number = number; x.crc = crc;
+    memset(&x, 0, sizeof x);
+    x.number = number; x.crc = crc; x.type = AAP_DATA; x.archive = 0x12345678;
     k = p->pack(a, &x, raw, (aap_s32)n, pk, (aap_s32)cap);
     CHECK(!memcmp(raw, out, (size_t)n), "pack() changed its input");
     CHECK(guarded(pk, cap), "pack() wrote beyond cap");
@@ -112,6 +113,7 @@ int main(void)
     CHECK(p->magic == AAP_MAGIC && p->api == AAP_API && p->size == sizeof *p, "magic, api or size");
     for (i = 0; i < 4; i++) CHECK((p->id[i] >= 'A' && p->id[i] <= 'Z') || (p->id[i] >= '0' && p->id[i] <= '9'), "id");
     CHECK(p->expand <= AAP_EXPANDMAX && p->version <= 65535 && p->name && p->info, "description");
+    CHECK(!(p->flags & AAP_SECRET) || p->flags & AAP_ALWAYS, "AAP_SECRET without AAP_ALWAYS");
     CHECK(!p->deflevel || (p->deflevel > 0 && p->deflevel < n), "deflevel");
     raw = malloc(MAXN + GUARD); out = malloc(MAXN + GUARD); pk = malloc(MAXN + AAP_EXPANDMAX + GUARD);
     if (!raw || !out || !pk) { printf("not enough memory\n"); return 20; }
@@ -137,7 +139,8 @@ int main(void)
         long len = 1 + rnd() % 3000, cap = p->flags & AAP_ALWAYS ? len + (long)p->expand : len, k, r;
         aap_u8 *in;
         fill(raw, len, i & 3); memset(pk, 0, (size_t)cap);
-        x.number = (aap_u32)i; x.crc = 1;
+        memset(&x, 0, sizeof x);
+        x.number = (aap_u32)i; x.crc = 1; x.type = AAP_DATA;
         k = p->pack(a, &x, raw, (aap_s32)len, pk, (aap_s32)cap);
         if (k <= 0 || i % 5 == 0) { k = len; fill(pk, k, 1); }
         else if (i % 5 == 1) k = 1 + rnd() % k;
@@ -158,7 +161,8 @@ int main(void)
             char w[16];
             sprintf(w, "wrong%d", i);
             a = start(1, 0, "secret", &err); b = start(0, 0, w, &err);
-            x.number = 5; x.crc = 1;
+            memset(&x, 0, sizeof x);
+            x.number = 5; x.crc = 1; x.type = AAP_DATA;
             if (!b) noticed += err == AAP_E_SECRET;
             else {
                 long k = p->pack(a, &x, raw, 1000, pk, 1000 + (aap_s32)p->expand);
@@ -168,6 +172,21 @@ int main(void)
             p->close(a);
         }
         CHECK(noticed >= 19, "a wrong password does not give AAP_E_SECRET");
+        /* the same password, but the block is from another archive, another place or the other list */
+        a = start(1, 0, "secret", &err); b = start(0, 0, "secret", &err);
+        for (noticed = i = 0; a && b && i < 3; i++) {
+            long k;
+            memset(&x, 0, sizeof x);
+            x.number = 5; x.crc = 1; x.type = AAP_DATA; x.archive = 77;
+            k = p->pack(a, &x, raw, 1000, pk, 1000 + (aap_s32)p->expand);
+            if (!i) x.archive++;
+            if (i == 1) x.number++;
+            if (i == 2) x.type = AAP_LIST;
+            noticed += k > 0 && p->unpack(b, &x, pk, (aap_s32)k, out, 1000) < 0;
+        }
+        if (a) p->close(a);
+        if (b) p->close(b);
+        if (noticed < 3) printf("Note: blocks can be moved to another place or archive without being noticed\n");
     }
 
     /* every request for memory fails once */
@@ -175,7 +194,7 @@ int main(void)
         struct aap_block x;
         long k = 0;
         calls = 0; failat = i;
-        fill(raw, 5000, 2); x.number = 1; x.crc = 1;
+        fill(raw, 5000, 2); memset(&x, 0, sizeof x); x.number = 1; x.crc = 1; x.type = AAP_DATA;
         if ((a = start(1, 0, "secret", &err)) != 0) { k = p->pack(a, &x, raw, 5000, pk, 5000 + (aap_s32)p->expand); p->close(a); }
         else CHECK(err < 0, "open() failed without an error");
         if ((b = start(0, 0, "secret", &err)) != 0) { if (k > 0) p->unpack(b, &x, pk, (aap_s32)k, out, 5000); p->close(b); }

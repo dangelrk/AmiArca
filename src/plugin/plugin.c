@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2027 Ronny Krueger
+ * Additional permission for plugins of any licence: LICENSE-PLUGINS
  *
  * plugin.c -- plugins as method 5 of the core. The stored data of a block begins with the
  * ID and the version of the plugin, so every block says what it needs. The plugin is loaded
@@ -10,6 +11,12 @@
 
 #define HEAD 8                          /* ID, version, reserved */
 #define SECRETMAX 255
+/* a path of the PC may be in it */
+#ifdef AMIGA
+#define PROBLEMMAX 160
+#else
+#define PROBLEMMAX (AA_FULLPATH + 160)
+#endif
 
 static struct aa_env *env;
 static const struct plugin_os *os;
@@ -29,9 +36,12 @@ static aa_u32 *crcp;
 static struct aap_block blk;
 static void *work;
 static long worksize;
-static char problem[120];
+static char problem[PROBLEMMAX];
+static const char *nosecret;            /* why there is no password */
+static aa_u32 failures;
 
 const char *plugin_problem(void) { return problem; }
+aa_u32 plugin_failures(void) { return failures; }
 
 static void fail(const char *id, const char *why)
 {
@@ -119,13 +129,43 @@ static void unload(void)
 static const char *check(const struct aap_plugin *p, const char *id)
 {
     if (!p || p->magic != AAP_MAGIC) return "this file is not a plugin for AmiArca";
-    if (p->api != AAP_API || p->size < sizeof *p || p->flags & ~(aap_u32)(AAP_ALWAYS | AAP_CATALOG | AAP_SECRET))
+    if (p->api != AAP_API || p->size < PLUGIN_SIZE1 || p->flags & ~(aap_u32)(AAP_ALWAYS | AAP_CATALOG | AAP_SECRET))
         return "made for another version of AmiArca";
+    /* blocks that do not get smaller would be readable without the password */
+    if (p->flags & AAP_SECRET && !(p->flags & AAP_ALWAYS)) return "asks for a password, but would not hide everything";
     if (os->cpu && p->cpu > (aap_u32)os->cpu()) return "needs a better processor";
     if (memcmp(p->id, id, 4)) return "the file has the name of another plugin";
     if (p->expand > AAP_EXPANDMAX || p->version > 65535 || !p->name || !p->info || !p->open || !p->pack || !p->unpack || !p->close ||
         p->deflevel < 0 || (p->deflevel && p->deflevel >= plugin_levels(p))) return "its description is not valid";
     return 0;
+}
+
+int plugin_password(char *out, const char *in, long n, const char **why)
+{
+    const unsigned char *s = (const unsigned char *)in;
+    long i, k;
+    int utf8 = 1, wide = 0, o = 0;
+    if (n > 2 && s[0] == 0xEF && s[1] == 0xBB && s[2] == 0xBF) { s += 3; n -= 3; }
+    /* also of the kind that has no mark: a password has no zeros */
+    if (n > 1 && ((s[0] == 0xFF && s[1] == 0xFE) || (s[0] == 0xFE && s[1] == 0xFF))) wide = 1;
+    for (i = 0; i < n && s[i] != 13 && s[i] != 10; i++) if (!s[i]) wide = 1;
+    if (wide) { *why = "the password file is in UTF-16; please save it as UTF-8"; return 0; }
+    n = i;
+    for (i = 0; i < n && utf8; i += k) {
+        k = s[i] < 0x80 ? 1 : s[i] >= 0xC2 && s[i] < 0xE0 ? 2 : s[i] >= 0xE0 && s[i] < 0xF0 ? 3 : s[i] >= 0xF0 && s[i] < 0xF5 ? 4 : 0;
+        if (!k || i + k > n) { utf8 = 0; break; }
+        if (k > 2 || s[i] > 0xC3) wide = 1;
+        { long m; for (m = 1; m < k; m++) if ((s[i + m] & 0xC0) != 0x80) utf8 = 0; }
+    }
+    if (utf8 && wide) { *why = "the password has characters that do not exist on an Amiga (ISO-8859-1)"; return 0; }
+    for (i = 0; i < n; i++) {
+        unsigned c = s[i];
+        if (o == SECRETMAX) { memset(out, 0, SECRETMAX); *why = "the password is too long, at most 255 characters"; return 0; }
+        if (utf8 && c >= 0xC2) c = (c << 6 | (s[++i] & 63)) & 255;
+        out[o++] = (char)c;
+    }
+    if (!o) *why = "the password is empty";
+    return o;
 }
 
 static int load(const char *id)
@@ -147,7 +187,9 @@ static int ask(int fresh, int again)
 {
     int n;
     memset(secret, 0, sizeof secret);
-    n = os->secret(cur.id, fresh, again, secret);
+    nosecret = 0;
+    n = os->secret(cur.id, fresh, again, secret, &nosecret);
+    if (!nosecret) nosecret = "no password";
     secretlen = n > 0 && n <= SECRETMAX ? n : 0;
     return secretlen;
 }
@@ -169,7 +211,12 @@ static aap_s32 start(int packing, aap_u32 version)
 }
 
 /* ---- method 5 ------------------------------------------------------------------------- */
-static void p_block(aa_u32 num, aa_u32 *crc) { blk.number = num; blk.crc = *crc; crcp = crc; }
+static void p_block(aa_u32 num, int type, aa_u32 archive, aa_u32 *crc)
+{
+    memset(&blk, 0, sizeof blk);
+    blk.number = num; blk.type = (aap_u32)type; blk.archive = archive; blk.crc = *crc;
+    crcp = crc;
+}
 
 static long p_pack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *w, int lv, const char *param)
 {
@@ -178,7 +225,11 @@ static long p_pack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *w, int lv, 
     if (!cur.p || cap <= HEAD) return 0;
     if ((k = start(1, cur.p->version)) == 0)
         k = cur.p->pack(cur.state, &blk, s, (aap_s32)n, d + HEAD, (aap_s32)(cap - HEAD));
-    if (k <= 0 || k > cap - HEAD) { fail(cur.id, k < 0 ? reason(k) : "a block does not fit"); return 0; }
+    if (k <= 0 || k > cap - HEAD) {
+        if (k) failures++;              /* 0 is no error */
+        fail(cur.id, k < 0 ? reason(k) : "a block does not fit");
+        return 0;
+    }
     memcpy(d, cur.id, 4);
     put16(d + 4, (aa_u32)cur.p->version); put16(d + 6, 0);
     *crcp = (aa_u32)blk.crc;
@@ -198,7 +249,7 @@ static long p_unpack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *w)
     char raw[5], id[5];
     aap_u32 version;
     aap_s32 k;
-    int tries;
+    int tries, opened;
     struct aap_block b = blk;
     (void)w;
     if (n <= HEAD) return -1;
@@ -212,12 +263,16 @@ static long p_unpack(const aa_u8 *s, long n, aa_u8 *d, long cap, void *w)
         if (cur.p->flags & AAP_SECRET && (!secretlen || tries)) {
             if (tries == 3) return refuse(id, reason(AAP_E_SECRET));
             shut();
-            if (!ask(0, tries)) return refuse(id, tries ? reason(AAP_E_SECRET) : "no password");
+            if (!ask(0, tries)) return refuse(id, tries ? reason(AAP_E_SECRET) : nosecret);
         }
         blk = b;
-        if ((k = start(0, version)) == 0) k = cur.p->unpack(cur.state, &blk, s + HEAD, (aap_s32)(n - HEAD), d, (aap_s32)cap);
+        k = start(0, version);
+        opened = !k;
+        if (opened) k = cur.p->unpack(cur.state, &blk, s + HEAD, (aap_s32)(n - HEAD), d, (aap_s32)cap);
         if (k != AAP_E_SECRET || !(cur.p->flags & AAP_SECRET) || proven) break;
     }
+    /* there may be enough for the next block */
+    if (k == AAP_E_MEMORY && opened) { fail(id, reason(k)); return AA_UNPACK_OTHER; }
     if (k == AAP_E_MEMORY || k == AAP_E_VERSION) return refuse(id, reason(k));
     if (k < 0) return -1;
     proven = 1;
@@ -242,7 +297,7 @@ int plugin_use(struct aa_backup_opt *o, const char *id, long lv)
     n = plugin_levels(cur.p);
     if (lv < 0 || lv > n) { fail(name, n ? "there is no such level" : "has no levels"); return 0; }
     level = lv ? (int)lv - 1 : (int)cur.p->deflevel;
-    if (cur.p->flags & AAP_SECRET && !ask(1, 0)) { fail(name, "no password"); return 0; }
+    if (cur.p->flags & AAP_SECRET && !ask(1, 0)) { fail(name, nosecret); return 0; }
     blocksize = (aap_u32)o->blocksize;
     /* complain before anything is written */
     if ((e = start(1, cur.p->version)) != 0) { fail(name, reason(e)); return 0; }
@@ -263,7 +318,7 @@ int plugin_find(struct aa_fs *fs, const char *dir, void (*show)(const char *id))
     if (!t) return 0;
     if (!fs->dir_open(fs->ctx, dir, &h)) {
         while (fs->dir_next(fs->ctx, h, t->name, &t->info) > 0) {
-            if (t->info.kind != AF_KIND_FILE || strlen(t->name) != 8 || !aa_path_equal(t->name + 4, PLUGIN_EXT, AF_ENC_AMIGA)) continue;
+            if ((t->info.kind != AF_KIND_FILE && t->info.kind != AF_KIND_LINK) || strlen(t->name) != 8 || !aa_path_equal(t->name + 4, PLUGIN_EXT, AF_ENC_AMIGA)) continue;
             t->name[4] = 0;
             if (plugin_id(id, t->name)) { show(id); n++; }
         }
@@ -288,4 +343,5 @@ void plugin_free(void)
     secretlen = proven = 0;
     ext.always = ext.catalog = 0; ext.expand = 0;
     refused[0] = problem[0] = 0;
+    failures = 0;
 }

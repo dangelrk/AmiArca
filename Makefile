@@ -31,7 +31,7 @@ endif
 SAN     ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
 endif
 
-.PHONY: help amiga host host-test core test pc-test xtest emu-test emu-fs emu-cli emu-gui emu-console emu-boot emu-make-bootdisk bootdisk package hello emu-hello proto spec-test plugins plugins-amiga plugin-test clean
+.PHONY: help amiga host host-test core test pc-test xtest emu-test emu-fs emu-cli emu-gui emu-console emu-boot emu-make-bootdisk bootdisk package hello emu-hello proto spec-test plugins plugins-amiga plugins-amigatest plugin-test clean
 help:
 	@echo "make host       amiarca and amiarca-extract for this computer (bin/host/)"
 	@echo "make amiga      AmiArca and AmiArcaCLI for the Amiga, 68000 and 68020 (bin/amiga/)"
@@ -141,7 +141,7 @@ build/emu/fs/test_amifs: tests/test_amifs.c src/amiga/amifs.c $(AMIHDR) $(CORE_O
 	@mkdir -p $(@D)
 	$(VC) -cpu=68000 -DAMIGA $(INC) -o $@ tests/test_amifs.c src/amiga/amifs.c $(CORE_O) -lamiga
 emu-fs: build/emu/fs/test_amifs
-	tools/emu.sh a1200 build/emu/fs "test_amifs >DH0:out.txt" 540
+	RETRY=6 STALL=120 tools/emu.sh a1200 build/emu/fs "test_amifs >DH0:out.txt" 540
 
 build/emu/gui_drive: tests/gui_drive.c
 	@mkdir -p $(@D)
@@ -197,6 +197,9 @@ plugins:
 	$(MAKE) -C plugins host HOSTCC="$(HOSTCC)"
 plugins-amiga:
 	$(MAKE) -C plugins amiga VC='$(subst $$,$$$$,$(VC))'
+# tester for the plugins as Amiga programs, build/plugins/amitest-...
+plugins-amigatest:
+	$(MAKE) -C plugins amigatest VC='$(subst $$,$$$$,$(VC))'
 plugin-test:
 	$(MAKE) -C plugins test HOSTCC="$(HOSTCC)" SAN="$(SAN)"
 

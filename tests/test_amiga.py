@@ -30,6 +30,9 @@ shutil.copytree(PLUG / 'amiga/Plugins', W / 'Plugins')
 (W / 'pass').write_bytes('Schlüssel\n'.encode('latin-1'))
 (W / 'wrong').write_bytes(b'sesame\n')
 (W / 'pass.pc').write_text('Schlüssel\n', encoding='utf-8')
+(W / 'pass.16').write_bytes('Schlüssel\n'.encode('utf-16'))
+(W / 'Libs/AmiArca').mkdir(parents=True)
+shutil.copy(PLUG / 'amiga/Plugins/RLE1.aap', W / 'Libs/AmiArca')         # in both drawers
 (S / 'text').write_text('hello\n' * 500)
 (S / 'random').write_bytes(os.urandom(70000))
 (S / 'nothing').write_bytes(b'')
@@ -157,14 +160,18 @@ do('RESTORE arcpx backpx PASSFILE pass', 0)
 do('LIST arcx PASSFILE pass', 0)
 wrong = do('RESTORE arcx backw PASSFILE wrong NOASK', 10)
 nopass = do('VERIFY arcx NOASK', 10)
-do('BACKUP src arcq PLUGIN NONE', 20)
+utf8 = do('VERIFY arcx PASSFILE pass.pc', 0)         # the same file as on the PC
+utf16 = do('VERIFY arcx PASSFILE pass.16', 10)
+nofile = do('VERIFY arcx PASSFILE missing', 10)
+do('RESTORE arcx backs text PASSFILE pass', 0)
+none = do('BACKUP src arcq PLUGIN NONE', 20)
 do('BACKUP src arcq PLUGIN XOR1 LEVEL 3 PASSFILE pass', 20)
 do('BACKUP src arcq PLUGIN RLE1 PACK FAST', 20)
 do('BACKUP src arcq PLUGIN PROG', 20)
 
-env = dict(os.environ)
+env = dict(os.environ, RETRY=os.environ.get('RETRY', '8'), STALL='40')
 r = subprocess.run([str(Path(__file__).resolve().parent.parent / 'tools' / 'emu.sh'), machine, str(W),
-                    '\n'.join(script), os.environ.get('AA_TIME', '500')], env=env, capture_output=True, text=True)
+                    '\n'.join(script), os.environ.get('AA_TIME', '500')], env=env, stdout=subprocess.PIPE, text=True)
 got = (W / 'rc.txt').read_text().split()
 text = {i: (W / ('%d.txt' % i)).read_text('latin-1') if (W / ('%d.txt' % i)).exists() else '' for i in range(1, n + 1)}
 if '-v' in sys.argv:
@@ -209,7 +216,11 @@ for a, w in (('arcf', {X.decode(): b'precious'}), ('arcd', {X.decode(): None, X.
 assert 'could not be created: makefile' in text[case]
 pc('extract', W / 'arccase', W / 'hcase')
 assert tree(W / 'hcase') == {'Makefile': b'one'}
-assert 'RLE1  Run length' in text[plugins] and '2 packed (default)' in text[plugins] and text[plugins].count('cannot be used') == 2, text[plugins]
+assert 'RLE1  Run length' in text[plugins] and '2 packed (default)' in text[plugins] and text[plugins].count('cannot be used') == 2 and text[plugins].count('RLE1') == 1, text[plugins]
+assert 'not found in PROGDIR:Plugins or LIBS:AmiArca' in text[none], text[none]
+assert 'UTF-16' in text[utf16] and 'cannot be opened' in text[nofile]
+for i in (wrong, nopass): assert 'archive is damaged or' not in text[i] and 'try again with what is missing' in text[i], text[i]
+assert tree(W / 'backs') == {'text': want['text']}
 assert 'compression: plugin RLE1' in text[rle] and 'still in use 0' in text[rle] and 'still in use 0' in text[xor]
 for d in ('backr', 'backx', 'backpx'):
     assert tree(W / d) == want, d

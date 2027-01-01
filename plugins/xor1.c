@@ -30,11 +30,14 @@ static aap_u32 step(aap_u32 x)
     return x;
 }
 
-static void mix(const struct state *t, const aap_u8 *salt, aap_u32 number, const aap_u8 *s, aap_u8 *d, aap_s32 n)
+static void mix(const struct state *t, const aap_u8 *salt, const struct aap_block *b, const aap_u8 *s, aap_u8 *d, aap_s32 n)
 {
     /* the same for no two blocks: otherwise equal blocks would look equal */
     aap_u32 x = t->key ^ ((aap_u32)salt[0] << 24 | (aap_u32)salt[1] << 16 | (aap_u32)salt[2] << 8 | salt[3]);
-    x = step(x ? x : 1) ^ number;
+    x = step(x ? x : 1) ^ b->number;
+    /* ... and a block from another archive is noticed. A real cipher puts number, type and
+     * archive into the data that is authenticated */
+    x = step(x ? x : 1) ^ b->archive ^ b->type << 28;
     if (!x) x = 1;
     while (n--) { x = step(x); *d++ = (aap_u8)(*s++ ^ (x >> 11)); }
 }
@@ -72,7 +75,7 @@ static aap_s32 xor_pack(void *state, struct aap_block *b, const aap_u8 *s, aap_s
     for (i = 0; i < 4; i++) d[8 + i] = (aap_u8)(b->crc >> (24 - 8 * i));
     b->crc = 0;
     if (!k) for (k = 0; k < n; k++) d[HEAD + k] = s[k];
-    mix(t, t->salt, b->number, d + 4, d + 4, k + HEAD - 4);
+    mix(t, t->salt, b, d + 4, d + 4, k + HEAD - 4);
     return k + HEAD;
 }
 
@@ -83,7 +86,7 @@ static aap_s32 xor_unpack(void *state, struct aap_block *b, const aap_u8 *s, aap
     aap_s32 k = n - HEAD;
     if (k < 1) return AAP_E_DATA;
     if (!(tmp = t->host->alloc((aap_u32)n))) return AAP_E_MEMORY;
-    mix(t, s, b->number, s + 4, tmp, n - 4);
+    mix(t, s, b, s + 4, tmp, n - 4);
     /* AmiArca has checked that the data is undamaged. So it is the password. */
     if (tmp[1] || tmp[2] || tmp[3] || (tmp[0] && tmp[0] != 2)) k = AAP_E_SECRET;
     else {

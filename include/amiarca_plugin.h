@@ -30,9 +30,14 @@ typedef unsigned char  aap_u8;
                            readable without the plugin */
 #define AAP_CATALOG 2   /* the list of files goes through the plugin, too. Without this flag,
                            everybody can list the archive */
-#define AAP_SECRET  4   /* ask the user for a password and pass it to open() */
+#define AAP_SECRET  4   /* ask the user for a password and pass it to open(). Only together with
+                           AAP_ALWAYS */
 
 #define AAP_EXPANDMAX 240
+
+/* type of a block */
+#define AAP_DATA 1              /* contents of files */
+#define AAP_LIST 2              /* list of files, only with AAP_CATALOG */
 
 /* cpu: what the plugin needs on an Amiga; checked before anything in it is called */
 #define AAP_CPU_68000 0
@@ -53,6 +58,12 @@ struct aap_block {
     aap_u32 crc;                /* CRC32 of the raw data. It is stored readable in the archive.
                                    pack() may put something else here (0, for example); unpack()
                                    then has to put the right value back */
+    /* Where the block belongs. Encryption with authentication should cover number, type and
+     * archive; otherwise somebody could move blocks from one archive to another */
+    aap_u32 type;               /* AAP_DATA or AAP_LIST */
+    aap_u32 archive;            /* random number of the archive; it is in every block, so it is
+                                   also known if other parts of the archive are lost */
+    aap_u32 reserved[4];        /* 0 */
 };
 
 /* What the program offers; valid until close() returns */
@@ -76,7 +87,7 @@ struct aap_open {
     aap_s32 level;              /* number in levels[], from 0; only with packing */
     aap_u32 version;            /* version of the plugin that packed the data */
     const aap_u8 *secret;       /* with AAP_SECRET: 1 to 255 bytes, ISO-8859-1 on all systems.
-                                   Only valid until open() returns */
+                                   Only valid until open() returns: keep what you need */
     aap_s32 secretlen;
 };
 

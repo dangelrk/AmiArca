@@ -1,0 +1,14 @@
+AmiArca: additional permission for plugins
+Copyright (C) 2026-2027 Ronny Krueger
+
+AmiArca is licensed under the GNU General Public License, version 3 only (see
+the file LICENSE), with this additional permission:
+
+As an additional permission under section 7 of the GNU General Public License,
+version 3, the copyright holder of AmiArca permits loading and using plugins
+that communicate with AmiArca only through the interface in amiarca_plugin.h,
+whatever the licence of these plugins is, and distributing AmiArca together
+with them. This does not change the licence of AmiArca itself.
+
+The interface amiarca_plugin.h and the files in the folder plugins are under the
+MIT licence.

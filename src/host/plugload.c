@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2027 Ronny Krueger
+ * Additional permission for plugins of any licence: LICENSE-PLUGINS
  *
  * plugload.c -- loads plugins on a PC: ID.aap is a DLL, .so or .dylib. Only from one folder,
  * always by its complete path: a file next to an archive must never be executed.
@@ -17,8 +18,10 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <dirent.h>
 #include <dlfcn.h>
 #include <limits.h>
+#include <strings.h>
 #include <unistd.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
@@ -64,13 +67,29 @@ typedef const struct aap_plugin *getter(void);
 
 void *plugload(const char *id, const struct aap_plugin **p, const char **why)
 {
+    static char where[AA_FULLPATH + 120];
     char path[AA_FULLPATH + 16];
     getter *get;
     void *h;
     FILE *f;
     if (!*plugload_where()) { *why = "the folder of the program is unknown"; return 0; }
     sprintf(path, "%s/%s" PLUGIN_EXT, folder, id);
-    if (!(f = host_fopen(path, "rb"))) { *why = "not found"; return 0; }
+    f = host_fopen(path, "rb");
+#ifndef _WIN32
+    if (!f) {                           /* rle1.aap, where the case matters */
+        DIR *d = opendir(folder);
+        struct dirent *e;
+        size_t n = strlen(folder) + 1;
+        while (d && !f && (e = readdir(d)) != 0)
+            if (!strcasecmp(e->d_name, path + n)) { strcpy(path + n, e->d_name); f = host_fopen(path, "rb"); break; }
+        if (d) closedir(d);
+    }
+#endif
+    if (!f) {
+        sprintf(where, "not found; copy %s" PLUGIN_EXT " for this system to %s, or use --plugin-dir", id, folder);
+        *why = where;
+        return 0;
+    }
     fclose(f);
 #ifdef _WIN32
     {

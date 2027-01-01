@@ -41,7 +41,9 @@ the appendix.
 | E34 | On the Amiga a file for `LoadSeg()`, no library | much less to write, no version and open count needed; the same C source as on a PC |
 | E35 | A plugin says what it needs (never store raw, catalog too, password); then a **critical feature bit** is set | otherwise an encrypting plugin would leave readable blocks and file names. AmiArca 0.1 rejects such archives. Archives without plugins are unchanged to the byte |
 | E36 | Plugins are never loaded from the folder of the archive; passwords never as an argument | an archive must not start programs; arguments are visible to others |
-| E37 | Interface and examples under the MIT licence, additional permission of the GPL for plugins | everybody may choose the licence of a plugin; text in [plugins.md](plugins.md) |
+| E37 | Interface and examples under the MIT licence, additional permission of the GPL for plugins | everybody may choose the licence of a plugin; text in [LICENSE-PLUGINS](../LICENSE-PLUGINS) |
+| E38 | A plugin learns number, type and archive of every block | otherwise not even a cipher with authentication could notice blocks that were moved from one archive to another. Only the lower half of the archive ID: every block carries it, so it is known even without the segment headers |
+| E39 | A password file gives the same password on all systems: UTF-8 becomes ISO-8859-1, UTF-16 and other characters are refused | a password that is silently a different one is only noticed when the data is needed |
 
 ## Appendix: compression measurements
 

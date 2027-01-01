@@ -596,8 +596,8 @@ static int add_module(struct List *l, const char *name)     /* sorted, each one 
         if (k > 0) break;
         at = n;
     }
-    if (!(x = AllocMem((long)sizeof *x + 4, MEMF_ANY | MEMF_CLEAR))) return 0;
-    x->size = sizeof *x + 4; strcpy(x->s, name); x->n.ln_Name = x->s;
+    if (!(x = AllocMem((long)(sizeof *x + strlen(name)), MEMF_ANY | MEMF_CLEAR))) return 0;
+    x->size = (UWORD)(sizeof *x + strlen(name)); strcpy(x->s, name); x->n.ln_Name = x->s;
     Insert(l, &x->n, at);
     return 1;
 }
@@ -629,7 +629,13 @@ static int find_modules(struct List *l)
     if (f) FreeDosObject(DOS_FIB, f);
     return count;
 }
-static void one_plugin(void *l, const char *id) { add_module(l, id); }
+/* "RLE1  Run length"; the ID is taken from it again */
+static void one_plugin(void *l, const char *id)
+{
+    char b[80];
+    strcpy(b, id); strcat(b, "  "); strcat(b, job_about(id));
+    add_module(l, b);
+}
 
 static void choose_module(void)
 {
@@ -649,12 +655,14 @@ static void choose_module(void)
     if (n > 12) n = 12;
     if (n < 4) n = 4;
     memset(&ng, 0, sizeof ng);
-    ng.ng_LeftEdge = scr->WBorLeft + 4; ng.ng_TopEdge = top + 2; ng.ng_Width = 20 * cw; ng.ng_Height = n * ch + 4;
+    ng.ng_LeftEdge = scr->WBorLeft + 4; ng.ng_TopEdge = top + 2; ng.ng_Width = (plug ? 42 : 20) * cw; ng.ng_Height = n * ch + 4;
     ng.ng_TextAttr = &ta; ng.ng_VisualInfo = vi; ng.ng_GadgetID = 1;
     if ((g = CreateContext(&list)) != 0) g = CreateGadget(LISTVIEW_KIND, g, &ng, GTLV_Labels, (ULONG)&mods, TAG_END);
     if (g) {
         int ww = ng.ng_LeftEdge + ng.ng_Width + 4 + scr->WBorRight, wh = ng.ng_TopEdge + ng.ng_Height + 2 + scr->WBorBottom;
         int x = win->LeftEdge + gad[G_MODULE]->LeftEdge, y = win->TopEdge + gad[G_MODULE]->TopEdge + gad[G_MODULE]->Height;
+        if (x + ww > scr->Width) x = scr->Width - ww;
+        if (x < 0) x = 0;
         if (y + wh > scr->Height) y = scr->Height - wh;
         if (y < 0) y = 0;
         w = OpenWindowTags(0, WA_Left, (ULONG)x, WA_Top, (ULONG)y, WA_Width, (ULONG)ww, WA_Height, (ULONG)wh,
@@ -676,7 +684,7 @@ static void choose_module(void)
                 else if (c == IDCMP_GADGETUP && !done) {
                     struct Node *k = mods.lh_Head;
                     while (code-- && k->ln_Succ) k = k->ln_Succ;
-                    if (k->ln_Succ) set_name(k->ln_Name);
+                    if (k->ln_Succ) { k->ln_Name[4] = 0; set_name(k->ln_Name); }
                     done = 1;
                 }
             }
@@ -691,6 +699,34 @@ static void choose_module(void)
     }
     FreeGadgets(list);
     while (mods.lh_Head->ln_Succ) drop(&mods);
+}
+
+static char only[8];
+static void first_plugin(void *n, const char *id) { if (!(*(int *)n)++) strcpy(only, id); }
+static void about_plugin(void)
+{
+    char b[120];
+    const char *s = field(G_MODULE);
+    if (!*plugknown) return;
+    format(b, "Plugin %s: ", (ULONG)s);
+    strcat(b, job_about(plugknown));
+    status(b);
+}
+/* "Plugin" was chosen, and there is no name yet. mouse: a window may open; with the key, one goes
+ * on to the next method */
+static void suggest(int mouse)
+{
+    int n = 0;
+    if (packsel != P_PLUGIN) return;
+    if (!*field(G_MODULE)) {
+        plugfind(&n, first_plugin);
+        if (!n) { status("No plugins found. Copy them to Plugins next to AmiArca or to LIBS:AmiArca."); return; }
+        if (n == 1) set_name(only);
+        else if (mouse) choose_module();
+        else { status("There are several plugins: press M for the list."); return; }
+        pack_changed();
+    }
+    about_plugin();
 }
 
 /* ---- layout ----------------------------------------------------------------- */
@@ -769,13 +805,14 @@ static void gadget(int id, UWORD code)
         if (choose(id == G_FILES_ASL ? "Drawer with the files" : "Drawer of the archive", field(id - 1), 0, p, sizeof p))
             GT_SetGadgetAttrs(gad[id - 1], win, 0, GTST_String, (ULONG)p, TAG_END);
         break;
-    case G_PACK: packsel = code; pack_changed(); break;
+    case G_PACK: packsel = code; pack_changed(); suggest(1); break;
     case G_LEVEL: levelsel[packsel] = code; break;
     case G_MODULE_LIST: choose_module(); /* fall through */
     case G_MODULE:
         if (packsel != P_PLUGIN) break;
         if (!plugin_changed() && *field(G_MODULE)) request("This plugin cannot be used:\n%s", "Ok", job_why, 0);
         pack_changed();
+        about_plugin();
         break;
     case G_SEGSIZE: sizesel = code; break;
     case G_EXISTING: existsel = code; break;
@@ -789,7 +826,7 @@ static void key(int c)
     const char *k = c ? strchr(keys, c | 32) : 0;
     if (k && *k) { if (k - keys < 3) ActivateGadget(gad[ids[k - keys]], win, 0); else start(ids[k - keys]); return; }
     switch (c | 32) {
-    case 'k': packsel = packsel == P_COUNT - 1 ? 0 : packsel + 1; GT_SetGadgetAttrs(gad[G_PACK], win, 0, GTCY_Active, (ULONG)packsel, TAG_END); pack_changed(); break;
+    case 'k': packsel = packsel == P_COUNT - 1 ? 0 : packsel + 1; GT_SetGadgetAttrs(gad[G_PACK], win, 0, GTCY_Active, (ULONG)packsel, TAG_END); pack_changed(); suggest(0); break;
     case 'm': if (packsel == P_XPK || packsel == P_PLUGIN) gadget(G_MODULE_LIST, 0); break;
     case 's': sizesel = sizesel == 5 ? 0 : sizesel + 1; GT_SetGadgetAttrs(gad[G_SEGSIZE], win, 0, GTCY_Active, (ULONG)sizesel, TAG_END); break;
     case 'e': existsel = existsel == 2 ? 0 : existsel + 1; GT_SetGadgetAttrs(gad[G_EXISTING], win, 0, GTCY_Active, (ULONG)existsel, TAG_END); break;

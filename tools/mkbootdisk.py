@@ -131,6 +131,7 @@ def main():
     add('AmiArca', o.amiarca.read_bytes())
     add('AmiArcaCLI', o.cli.read_bytes())
     add('AmiArca.readme', o.readme.read_bytes())
+    d.folder(ROOT, 'Plugins')           # empty: the place where AmiArca looks for them
     o.out.write_bytes(d.finish())
     print('%s: %d KB free' % (o.out, (N - len(d.used)) // 2))
 

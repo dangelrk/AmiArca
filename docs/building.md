@@ -59,7 +59,7 @@ make emu-make-bootdisk SYSTEM=folder   # runs the Installer script Make-Bootdisk
 make package SYSTEM=folder   # files for Aminet in build/release-..., nothing is uploaded
 python3 tools/mkicon.py --sheet build/icons.png   # all icons in all three versions, to look at
 make emu-hello   # check of compiler and emulator
-make -C plugins amigatest   # tester for plugins as Amiga programs, build/plugins/amitest-...
+make plugins-amigatest   # tester for plugins as Amiga programs, build/plugins/amitest-...
 ```
 
 Other file systems are not part of the repository. `test_amifs` also tests them if
@@ -77,5 +77,5 @@ Linux builds are untested so far.
 
 A test may hang now and then (up to one run in six when several emulators run at full speed; the same without AmiArca) while files are written
 to a folder of the host. This is the folder emulation of FS-UAE: its file system thread is idle
-while the Amiga waits for the answer. It does not happen on emulated Amiga volumes. Start
-the test again.
+while the Amiga waits for the answer. It does not happen on emulated Amiga volumes. `emu-cli`, `emu-gui` and `emu-fs`
+notice that and start again by themselves (`RETRY` in `tools/emu.sh`); they say so. Start the other tests again.
