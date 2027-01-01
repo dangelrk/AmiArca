@@ -71,9 +71,9 @@ Was AmiArca nicht macht:
     eine formatierte, leere Partition wiederhergestellt. Bootblock und
     Einstellungen der Partition werden nicht gesichert.
   - Es macht nur vollständige Backups, keine inkrementellen.
-  - Es verschlüsselt nicht.
+  - Es verschlüsselt nicht selbst, nur mit einem @{"Plugin" link Plugins}.
 
-@{b}Dies ist Version @VERSION@, die erste. Es gibt keine Garantie, dass deine
+@{b}Dies ist Version @VERSION@. Es gibt keine Garantie, dass deine
 Daten damit sicher sind.@{ub} Behalte ein zweites Backup, das mit einem
 anderen Programm gemacht wurde, und lies @{"Deine Daten" link Data} und
 @{"Grenzen" link Limits}.

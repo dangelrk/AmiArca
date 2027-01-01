@@ -119,6 +119,7 @@ build/emu/core/test_core: tests/test_core.c $(CORE_O) $(HDR)
 	$(VC) -cpu=68000 -DAMIGA $(INC) -Itests -o $@ tests/test_core.c $(CORE_O) -lamiga
 emu-test: build/emu/core/test_core
 	tools/emu.sh a500 build/emu/core "test_core >DH0:out.txt" 1500
+	@grep ' checks, 0 failures' build/emu/core/out.txt
 
 # two Amiga programs with the same core: AmiArca (window) and AmiArcaCLI (Shell),
 # each for the 68000 (runs everywhere) and for the 68020 or better
@@ -142,6 +143,7 @@ build/emu/fs/test_amifs: tests/test_amifs.c src/amiga/amifs.c $(AMIHDR) $(CORE_O
 	$(VC) -cpu=68000 -DAMIGA $(INC) -o $@ tests/test_amifs.c src/amiga/amifs.c $(CORE_O) -lamiga
 emu-fs: build/emu/fs/test_amifs
 	RETRY=6 STALL=120 tools/emu.sh a1200 build/emu/fs "test_amifs >DH0:out.txt" 540
+	@grep ' checks, 0 failures' build/emu/fs/out.txt
 
 build/emu/gui_drive: tests/gui_drive.c
 	@mkdir -p $(@D)

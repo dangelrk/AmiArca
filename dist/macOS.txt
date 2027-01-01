@@ -31,7 +31,7 @@ auf eigene Gefahr. Der Autor übernimmt keinerlei Gewährleistung und keinerlei
 Haftung, weder für Datenverlust noch für sonstige Schäden.
 Behalte immer ein zweites Backup, das mit einem anderen Programm gemacht wurde.
 
-Copyright (C) 2026 Ronny Krueger, GNU General Public License, version 3 (GPLv3),
+Copyright (C) 2026-2027 Ronny Krueger, GNU General Public License, version 3 (GPLv3),
 see LICENSE.txt and, for plugins, LICENSE-PLUGINS.txt. Source code: https://github.com/dangelrk/AmiArca
 The unpackers for XPK and PowerPacker are based on "ancient" by Teemu Suutari,
 see ancient-LICENSE.txt.

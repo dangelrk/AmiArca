@@ -39,12 +39,21 @@ Installation
 Copy the drawer AmiArca to any place and read AmiArca.guide
 (AmiArca_deutsch.guide in German).
 
+New in 0.2
+----------
+- plugins for compression and encryption, with password; two examples in C
+  are in the drawer Developer. Version 0.1 cannot unpack such archives
+- read-protected files and amiarca.cfg are saved by default
+
+Archives of version 0.1 can be read as before.
+
 Status
 ------
-First version. Saving and checking work on a real A1200 with 68030 and
+Saving and checking work on a real A1200 with 68030 and
 AmigaOS 3.2. Restoring, the boot disk and the A500 with 1 MB have been
-tested in emulators only. Kickstart 2.04 to 3.1 is untested, reports are
-welcome. Developed with the help of Claude (an AI assistant by Anthropic).
+tested in emulators only, and so have plugins on the Amiga. Kickstart 2.04
+to 3.1 is untested, reports are welcome. Developed with the help of Claude
+(an AI assistant by Anthropic).
 
 NO GUARANTEE FOR YOUR DATA
 --------------------------
@@ -64,6 +73,8 @@ zeigt und prueft die Archive; auspacken kann es die mit LZ4, Arca,
 PowerPacker, XPK RAKE und XPK NUKE, andere XPK-Module nicht. Es
 gibt ein Programm mit Fenster (AmiArca) und eines fuer die Shell
 (AmiArcaCLI). Laeuft ab OS 2.04 und 68000 mit 1 MB.
+Neu in 0.2: Plugins zum Packen und Verschluesseln; lesegeschuetzte Dateien
+und amiarca.cfg werden mitgesichert. Archive von 0.1 bleiben lesbar.
 Die Programme sind englisch, die Anleitung gibt es deutsch und englisch.
 Sichern und Pruefen laufen auf einem echten A1200 mit 68030; das
 Wiederherstellen ist bisher nur in Emulatoren getestet.

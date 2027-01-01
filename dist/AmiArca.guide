@@ -67,9 +67,9 @@ What AmiArca is not:
    into a formatted, empty partition. The boot block and the settings
    of the partition are not saved.
  - It makes full backups only, no incremental ones.
- - It does not encrypt.
+ - It does not encrypt by itself, only with a @{"plugin" link Plugins}.
 
-@{b}This is version @VERSION@, the first one. There is no guarantee that your
+@{b}This is version @VERSION@. There is no guarantee that your
 data is safe with it.@{ub} Keep a second backup made with another program,
 and read @{"Your data" link Data} and @{"Limits" link Limits}.
 

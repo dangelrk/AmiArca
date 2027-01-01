@@ -18,6 +18,9 @@ the 68000.
 
 If the sanitizers are not available: `make SAN= pc-test`.
 
+The archives contain the version of the program. After raising `AA_VERSION`, `tests/golden.h` needs new values: with an empty
+file, `test_core` prints them. Check first that the old ones still come out with the old version.
+
 ## Windows
 
 Tested on Windows 11 with MinGW-w64 GCC 15.1. In the Git Bash, with the `bin` folder of

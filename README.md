@@ -4,10 +4,10 @@ A small, file-based backup program for AmigaOS (68000, 1 MB RAM) with a
 documented, platform-independent archive format, and command line tools for
 Windows, macOS and Linux.
 
-> **Status:** version 0.1, the first one. Saving and checking are tested on a real A1200
+> **Status:** version 0.2. Saving and checking are tested on a real A1200
 > with 68030 and AmigaOS 3.2; restoring, the boot disk and the A500 in emulators only.
 > Kickstart 2.04 to 3.1 is untested. The PC tools are tested on macOS and Windows, not
-> on Linux yet.
+> on Linux yet. Plugins are new and only tested in emulators and on macOS and Windows.
 
 > **No guarantee for your data.** Nobody guarantees that a backup is complete, that it can
 > be restored, or that no data is lost. You use AmiArca at your own risk. The author gives no
