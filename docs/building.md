@@ -59,6 +59,7 @@ make emu-gui     # the window, on an A500; screenshots in build/emu/gui
 make bootdisk    # bootable disk image, see amiga.md
 make emu-boot    # boots from it and saves and restores a folder
 make emu-make-bootdisk SYSTEM=folder   # runs the Installer script Make-Bootdisk and boots from its disk
+AA_MACHINE=a500 make emu-make-bootdisk SYSTEM=folder   # the same with a 68000
 make package SYSTEM=folder   # files for Aminet in build/release-..., nothing is uploaded
 python3 tools/mkicon.py --sheet build/icons.png   # all icons in all three versions, to look at
 make emu-hello   # check of compiler and emulator
@@ -72,6 +73,8 @@ the handler is given:
 test_amifs pfs3aio 50465303          ; on a RAM disk of 9 MB
 test_amifs SmartFilesystem 53465300  ; on uaehf.device unit 1
 ```
+
+Run the PFS3 test after every change of `amifs.c`. If it stands still in FS-UAE, use `tools/emu030.sh` (WinUAE).
 
 `AA_LIBS=FOLDER make emu-gui` also tests the file requester and the list of XPK modules; the folder holds
 `asl.library`, `icon.library` and `workbench.library` of your system.

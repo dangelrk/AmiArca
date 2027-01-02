@@ -44,7 +44,9 @@ There are two ways to get one:
   to be typed, the keyboard is American, and the clock is not read. Plugins have to be copied to its drawer `Plugins`.
 - **`Make-Bootdisk`**, a script for the Installer. Start it by its icon in the running
   system. It formats a disk and adds the file requester, the keymap *you* use, the
-  clock and a few commands, on request also PowerPacker and XPK, and the plugins of AmiArca if there are any. What is missing in
+  clock and a few commands, on request also PowerPacker and XPK, and the plugins of AmiArca if there are any. With a 68020 or
+  better it asks which version of AmiArca to take; on the disk the programs are always called
+  `AmiArca` and `AmiArcaCLI`. Extras that are not installed are marked in the list. Files of AmigaOS that are missing in
   the system it asks for by the name of the system disk, or leaves out. Such a disk
   needs about 220 KB more memory with AmigaOS 3.2. **It contains files of your AmigaOS:
   do not pass it on.**

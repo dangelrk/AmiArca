@@ -516,8 +516,16 @@ Doppelklick. Es formatiert eine Diskette und kopiert darauf beide
 Programme, den Dateiauswähler, die Tastaturbelegung, die du benutzt,
 die Uhr und ein paar Befehle, auf Wunsch auch PowerPacker und XPK,
 dazu vorhandene Plugins von AmiArca.
-Fehlt etwas, fragt es nach der Systemdiskette. Aktiviere deren
-Schreibschutz, bevor du sie einlegst.
+Auf einem Amiga mit 68020 oder besser wählst du, welche Version von
+AmiArca auf die Diskette kommt: die schnellere für den 68020 oder die
+für jeden Amiga. Was von PowerPacker, XPK und Plugins in deinem System
+fehlt, steht schon bei der Auswahl.
+
+Formatiere im Zweifel vollständig: Die schnelle Art prüft die Diskette
+nicht, und Schreibfehler zeigen sich erst beim Kopieren.
+
+Fehlt eine Datei von AmigaOS, fragt es nach der Systemdiskette.
+Aktiviere deren Schreibschutz, bevor du sie einlegst.
 
 Das System darf nicht von dem Laufwerk laufen, in dem die neue
 Diskette liegt. Hast du nur ein Laufwerk und keine Festplatte, nimm
@@ -707,10 +715,10 @@ Nimm FAST und BLOCKSIZE 16, oder die Bootdiskette.
 
   - Auf echter Hardware getestet: Sichern und Prüfen, auf einem A1200
     mit 68030 und AmigaOS 3.2. Die Archive wurden auf einem Mac
-    ausgepackt und verglichen.
-  - Nur in Emulatoren getestet: das Wiederherstellen, die Bootdiskette,
-    der A500 (68000, 1 MB) und der A1200 ohne Turbokarte, alles mit
-    Kickstart 3.2.
+    ausgepackt und verglichen. Mit Version 0.2 auf einem A500 mit
+    PiStorm und PFS3: Sichern, Wiederherstellen und die Bootdiskette.
+  - Nur in Emulatoren getestet: der A500 (68000, 1 MB) und der A1200
+    ohne Turbokarte, mit Kickstart 3.2, und die Änderungen von 0.3.
   - Nicht getestet: Kickstart 2.04 bis 3.1, 68040 und 68060.
   - Bei einem Assign auf mehrere Schubladen, etwa LIBS:, wird nur die
     erste gesichert, mit einer Warnung.

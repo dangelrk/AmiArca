@@ -100,6 +100,16 @@
 (if (= map "") (set mapname "unknown, the disk will use the American one"))
 (if (OR (= map "usa") (= map "usa1")) ((set map "") (set mapname "American, built in")))      ; in the ROM
 
+; the versions for the 68020 are offered if this Amiga can run them
+(set version "")
+(if (AND (exists (cat program ".020") (noreq)) (exists (cat cli ".020") (noreq))
+         (= (patmatch "(68000|68010)" (database "cpu")) 0))
+  (set version (select (askchoice
+    (prompt (cat "Which version of AmiArca shall be on the disk?\n\nThis Amiga has a " (database "cpu") "."))
+    (help "The version for the 68020 is faster. If you also want to start the disk without the accelerator, for example because it is broken or switched off, take the one for every Amiga.\n\nOn the disk the programs are always called AmiArca and AmiArcaCLI.")
+    (choices "For 68020 and better (faster)" "For every Amiga, also with 68000")
+    (default 0)) ".020" "")))
+
 (set n (askchoice
   (prompt "Which drive holds the disk?\n\nEVERYTHING ON THIS DISK WILL BE ERASED.")
   (help help-all)
@@ -117,16 +127,40 @@
 
 ; plugins that are installed may be needed to restore
 (set preset (if (OR (exists (tackon drawer "Plugins") (noreq)) (exists "LIBS:AmiArca" (noreq))) 79 15))
-(set parts (askoptions
-  (prompt (cat "What shall be on the disk besides AmiArca?\n\nThe keymap in use is: " mapname))
-  (help help-all)
-  (choices "File requester (asl.library)" "Keymap" "Clock (SetClock)" "Dir, Info, Copy, Assign" "PowerPacker library" "XPK libraries" "Plugins of AmiArca")
-  (default preset)))
+; what is not there is said here, not when the disk is finished
+(set none " - NOT in this system")
+(set haspp (exists "LIBS:powerpacker.library" (noreq)))
+(set hasxpk (AND (exists "LIBS:xpkmaster.library" (noreq)) (exists "LIBS:compressors" (noreq))))
+(set again 1)
+(while again
+  (
+    (set again 0)
+    (set parts (askoptions
+      (prompt (cat "What shall be on the disk besides AmiArca?\n\nThe keymap in use is: " mapname))
+      (help "PowerPacker, XPK and plugins are only needed for archives that were packed with them. LZ4 and Arca are part of AmiArca.\n\n" help-all)
+      (choices "File requester (asl.library)" "Keymap" "Clock (SetClock)" "Dir, Info, Copy, Assign"
+        (cat "PowerPacker library" (if haspp "" none))
+        (cat "XPK libraries" (if hasxpk "" none))
+        (cat "Plugins of AmiArca" (if (= preset 79) "" none)))
+      (default preset)))
+    (set missing "")
+    (if (AND (IN parts 4) (= haspp 0)) (set missing (cat missing "\nLIBS:powerpacker.library")))
+    (if (AND (IN parts 5) (= hasxpk 0)) (set missing (cat missing "\nLIBS:xpkmaster.library, LIBS:compressors")))
+    (if (AND (IN parts 6) (<> preset 79)) (set missing (cat missing "\nPlugins of AmiArca")))
+    (if (<> missing "")
+      (if (= 0 (askbool
+            (prompt (cat "Not installed in this system:\n" missing "\n\nArchives that were packed with this cannot be restored from the disk. All others can."))
+            (help "To have it on the disk, cancel, install it and start this script again.")
+            (choices "Go on without" "Choose again")
+            (default 1)))
+        (set again 1)))
+  )
+)
 
 (set quick (askchoice
   (prompt (cat "Insert the disk into " drive "\n\nEVERYTHING ON IT WILL BE ERASED.\n\nHow shall it be formatted?"))
-  (help help-all)
-  (choices "Completely (new or doubtful disk, takes 2 minutes)" "Quick (has been formatted before)")
+  (help "Quick does not check the disk. If there are write errors afterwards, format it completely.")
+  (choices "Completely (new or doubtful disk, takes 2 minutes)" "Quick (only if the disk is known to be good)")
   (default 0)))
 
 (if (= 0 (askbool
@@ -145,6 +179,9 @@
     (if (<> where "same") (abort "Another disk with the name AmiArca-Boot is in a drive. Please remove it and start again."))
   )
 )
+(onerror (if quick
+  (message "The boot disk is NOT finished.\n\nIf the disk could not be written, start again and choose to format it completely.\n\nIf it was full, choose fewer extras.")
+  (message "The boot disk is NOT finished.\n\nIf the disk could not be written, take another one.\n\nIf it was full, choose fewer extras.")))
 (working (cat "Formatting the disk in " drive))
 (textfile (dest ret) (append "\n\n\n"))
 (set rc (run (cat "SYS:System/Format <" ret " >NIL: DRIVE " drive " NAME AmiArca-Boot FFS NOICONS" (select quick "" " QUICK"))))
@@ -156,8 +193,10 @@
 
 (complete 30)
 (working "Copying AmiArca")
-(copyfiles (source program) (dest newdisk))
-(copyfiles (source cli) (dest newdisk))
+(copyfiles (source (cat program version)) (dest newdisk) (newname "AmiArca"))
+(copyfiles (source (cat cli version)) (dest newdisk) (newname "AmiArcaCLI"))
+(if (exists (cat program version ".info") (noreq))
+  (copyfiles (source (cat program version ".info")) (dest newdisk) (newname "AmiArca.info")))
 (makedir (cat newdisk "S"))
 (complete 50)
 
@@ -199,27 +238,23 @@
   )
 )
 (if (IN parts 4)
-  (if (exists "LIBS:powerpacker.library" (noreq))
-    ((set what "LIBS:powerpacker.library") (set into "Libs") (add-file))
-    (set left (cat left "\nLIBS:powerpacker.library"))))
+  (if haspp
+    ((set what "LIBS:powerpacker.library") (set into "Libs") (add-file))))
 (if (IN parts 5)
-  (if (AND (exists "LIBS:xpkmaster.library" (noreq)) (exists "LIBS:compressors" (noreq)))
+  (if hasxpk
     (
       (set what "LIBS:xpkmaster.library") (set into "Libs") (add-file)
       (makedir (cat newdisk "Libs/compressors"))
       (copyfiles (source "LIBS:compressors") (dest (cat newdisk "Libs/compressors")) (all))
-    )
-    (set left (cat left "\nLIBS:xpkmaster.library"))))
+    )))
 ; AmiArca looks into both drawers, its own one first
-(if (IN parts 6)
+(if (AND (IN parts 6) (= preset 79))
   (
-    (set plug 0)
     (makedir (cat newdisk "Plugins"))
     (if (exists "LIBS:AmiArca" (noreq))
-      ((copyfiles (source "LIBS:AmiArca") (dest (cat newdisk "Plugins")) (all)) (set plug 1)))
+      ((copyfiles (source "LIBS:AmiArca") (dest (cat newdisk "Plugins")) (all))))
     (if (exists (tackon drawer "Plugins") (noreq))
-      ((copyfiles (source (tackon drawer "Plugins")) (dest (cat newdisk "Plugins")) (all)) (set plug 1)))
-    (if (= plug 0) (set left (cat left "\nPlugins")))
+      ((copyfiles (source (tackon drawer "Plugins")) (dest (cat newdisk "Plugins")) (all))))
   ))
 (complete 90)
 

@@ -39,6 +39,16 @@ Installation
 Copy the drawer AmiArca to any place and read AmiArca.guide
 (AmiArca_deutsch.guide in German).
 
+New in 0.3
+----------
+- IMPORTANT for PFS3: restoring over existing files replaced only the first
+  of them, or did not ask. The others stayed as they were and were reported
+  as "could not be created". This concerns 0.1 and 0.2. Backups are fine,
+  only repeat such a restore
+- Make-Bootdisk asks for the 68020 or the 68000 version, copies the icon and
+  says before formatting what is not installed
+- if memory runs out while restoring, the job stops with a clear message
+
 New in 0.2
 ----------
 - plugins for compression and encryption, with password; two examples in C
@@ -49,11 +59,12 @@ Archives of version 0.1 can be read as before.
 
 Status
 ------
-Saving and checking work on a real A1200 with 68030 and
-AmigaOS 3.2. Restoring, the boot disk and the A500 with 1 MB have been
-tested in emulators only, and so have plugins on the Amiga. Kickstart 2.04
-to 3.1 is untested, reports are welcome. Developed with the help of Claude
-(an AI assistant by Anthropic).
+Saving and checking work on a real A1200 with 68030 and AmigaOS 3.2; saving,
+restoring and the boot disk on a real A500 with PiStorm and PFS3 (version
+0.2). The A500 with 68000 and 1 MB, plugins on the Amiga and the changes of
+0.3 have been tested in emulators only. Kickstart 2.04 to 3.1 is untested,
+reports are welcome. Developed with the help of Claude (an AI assistant by
+Anthropic).
 
 NO GUARANTEE FOR YOUR DATA
 --------------------------
@@ -73,11 +84,16 @@ zeigt und prueft die Archive; auspacken kann es die mit LZ4, Arca,
 PowerPacker, XPK RAKE und XPK NUKE, andere XPK-Module nicht. Es
 gibt ein Programm mit Fenster (AmiArca) und eines fuer die Shell
 (AmiArcaCLI). Laeuft ab OS 2.04 und 68000 mit 1 MB.
+Neu in 0.3: WICHTIG fuer PFS3: Beim Wiederherstellen ueber vorhandene
+Dateien wurde nur die erste ersetzt oder gar nicht gefragt; die anderen
+blieben alt ("could not be created"). Betrifft 0.1 und 0.2, die Backups
+selbst sind in Ordnung. Make-Bootdisk fragt nach 68020 oder 68000, kopiert
+das Icon und sagt vor dem Formatieren, was fehlt.
 Neu in 0.2: Plugins zum Packen und Verschluesseln; lesegeschuetzte Dateien
 und amiarca.cfg werden mitgesichert. Archive von 0.1 bleiben lesbar.
 Die Programme sind englisch, die Anleitung gibt es deutsch und englisch.
-Sichern und Pruefen laufen auf einem echten A1200 mit 68030; das
-Wiederherstellen ist bisher nur in Emulatoren getestet.
+Sichern und Pruefen laufen auf einem echten A1200 mit 68030; Sichern,
+Wiederherstellen und Bootdiskette auf einem echten A500 mit PiStorm (0.2).
 
 KEINE GARANTIE FUER DEINE DATEN: Niemand garantiert, dass ein Backup
 vollstaendig ist, sich wiederherstellen laesst oder dass keine Daten

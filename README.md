@@ -4,8 +4,9 @@ A small, file-based backup program for AmigaOS (68000, 1 MB RAM) with a
 documented, platform-independent archive format, and command line tools for
 Windows, macOS and Linux.
 
-> **Status:** version 0.2. Saving and checking are tested on a real A1200
-> with 68030 and AmigaOS 3.2; restoring, the boot disk and the A500 in emulators only.
+> **Status:** version 0.3. Saving and checking are tested on a real A1200
+> with 68030 and AmigaOS 3.2; saving, restoring and the boot disk on a real A500 with PiStorm
+> (version 0.2, PFS3). The A500 with 68000 and 1 MB is tested in emulators only.
 > Kickstart 2.04 to 3.1 is untested. The PC tools are tested on macOS and Windows, not
 > on Linux yet. Plugins are new and only tested in emulators and on macOS and Windows.
 

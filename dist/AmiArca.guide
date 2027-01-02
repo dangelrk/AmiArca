@@ -487,9 +487,16 @@ start any more. Two ways to get one:
 A script for the Installer of your AmigaOS. Start it with a
 double-click. It formats a disk and copies to it: both programs, the
 file requester, the keymap you use, the clock and a few commands, on
-request also PowerPacker and XPK, and plugins. It asks for the system disk if
-something is missing. Write protect your system disks before you
-insert them.
+request also PowerPacker and XPK, and plugins. On an Amiga with a 68020
+or better you choose which version of AmiArca goes to the disk: the
+faster one for the 68020, or the one for every Amiga. The list of extras
+says what is not installed in your system.
+
+If in doubt, format completely: the quick way does not check the disk,
+and write errors only show up while copying.
+
+It asks for the system disk if a file of AmigaOS is missing. Write
+protect your system disks before you insert them.
 
 The system must not run from the drive with the new disk. If you have
 one drive and no hard disk, use AmiArca-Boot.adf.
@@ -669,9 +676,10 @@ LIMITS
 
  - Tested on real hardware: saving and checking, on an A1200 with
    68030 and AmigaOS 3.2. The archives were unpacked on a Mac and
-   compared.
- - Tested in emulators only: restoring, the boot disk, the A500 (68000,
-   1 MB) and the plain A1200, all with Kickstart 3.2.
+   compared. With version 0.2 on an A500 with PiStorm and PFS3: saving,
+   restoring and the boot disk.
+ - Tested in emulators only: the A500 (68000, 1 MB) and the plain A1200,
+   with Kickstart 3.2, and the changes of 0.3.
  - Not tested: Kickstart 2.04 to 3.1, 68040 and 68060.
  - An assign to several drawers, LIBS: for example: only the first one
    is saved, with a warning.

@@ -7,7 +7,7 @@
 #ifndef AA_VERSION_H
 #define AA_VERSION_H
 #define AA_NAME     "AmiArca"
-#define AA_VERSION  "0.2"
+#define AA_VERSION  "0.3"
 #define AA_STR2(x)  #x
 #define AA_STR(x)   AA_STR2(x)
 #ifdef AA_BUILD_DATE
