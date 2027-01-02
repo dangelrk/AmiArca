@@ -42,6 +42,13 @@ static int fresh_extract(struct aa_fs *f, struct aa_env *v, struct aa_extract_op
     amifs_forget(f->ctx);       /* the comparison wants to see the new files as ordinary ones */
     return e;
 }
+static LONG asked;
+static int refuse(void *v, int what, const char *p, aa_u32 n, char *o, long cap)
+{
+    (void)v; (void)p; (void)n; (void)o; (void)cap;
+    if (what == AA_ASK_OVERWRITE) asked++;
+    return AA_NO;
+}
 static void renamed(const char *f, const char *t) { (void)f; (void)t; renames++; }
 static void unrestored(const char *p) { Printf("unrestored %s\n", p); fails++; }
 
@@ -227,6 +234,46 @@ static void test(const char *vol, int names, int links)
     CHECK(e == AA_OK && AA_CLEAN(&r) && r.files && !notes[AA_N_LEFTOVER]);
     CHECK(!fs.set_info(c, at(a, "Src/d"), &in, AA_SET_DATE));
     CHECK(compare(s, t) == i);
+    UNLOCKED;
+    /* files that are there already: asked for each of them, whatever was written before */
+    {
+        struct aa_extract_opt y = xo;
+        y.overwrite = AA_OVER_ASK;
+        asked = 0; env.ask = refuse;
+        memset(notes, 0, sizeof notes);
+        e = fresh_extract(&fs, &env, &y, &r);
+        CHECK(e == AA_OK && !r.failed && !r.files && asked && r.skipped >= (aa_u32)asked && !notes[AA_N_CREATE]);
+        strcpy(t, back); strcat(t, "/d"); wipe(t);      /* some are new, some are not */
+        asked = 0;
+        e = fresh_extract(&fs, &env, &y, &r);
+        env.ask = 0;
+        CHECK(e == AA_OK && !r.failed && r.files && asked && !notes[AA_N_CREATE]);
+        CHECK(!fs.set_info(c, at(a, "Src/d"), &in, AA_SET_DATE));
+        strcpy(t, back);
+        CHECK(compare(s, t) == i);
+    }
+    /* the same name twice in one archive, as on a PC: the second one is not the old file */
+    {
+        static const char *const twin[] = { "Back/Twin", "Back/TWIN" };
+        int q;
+        amifs_forget(c);
+        for (q = 0; q < 2; q++) {
+            put("Back/twin.new", "x", 0, "");
+            e = fs.info(c, at(a, twin[q]), &in);
+            CHECK(q ? e == AA_OK && in.kind == AA_KIND_OTHER : e == AA_E_NOTFOUND);
+            if (!q) CHECK(!fs.rename(c, at(b, "Back/twin.new"), at(a, twin[q])));
+        }
+        amifs_forget(c);
+        CHECK(!fs.info(c, at(a, twin[1]), &in) && in.kind == AF_KIND_FILE);
+        CHECK(!fs.remove(c, a) && !fs.remove(c, at(b, "Back/twin.new")));
+        c->forgetful = 1;           /* out of memory: the restore stops, nothing is replaced */
+        CHECK(aa_extract(&fs, &env, &xo, &r) == AA_E_MEMORY && !r.files);
+        amifs_forget(c);
+        memset(&in, 0, sizeof in); in.date.days = 4000; in.date.mins = 3;      /* PFS3, see above */
+        CHECK(!fs.set_info(c, at(a, "Src/d"), &in, AA_SET_DATE));
+        strcpy(t, back);
+        CHECK(compare(s, t) == i);
+    }
     UNLOCKED;
     /* a link in the way must not be followed */
     if (links) {

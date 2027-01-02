@@ -260,32 +260,65 @@ static void tell(struct amifs *c, const char *path)
     }
 }
 
-/* ---- objects restored in this run ----------------------------------------------
+/* ---- files restored in this run ------------------------------------------------
  * An archive from a PC may contain "Readme" and "README". The second one must
- * not replace the first one. */
-static ULONG *slot(ULONG *t, ULONG cap, ULONG key)
+ * not replace the first one. fib_DiskKey cannot tell: PFS3 puts the address of the
+ * lock there, which the next file gets again. So the name counts, as two checksums:
+ * one is stored, the other one is the place in the table. Tables are never moved
+ * to a larger one, a further one is added. */
+struct seen { struct seen *next; ULONG cap, used, key[1]; };
+
+static void hash(ULONG *h, int ch)
 {
-    ULONG i = (key * 0x9E3779B1UL >> 8) & (cap - 1);
-    while (t[i] && t[i] != key) i = (i + 1) & (cap - 1);
-    return &t[i];
+    h[0] = (h[0] ^ (ULONG)ch) * 0x01000193UL;
+    h[1] = (h[1] << 5 | h[1] >> 27) + (ULONG)ch * 0x9E3779B1UL;
 }
-static int add_seen(struct amifs *c, ULONG key)
+
+/* key of the object in c->fib, found as leaf in the current folder. Its real name
+ * counts: where a and A are two files, both may be there. Hard links may report the
+ * name of their target. */
+static void seen_key(struct amifs *c, const char *leaf, ULONG *h)
 {
-    ULONG *p;
-    if (!key) return AA_OK;
-    if (c->nseen * 4 >= c->capseen * 3) {
-        ULONG n = c->capseen ? c->capseen * 2 : 512, i;
-        ULONG *t = AllocMem(n * 4, MEMF_ANY | MEMF_CLEAR);
-        if (!t) return AA_E_MEMORY;
-        for (i = 0; i < c->capseen; i++) if (c->seen[i]) *slot(t, n, c->seen[i]) = c->seen[i];
-        if (c->seen) FreeMem(c->seen, c->capseen * 4);
-        c->seen = t; c->capseen = n;
+    const char *s;
+    h[0] = 0x811C9DC5UL; h[1] = 0;
+    for (s = c->dir; *s; s++) hash(h, aa_fold((unsigned char)*s, AF_ENC_AMIGA));
+    hash(h, 1);
+    for (s = samename(c, leaf) ? (const char *)c->fib->fib_FileName : leaf; *s; s++) hash(h, (unsigned char)*s);
+    h[1] ^= h[1] >> 15; h[1] *= 0x85EBCA6BUL; h[1] ^= h[1] >> 13;
+    if (!h[0]) h[0] = 1;
+}
+static ULONG *slot(struct seen *t, const ULONG *h)
+{
+    ULONG i = h[1] & (t->cap - 1);
+    while (t->key[i] && t->key[i] != h[0]) i = (i + 1) & (t->cap - 1);
+    return &t->key[i];
+}
+static int is_seen(struct amifs *c, const char *leaf)
+{
+    struct seen *t;
+    ULONG h[2];
+    if (!c->seen) return 0;
+    seen_key(c, leaf, h);
+    for (t = c->seen; t; t = t->next) if (*slot(t, h)) return 1;
+    return 0;
+}
+static long seen_size(ULONG cap) { return (long)(sizeof(struct seen) + (cap - 1) * sizeof(ULONG)); }
+static int add_seen(struct amifs *c, const char *leaf)
+{
+    struct seen *t = c->seen;
+    ULONG h[2], *p;
+    if (is_seen(c, leaf)) return AA_OK;
+    if (!t || t->used * 4 >= t->cap * 3) {
+        ULONG n = t ? t->cap * 2 : 512;
+        while (!(t = AllocMem(seen_size(n), MEMF_ANY | MEMF_CLEAR)))
+            if ((n >>= 1) < 128) return AA_E_MEMORY;
+        t->cap = n; t->next = c->seen; c->seen = t;
     }
-    p = slot(c->seen, c->capseen, key);
-    if (!*p) { *p = key; c->nseen++; }
+    seen_key(c, leaf, h);
+    p = slot(t, h);
+    if (!*p) { *p = h[0]; t->used++; }
     return AA_OK;
 }
-static int is_seen(struct amifs *c, ULONG key) { return key && c->capseen && *slot(c->seen, c->capseen, key) == key; }
 
 /* ---- folders ---------------------------------------------------------------- */
 static void f_dir_close(void *v, void *h)
@@ -369,6 +402,7 @@ static int f_open(void *v, const char *path, int create, void **h)
     int e = go(c, path, &leaf);
     if (e) return e;
     if (create) {
+        if (c->forgetful) return AA_E_MEMORY;
         e = look(c, leaf);
         if (e != AA_E_NOTFOUND) return e ? e : AA_E_EXISTS;
         e = AA_OK;
@@ -442,7 +476,7 @@ static int f_info(void *v, const char *path, struct aa_info *in)
     if (!e) e = look(c, leaf);
     if (e) return e;
     convert(c->fib, in);
-    if (in->kind == AF_KIND_FILE && is_seen(c, (ULONG)c->fib->fib_DiskKey)) in->kind = AA_KIND_OTHER;
+    if (in->kind == AF_KIND_FILE && is_seen(c, leaf)) in->kind = AA_KIND_OTHER;
     return AA_OK;
 }
 
@@ -461,7 +495,9 @@ static int f_rename(void *v, const char *from, const char *to)
     }
     /* names from a PC or from a file system that tells a and A apart may be the same
      * here: remember what is new, so that it is never taken for an old file */
-    if (c->fib->fib_DirEntryType < 0 && add_seen(c, (ULONG)c->fib->fib_DiskKey)) return AA_E_MEMORY;
+    /* No memory for that: the file is complete and stays, but f_open() creates no
+     * further one. An error here would look as if nothing had been renamed. */
+    if (c->fib->fib_DirEntryType < 0 && add_seen(c, b)) c->forgetful = 1;
     tell(c, to);
     return AA_OK;
 }
@@ -658,8 +694,9 @@ struct amifs *amifs_new(struct aa_fs *fs)
 /* Before every restore: what was restored earlier is old now */
 void amifs_forget(struct amifs *c)
 {
-    if (c->seen) FreeMem(c->seen, c->capseen * 4);
-    c->seen = 0; c->nseen = c->capseen = 0;
+    struct seen *t;
+    c->forgetful = 0;
+    while ((t = c->seen) != 0) { c->seen = t->next; FreeMem(t, seen_size(t->cap)); }
 }
 
 void amifs_free(struct amifs *c)

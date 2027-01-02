@@ -26,7 +26,8 @@ struct amifs {
     struct FileInfoBlock *fib;
     ULONG bname[66];            /* BCPL string, longword aligned */
     int  utf8, mapped;
-    ULONG *seen, nseen, capseen;        /* objects restored in this run */
+    struct seen *seen;          /* files restored in this run */
+    int  forgetful;             /* no memory to remember them: create no more */
     char comp[4 * AF_NAMEMAX];
     char dir[AA_FULLPATH], mapfrom[AF_PATHMAX + 1], mapto[AA_FULLPATH];
 };

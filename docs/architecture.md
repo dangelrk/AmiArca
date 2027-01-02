@@ -163,6 +163,10 @@ script (`s`), pure (`p`), archive (`a`), hold (`h`) and the group/other bits. Fo
   With `SKIPPROTECTED` such files are only reported. On PFS3 the folder of such a file gets a new date.
 - The `a` bit is set as saved, so other backup programs keep working.
 
+**Files of this run.** An archive from a PC may contain `Readme` and `README`. The second one is
+reported, not written over the first. What was written is remembered by name. `fib_DiskKey` is useless
+for this: PFS3 puts the address of the lock there, and the next file gets the same one.
+
 ## File system layer for PCs
 
 Paths are UTF-8 inside the program; names from the Amiga are converted from
